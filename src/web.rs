@@ -35,7 +35,7 @@ const I18N_JS: &str = include_str!("../ui/i18n.js");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
 
 const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
-const MAX_UPLOAD_BODY_BYTES: usize = 64 * 1024 * 1024;
+const MAX_UPLOAD_BODY_BYTES: usize = 128 * 1024 * 1024;
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Clone)]
@@ -1335,6 +1335,30 @@ fn build_qbit_add_req(fields: &HashMap<String, String>) -> (Vec<String>, AddTorr
         .get("skip_checking")
         .is_some_and(|v| parse_bool_str(v));
 
+    let content_layout = fields
+        .get("contentLayout")
+        .or_else(|| fields.get("content_layout"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let stop_condition = fields
+        .get("stopCondition")
+        .or_else(|| fields.get("stop_condition"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let temp_path = fields
+        .get("tempPath")
+        .or_else(|| fields.get("temp_path"))
+        .or_else(|| fields.get("downloadPath"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let add_to_top_of_queue = fields
+        .get("addToTopOfQueue")
+        .or_else(|| fields.get("add_to_top_of_queue"))
+        .is_some_and(|v| parse_bool_str(v));
+
     let req = AddTorrentRequest {
         urls: urls.clone(),
         save_path,
@@ -1347,6 +1371,12 @@ fn build_qbit_add_req(fields: &HashMap<String, String>) -> (Vec<String>, AddTorr
         first_last_piece,
         extra_trackers: Vec::new(),
         skip_checking,
+        content_layout,
+        stop_condition,
+        temp_path,
+        add_to_top_of_queue,
+        renamed_files: HashMap::new(),
+        file_priorities: HashMap::new(),
     };
     (urls, req)
 }
@@ -2763,7 +2793,7 @@ mod tests {
     #[test]
     fn compact_state_for_stream_strips_qr_and_icon_only() {
         let state = FullAppState {
-            version: "1.1.0".to_string(),
+            version: "1.2.0".to_string(),
             settings: AppSettings::default(),
             torrents: Vec::new(),
             categories: Vec::new(),

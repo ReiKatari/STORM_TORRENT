@@ -7,6 +7,7 @@ mod taskbar;
 mod tray;
 mod web;
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -56,10 +57,10 @@ const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
+const UI_ONE_G_ONE_R_JS: &str = include_str!("../ui/one-g-one-r.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
 
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-const DWMWA_BORDER_COLOR: u32 = 34;
 const WM_COPYGLOBALDATA_MSG: u32 = 0x0049;
 const WM_COPYDATA_MSG: u32 = 0x004A;
 const WM_DROPFILES_MSG: u32 = 0x0233;
@@ -80,7 +81,6 @@ enum UserEvent {
     },
     ApplyAppearance {
         theme: String,
-        accent: String,
     },
     StateDirty,
     PushStateNow,
@@ -239,7 +239,7 @@ fn load_window_icon() -> Option<Icon> {
     Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
-fn apply_dwm_attributes(hwnd: isize, theme: &str, accent: &str) {
+fn apply_dwm_attributes(hwnd: isize, theme: &str) {
     let win_hwnd = hwnd as HWND;
     if win_hwnd.is_null() {
         return;
@@ -251,13 +251,6 @@ fn apply_dwm_attributes(hwnd: isize, theme: &str, accent: &str) {
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             &dark as *const i32 as *const _,
             std::mem::size_of::<i32>() as u32,
-        );
-        let border_color: u32 = models::parse_hex_colorref(accent).unwrap_or(0x00F65C8B);
-        let _ = DwmSetWindowAttribute(
-            win_hwnd,
-            DWMWA_BORDER_COLOR,
-            &border_color as *const u32 as *const _,
-            std::mem::size_of::<u32>() as u32,
         );
     }
 }
@@ -544,7 +537,7 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
     }
     if appearance_changed {
         ctrl.tray.update_theme(&theme, &accent);
-        let _ = ctrl.proxy.send_event(UserEvent::ApplyAppearance { theme, accent });
+        let _ = ctrl.proxy.send_event(UserEvent::ApplyAppearance { theme });
     }
     if lang_changed {
         ctrl.tray.update_language(&lang);
@@ -596,6 +589,38 @@ fn parse_string_vec(val: Option<&Value>) -> Vec<String> {
 }
 
 fn parse_add_request(payload: &Value) -> AddTorrentRequest {
+    let renamed_files: HashMap<usize, String> = payload
+        .get("renamed_files")
+        .and_then(|v| v.as_object())
+        .map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| {
+                    let idx = k.trim().parse::<usize>().ok()?;
+                    let name = v.as_str()?.trim().to_string();
+                    if name.is_empty() {
+                        None
+                    } else {
+                        Some((idx, name))
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let file_priorities: HashMap<usize, u8> = payload
+        .get("file_priorities")
+        .and_then(|v| v.as_object())
+        .map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| {
+                    let idx = k.trim().parse::<usize>().ok()?;
+                    let prio = v.as_u64()? as u8;
+                    Some((idx, prio))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     AddTorrentRequest {
         urls: parse_string_vec(payload.get("urls")),
         save_path: payload
@@ -633,6 +658,27 @@ fn parse_add_request(payload: &Value) -> AddTorrentRequest {
             .get("skip_checking")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        content_layout: payload
+            .get("content_layout")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        stop_condition: payload
+            .get("stop_condition")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        temp_path: payload
+            .get("temp_path")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        add_to_top_of_queue: payload
+            .get("add_to_top_of_queue")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        renamed_files,
+        file_priorities,
     }
 }
 
@@ -1565,6 +1611,325 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 })
                 .ok();
         }
+        "scan_missing_roms" => {
+            let save_path = msg
+                .payload
+                .get("save_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let content_layout = msg
+                .payload
+                .get("content_layout")
+                .and_then(|v| v.as_str())
+                .unwrap_or("subfolder")
+                .trim()
+                .to_string();
+            let torrent_name = msg
+                .payload
+                .get("torrent_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let files: Vec<(usize, String)> = msg
+                .payload
+                .get("files")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let idx = item.get("index").and_then(|v| v.as_u64())? as usize;
+                            let name = item
+                                .get("name")
+                                .or_else(|| item.get("relative_path"))
+                                .and_then(|v| v.as_str())?
+                                .to_string();
+                            Some((idx, name))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-scan-missing-roms".to_string())
+                .spawn(move || {
+                    let scan_dir = if content_layout == "subfolder" && !torrent_name.is_empty() {
+                        let sub = std::path::Path::new(&save_path).join(&torrent_name);
+                        if sub.is_dir() {
+                            sub.to_string_lossy().to_string()
+                        } else {
+                            save_path.clone()
+                        }
+                    } else {
+                        save_path.clone()
+                    };
+                    let (existing_names, existing_stems) =
+                        storage::scan_existing_files_in_dir(&scan_dir);
+                    let mut missing_indices = Vec::new();
+                    let mut existing_indices = Vec::new();
+                    for (idx, fname) in &files {
+                        let (base, stem) = storage::lowercase_name_and_stem(fname);
+                        let found = (!base.is_empty() && existing_names.contains(&base))
+                            || (!stem.is_empty() && existing_stems.contains(&stem));
+                        if found {
+                            existing_indices.push(*idx);
+                        } else {
+                            missing_indices.push(*idx);
+                        }
+                    }
+                    let result = json!({
+                        "save_path": save_path,
+                        "missing_indices": missing_indices,
+                        "existing_indices": existing_indices,
+                        "missing_count": missing_indices.len(),
+                        "existing_count": existing_indices.len(),
+                        "total_count": files.len(),
+                    });
+                    if let Ok(json_str) = serde_json::to_string(&result) {
+                        c.eval_js(format!(
+                            "window.__stormMissingRomsResult && window.__stormMissingRomsResult({json_str});"
+                        ));
+                    }
+                })
+                .ok();
+        }
+        "inspect_magnet_url" => {
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let payload = if url.is_empty() {
+                    json!({ "ok": false, "url": url, "error": "Empty magnet URL" })
+                } else {
+                    match c.engine.inspect_magnet_url(&url).await {
+                        Ok(preview) => json!({ "ok": true, "url": url, "preview": preview }),
+                        Err(err) => {
+                            let err_str = format!("{err:#}");
+                            json!({ "ok": false, "url": url, "error": err_str })
+                        }
+                    }
+                };
+                if let Ok(json_str) = serde_json::to_string(&payload) {
+                    c.eval_js(format!(
+                        "window.__stormMagnetMetadata && window.__stormMagnetMetadata({json_str});"
+                    ));
+                }
+            });
+        }
+        "save_torrent_copy" => {
+            let b64 = msg
+                .payload
+                .get("base64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let info_hash = msg
+                .payload
+                .get("info_hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let raw_name = msg
+                .payload
+                .get("default_name")
+                .or_else(|| msg.payload.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("torrent.torrent")
+                .trim();
+            let default_name = if raw_name.is_empty() {
+                "torrent.torrent".to_string()
+            } else if raw_name.to_ascii_lowercase().ends_with(".torrent") {
+                raw_name.to_string()
+            } else {
+                format!("{raw_name}.torrent")
+            };
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-save-torrent-copy".to_string())
+                .spawn(move || {
+                    let bytes = if !b64.trim().is_empty() {
+                        match B64.decode(b64.trim()) {
+                            Ok(b) if !b.is_empty() => b,
+                            Ok(_) => {
+                                c.send_toast("error", "Empty torrent data");
+                                return;
+                            }
+                            Err(err) => {
+                                c.send_toast("error", format!("Invalid base64 torrent payload: {err}"));
+                                return;
+                            }
+                        }
+                    } else if let Some(b) = c.engine.get_torrent_bytes(&info_hash) {
+                        b
+                    } else {
+                        let txt = if c.lang() == "ru" {
+                            "Данные .torrent недоступны для этого элемента"
+                        } else {
+                            "Torrent file bytes are not available yet"
+                        };
+                        c.send_toast("error", txt);
+                        return;
+                    };
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name(&default_name)
+                        .add_filter("Torrent", &["torrent"])
+                        .save_file()
+                    {
+                        match std::fs::write(storage::to_long_path(&path), bytes) {
+                            Ok(()) => {
+                                let txt = if c.lang() == "ru" {
+                                    "Торрент-файл сохранён"
+                                } else {
+                                    "Torrent file saved"
+                                };
+                                c.send_toast("success", txt);
+                            }
+                            Err(err) => c.send_toast("error", format!("{err}")),
+                        }
+                    }
+                })
+                .ok();
+        }
+        "export_dat_file" => {
+            let collection_name = msg
+                .payload
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("STORM TORRENT Collection")
+                .to_string();
+            let files: Vec<(String, u64)> = msg
+                .payload
+                .get("files")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let fname = item
+                                .get("name")
+                                .or_else(|| item.get("relative_path"))
+                                .and_then(|v| v.as_str())?
+                                .to_string();
+                            let size = item
+                                .get("size")
+                                .or_else(|| item.get("size_bytes"))
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            Some((fname, size))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let default_dat_name = format!("{collection_name}.dat");
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-export-dat".to_string())
+                .spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name(&default_dat_name)
+                        .add_filter("Logiqx DAT", &["dat", "xml"])
+                        .save_file()
+                    {
+                        let xml = storage::build_logiqx_dat_xml(&collection_name, &files);
+                        match std::fs::write(storage::to_long_path(&path), xml.as_bytes()) {
+                            Ok(()) => {
+                                let txt = if c.lang() == "ru" {
+                                    "DAT-файл экспортирован"
+                                } else {
+                                    "DAT file exported"
+                                };
+                                c.send_toast("success", txt);
+                            }
+                            Err(err) => c.send_toast("error", format!("{err}")),
+                        }
+                    }
+                })
+                .ok();
+        }
+        "import_dat_filter" => {
+            let files: Vec<(usize, String)> = msg
+                .payload
+                .get("files")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let idx = item.get("index").and_then(|v| v.as_u64())? as usize;
+                            let name = item
+                                .get("name")
+                                .or_else(|| item.get("relative_path"))
+                                .and_then(|v| v.as_str())?
+                                .to_string();
+                            Some((idx, name))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-import-dat".to_string())
+                .spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Logiqx DAT / XML", &["dat", "xml"])
+                        .pick_file()
+                    {
+                        match std::fs::read(storage::to_long_path(&path)) {
+                            Ok(bytes) => {
+                                let xml = String::from_utf8_lossy(&bytes);
+                                let dat_names = storage::parse_dat_rom_names(&xml);
+                                let mut matched_indices = Vec::new();
+                                for (idx, fname) in &files {
+                                    let (base, stem) = storage::lowercase_name_and_stem(fname);
+                                    let matched = (!base.is_empty() && dat_names.contains(&base))
+                                        || (!stem.is_empty() && dat_names.contains(&stem));
+                                    if matched {
+                                        matched_indices.push(*idx);
+                                    }
+                                }
+                                let result = json!({
+                                    "dat_path": path.to_string_lossy().to_string(),
+                                    "dat_entries": dat_names.len(),
+                                    "matched_indices": matched_indices,
+                                    "matched_count": matched_indices.len(),
+                                    "total_count": files.len(),
+                                });
+                                if let Ok(json_str) = serde_json::to_string(&result) {
+                                    c.eval_js(format!(
+                                        "window.__stormDatFilterResult && window.__stormDatFilterResult({json_str});"
+                                    ));
+                                }
+                            }
+                            Err(err) => c.send_toast("error", format!("{err}")),
+                        }
+                    }
+                })
+                .ok();
+        }
+        "pick_incomplete_dir" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-incomplete-dir-picker".to_string())
+                .spawn(move || {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        let path_str = folder.to_string_lossy().to_string();
+                        if let Ok(p_json) = serde_json::to_string(&path_str) {
+                            c.eval_js(format!(
+                                "window.__stormBrowseResult && window.__stormBrowseResult(\"add_temp_path\", {p_json});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
         _ => {}
     }
 }
@@ -1667,7 +2032,7 @@ fn main() {
     let window = wb.build(&event_loop).expect("Failed to create main window");
     let win_hwnd = window.hwnd();
 
-    apply_dwm_attributes(win_hwnd, &settings.theme, &settings.accent);
+    apply_dwm_attributes(win_hwnd, &settings.theme);
     enable_uipi_drag_and_drop(win_hwnd);
     if !settings.compact_mode {
         let (sz, pos) =
@@ -1703,6 +2068,10 @@ fn main() {
                 "/i18n.js" => (
                     "application/javascript; charset=utf-8",
                     UI_I18N_JS.as_bytes().to_vec(),
+                ),
+                "/one-g-one-r.js" => (
+                    "application/javascript; charset=utf-8",
+                    UI_ONE_G_ONE_R_JS.as_bytes().to_vec(),
                 ),
                 "/app.js" => (
                     "application/javascript; charset=utf-8",
@@ -2010,8 +2379,8 @@ fn main() {
                     };
                     apply_window_mode(&window, compact, always_on_top, saved_w, saved_h);
                 }
-                UserEvent::ApplyAppearance { theme, accent } => {
-                    apply_dwm_attributes(win_hwnd, &theme, &accent);
+                UserEvent::ApplyAppearance { theme } => {
+                    apply_dwm_attributes(win_hwnd, &theme);
                 }
                 UserEvent::StateDirty => {
                     if !is_visible {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 1.1.0</title>
+  <title>STORM TORRENT 1.2.0</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -394,7 +394,7 @@
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 1.1.0</span>
+        <span class="title-text" id="titleText">STORM TORRENT 1.2.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -410,7 +410,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">1.1.0</span>
+          <span id="updatePillText">1.2.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -1160,144 +1160,356 @@
     </button>
   </div>
 
-  <!-- Add Torrent Modal -->
+  <!-- Add Torrent Modal V2 (2-Column MINERVA-grade + 1G1R/1GAR/DAT/Batch Rename/VFile) -->
   <div class="modal-backdrop hidden" id="addModal">
-    <div class="modal-card add-modal">
-      <div class="modal-head">
-        <h3 class="modal-title" data-i18n="add_modal_title">Добавить торрент</h3>
-        <button class="btn-icon-sm" data-close-modal="addModal" type="button">
+    <div class="modal-card add-modal-v2">
+      <div class="modal-head add-v2-head">
+        <div class="add-v2-title-wrap">
+          <span class="add-v2-title-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+            </svg>
+          </span>
+          <h3 class="modal-title" id="addModalTitle" data-i18n="add_modal_title">Добавить торрент</h3>
+        </div>
+        <button class="btn-icon-sm" data-close-modal="addModal" type="button" aria-label="Close">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
         </button>
       </div>
 
-      <div class="add-tabs">
-        <button class="settings-tab active" data-add-tab="magnet" type="button" data-i18n="add_magnet_title">Добавить Magnet-ссылку</button>
-        <button class="settings-tab" data-add-tab="file" type="button" data-i18n="add_torrent">Добавить торрент</button>
-      </div>
-
-      <form id="addTorrentForm" class="modal-form">
-        <!-- Magnet/URL panel -->
-        <div id="addTabMagnet" class="form-row">
-          <label class="form-label" data-i18n="add_source_label">Файл .torrent или Magnet-ссылка</label>
-          <textarea class="storm-textarea" id="addMagnetInput" placeholder="magnet:?xt=urn:btih:..."></textarea>
-        </div>
-
-        <!-- .torrent file panel -->
-        <div id="addTabFile" class="form-row hidden">
-          <label class="form-label" id="lblAddFileSource">Файл .torrent</label>
-          <div class="folder-picker-row">
-            <input class="storm-input" id="addFileNameDisplay" type="text" readonly placeholder=".torrent"/>
-            <button class="btn-3d btn-ghost btn-sm" id="btnPickTorrentFile" type="button" data-i18n="browse">Обзор</button>
-            <input class="hidden" id="addFileInput" type="file" accept=".torrent"/>
-          </div>
-        </div>
-
-        <!-- Custom Name -->
-        <div class="form-row">
-          <label class="form-label" data-i18n="custom_name_label">Своё название раздачи</label>
-          <input class="storm-input" id="addCustomName" type="text" placeholder="Оставьте пустым для имени из торрента"/>
-        </div>
-
-        <!-- File Preview Checklist -->
-        <div id="addPreviewWrap" class="form-row hidden">
-          <div class="card-head" style="margin-bottom:0;">
-            <span class="form-label"><span data-i18n="add_files_preview">Содержимое раздачи</span> (<span id="addPreviewSummary">0</span>)</span>
-            <div class="toolbar-group">
-              <button class="btn-subtle" id="btnAddSelectAll" type="button" data-i18n="add_select_all">Выбрать все</button>
-              <button class="btn-subtle" id="btnAddSelectNone" type="button" data-i18n="add_select_none">Снять выбор</button>
+      <form id="addTorrentForm" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;">
+        <div class="add-v2-body">
+          <!-- Left Column: Save & Torrent Options -->
+          <div class="add-v2-left">
+            <div class="add-v2-field">
+              <label class="add-v2-label" for="addMgmtMode" data-i18n="add_mgmt_mode_label">Режим управления торрентом</label>
+              <select class="storm-select" id="addMgmtMode">
+                <option value="manual" data-i18n="mgmt_manual">Ручной</option>
+                <option value="auto" data-i18n="mgmt_auto">Автоматический</option>
+              </select>
             </div>
-          </div>
-          <div class="file-filter-row">
-            <input class="storm-input" id="addFileFilterInput" type="text" placeholder="Поиск файлов в раздаче..."/>
-            <button class="btn-3d btn-ghost btn-sm" id="btnAddSelectFiltered" type="button" data-i18n="select_filtered">Выбрать найденные</button>
-            <button class="btn-3d btn-ghost btn-sm" id="btnAddDeselectFiltered" type="button" data-i18n="deselect_filtered">Снять найденные</button>
-          </div>
-          <div class="add-preview-list" id="addPreviewList"></div>
-        </div>
 
-        <div class="form-row">
-          <label class="form-label" data-i18n="add_save_path">Папка назначения</label>
-          <div class="folder-picker-row">
-            <input class="storm-input" id="addSavePath" type="text"/>
-            <button class="btn-3d btn-ghost btn-sm" id="btnBrowseAddPath" type="button" data-i18n="browse">Обзор</button>
-          </div>
-          <div class="recent-paths-row hidden" id="addRecentPathsRow"></div>
-          <div class="disk-space-bar ok" id="addDiskSpaceBar">
-            <div class="disk-space-meta">
-              <span class="disk-space-status" id="addDiskSpaceText"></span>
-              <span id="addDiskSelectedText"></span>
-            </div>
-            <div class="disk-space-track">
-              <div class="disk-space-fill" id="addDiskSpaceFill" style="width:0%;"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="form-row">
-            <label class="form-label" data-i18n="add_category">Категория</label>
-            <div class="category-row-inline">
-              <select class="storm-select" id="addCategory"></select>
-              <button class="btn-3d btn-ghost btn-add-cat" id="btnAddInlineCat" type="button" title="Создать категорию">
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="form-row">
-            <label class="form-label" id="lblAddTags">Теги</label>
-            <div class="tag-picker" id="addTagPicker"></div>
-          </div>
-        </div>
-
-        <!-- Inline Category Creator inside Add Modal -->
-        <div class="settings-box hidden" id="addInlineCatBox">
-          <div class="form-row-2">
-            <div class="form-row">
-              <label class="form-label" data-i18n="col_name">Название</label>
-              <input class="storm-input" id="addInlineCatName" type="text"/>
-            </div>
-            <div class="form-row">
-              <label class="form-label" data-i18n="add_save_path">Папка назначения</label>
+            <div class="add-v2-field">
+              <label class="add-v2-label" for="addSavePath" data-i18n="add_save_path">Папка назначения</label>
               <div class="folder-picker-row">
-                <input class="storm-input" id="addInlineCatPath" type="text"/>
-                <button class="btn-3d btn-ghost btn-sm" id="btnBrowseInlineCatPath" type="button" data-i18n="browse">Обзор</button>
+                <input class="storm-input" id="addSavePath" type="text"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnBrowseAddPath" type="button" data-i18n="browse">Обзор</button>
+              </div>
+              <div class="recent-paths-row hidden" id="addRecentPathsRow"></div>
+              <div class="disk-space-bar ok" id="addDiskSpaceBar">
+                <div class="disk-space-meta">
+                  <span class="disk-space-status" id="addDiskSpaceText"></span>
+                  <span id="addDiskSelectedText"></span>
+                </div>
+                <div class="disk-space-track">
+                  <div class="disk-space-fill" id="addDiskSpaceFill" style="width:0%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="add-path-preview-card">
+              <div class="add-path-preview-label" data-i18n="final_path_label">Итоговый путь</div>
+              <div class="add-path-preview-value" id="addFinalPathPreview">-</div>
+              <div class="add-recheck-hint emerald">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px;">
+                  <path d="M3 8.5l3 3 7-7"/>
+                </svg>
+                <span data-i18n="auto_recheck_hint">Автоматическая сверка имеющихся файлов и докачка</span>
+              </div>
+            </div>
+
+            <div class="add-v2-checkbox-list">
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="chkRememberLastPath"/>
+                <span data-i18n="remember_last_path">Запомнить последний путь сохранения</span>
+              </label>
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="chkUseIncompletePath"/>
+                <span data-i18n="use_incomplete_path">Отдельный путь для неполного торрента</span>
+              </label>
+            </div>
+
+            <div class="add-v2-field hidden" id="addIncompletePathWrap">
+              <div class="folder-picker-row">
+                <input class="storm-input" id="addIncompletePath" type="text" placeholder="Путь для временных файлов..."/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnBrowseIncompletePath" type="button" data-i18n="browse">Обзор</button>
+              </div>
+            </div>
+
+            <div class="add-section-title" data-i18n="save_options_header">ПАРАМЕТРЫ СОХРАНЕНИЯ</div>
+
+            <div class="add-v2-field">
+              <label class="add-v2-label" for="addCategory" data-i18n="add_category">Категория</label>
+              <div class="category-row-inline">
+                <select class="storm-select" id="addCategory"></select>
+                <button class="btn-3d btn-ghost btn-add-cat" id="btnAddInlineCat" type="button" title="Создать категорию">
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+                </button>
+              </div>
+              <label class="toggle-label" style="margin-top:4px;font-size:12px;">
+                <input class="storm-checkbox" type="checkbox" id="chkSetDefaultCategory"/>
+                <span data-i18n="set_default_category">Назначить категорией по умолчанию</span>
+              </label>
+            </div>
+
+            <!-- Inline Category Creator inside Add Modal -->
+            <div class="settings-box hidden" id="addInlineCatBox">
+              <div class="add-v2-field">
+                <label class="add-v2-label" data-i18n="col_name">Название</label>
+                <input class="storm-input" id="addInlineCatName" type="text"/>
+              </div>
+              <div class="add-v2-field">
+                <label class="add-v2-label" data-i18n="add_save_path">Папка назначения</label>
+                <div class="folder-picker-row">
+                  <input class="storm-input" id="addInlineCatPath" type="text"/>
+                  <button class="btn-3d btn-ghost btn-sm" id="btnBrowseInlineCatPath" type="button" data-i18n="browse">Обзор</button>
+                </div>
+              </div>
+              <div class="modal-actions" style="margin-top:4px;">
+                <button class="btn-3d btn-ghost btn-sm" id="btnCancelInlineCat" type="button" data-i18n="btn_cancel">Отмена</button>
+                <button class="btn-3d btn-primary btn-sm" id="btnSaveInlineCat" type="button" data-i18n="btn_save">Сохранить</button>
+              </div>
+            </div>
+
+            <div class="add-v2-field">
+              <label class="add-v2-label" id="lblAddTags">Теги</label>
+              <div class="tag-picker" id="addTagPicker"></div>
+            </div>
+
+            <div class="add-v2-checkbox-list">
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="addStartImmediate" checked/>
+                <span data-i18n="add_start_immediately">Запустить загрузку сразу</span>
+              </label>
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="addTopOfQueue"/>
+                <span data-i18n="add_top_of_queue">Добавить в начало очереди</span>
+              </label>
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="addSequential"/>
+                <span data-i18n="add_sequential">Последовательная загрузка</span>
+              </label>
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="addFirstLast" checked/>
+                <span id="lblAddFirstLast">Сначала первый и последний фрагмент</span>
+              </label>
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="addSkipChecking"/>
+                <span data-i18n="skip_hash_check">Пропустить проверку хеша</span>
+              </label>
+            </div>
+
+            <div class="add-v2-field">
+              <label class="add-v2-label" for="addStopCondition" data-i18n="stop_condition_label">Условие остановки</label>
+              <select class="storm-select" id="addStopCondition">
+                <option value="none" data-i18n="stop_none">Нет</option>
+                <option value="metadata" data-i18n="stop_metadata">Метаданные получены</option>
+                <option value="added" data-i18n="stop_added">После добавления</option>
+                <option value="ratio" data-i18n="stop_ratio">По достижении рейтинга</option>
+              </select>
+            </div>
+
+            <div class="add-v2-field">
+              <label class="add-v2-label" for="addContentLayout" data-i18n="content_layout_label">Размещение содержимого</label>
+              <select class="storm-select" id="addContentLayout">
+                <option value="subfolder" data-i18n="layout_subfolder">Создать подпапку</option>
+                <option value="original" data-i18n="layout_original">Оригинальная структура</option>
+                <option value="no_subfolder" data-i18n="layout_no_subfolder">Не создавать подпапку</option>
+              </select>
+            </div>
+
+            <div class="add-v2-field">
+              <label class="add-v2-label" for="addCustomName" data-i18n="custom_name_label">Имя раздачи и папки</label>
+              <input class="storm-input" id="addCustomName" type="text" placeholder="Оставьте пустым для имени из торрента"/>
+              <div class="add-v2-hint" data-i18n="subfolder_hint">Создаёт подпапку с именем раздачи в каталоге назначения</div>
+            </div>
+
+            <!-- Permanent Source .torrent Deletion -->
+            <div class="delete-source-card hidden" id="addDeleteSourceCard">
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="chkAddDeleteSource"/>
+                <span data-i18n="delete_source_modal_label">Удалить исходный файл .torrent безвозвратно</span>
+              </label>
+              <div class="delete-source-hint" data-i18n="delete_source_hint">Файл .torrent будет удалён с диска сразу после запуска раздачи, минуя корзину.</div>
+            </div>
+
+            <div class="add-section-title" data-i18n="torrent_info_header">СВЕДЕНИЯ О ТОРРЕНТЕ</div>
+
+            <div class="add-info-grid">
+              <div class="add-info-row">
+                <span class="add-info-key" data-i18n="info_size">Размер</span>
+                <span class="add-info-val" id="addInfoSize">-</span>
+              </div>
+              <div class="add-info-row">
+                <span class="add-info-key" data-i18n="info_date">Дата</span>
+                <span class="add-info-val" id="addInfoDate">-</span>
+              </div>
+              <div class="add-info-row">
+                <span class="add-info-key" data-i18n="info_hash_label">Инфо-хеш</span>
+                <span class="add-info-val add-info-hash" id="addInfoHash" title="Copy">-</span>
+              </div>
+              <div class="add-info-row">
+                <span class="add-info-key" data-i18n="info_comment">Комментарий</span>
+                <span class="add-info-val" id="addInfoComment">-</span>
+              </div>
+            </div>
+
+            <div class="add-v2-checkbox-list">
+              <label class="toggle-label">
+                <input class="storm-checkbox" type="checkbox" id="chkDontShowAddDialog"/>
+                <span data-i18n="dont_show_again">Больше не показывать</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Right Column: Source, Toolbar, 1G1R/1GAR, Batch Rename, Virtualized File Table -->
+          <div class="add-v2-right">
+            <div class="add-source-tabs">
+              <div class="add-source-switcher">
+                <button class="add-source-tab" id="tabAddFileSource" data-add-tab="file" type="button">Файл .torrent</button>
+                <button class="add-source-tab active" data-add-tab="magnet" type="button" data-i18n="add_magnet">Добавить Magnet</button>
+              </div>
+              <div id="addTabFile" class="add-source-bar hidden">
+                <input class="storm-input" id="addFileNameDisplay" type="text" readonly placeholder=".torrent"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnPickTorrentFile" type="button" data-i18n="browse">Обзор</button>
+                <input class="hidden" id="addFileInput" type="file" accept=".torrent"/>
+              </div>
+              <div id="addTabMagnet" class="add-source-bar">
+                <input class="storm-input" id="addMagnetInput" type="text" placeholder="magnet:?xt=urn:btih:..."/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnInspectMagnet" type="button">Загрузить метаданные</button>
+              </div>
+            </div>
+
+            <div class="add-files-toolbar">
+              <button class="btn-3d btn-ghost btn-sm" id="btnAddSelectAll" type="button" data-i18n="add_select_all">Выбрать все</button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnAddSelectNone" type="button" data-i18n="add_select_none">Снять выбор</button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnToggleBatchRename" type="button" data-i18n="batch_rename_btn">Переименование...</button>
+              <div class="add-files-filter-wrap">
+                <input class="storm-input" id="addFileFilterInput" type="text" placeholder="Поиск файлов в раздаче..."/>
+              </div>
+              <span class="add-selected-pill" id="addSelectedBadge">-</span>
+            </div>
+
+            <!-- 1G1R / 1GAR ROM Filter Panel -->
+            <div class="add-rom-panel" id="addRomPanel">
+              <div class="add-rom-controls">
+                <label class="toggle-label">
+                  <input class="storm-checkbox" type="checkbox" id="chkRom1G1R"/>
+                  <span data-i18n="rom_1g1r_label">1G1R (1 игра - 1 ROM)</span>
+                </label>
+                <label class="toggle-label">
+                  <input class="storm-checkbox" type="checkbox" id="chkRom1GAR"/>
+                  <span data-i18n="rom_1gar_label">1GAR (1 игра - все регионы)</span>
+                </label>
+                <select class="storm-select" id="addRomPreset">
+                  <option value="jp-us-eu-w" data-i18n="preset_jp_us_eu_w">Japan -> USA -> Europe -> World</option>
+                  <option value="us-eu-w-jp" data-i18n="preset_us_eu_w_jp">USA -> Europe -> World -> Japan</option>
+                  <option value="eu-us-w-jp" data-i18n="preset_eu_us_w_jp">Europe -> USA -> World -> Japan</option>
+                  <option value="ru-eu-us-w-jp" data-i18n="preset_ru_eu_us_w_jp">Russia -> Europe -> USA -> World -> Japan</option>
+                  <option value="w-us-eu-jp" data-i18n="preset_w_us_eu_jp">World -> USA -> Europe -> Japan</option>
+                </select>
+                <label class="toggle-label">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideBeta" checked/>
+                  <span data-i18n="rom_hide_beta">Без Beta/Proto/Demo</span>
+                </label>
+                <label class="toggle-label">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideUnl" checked/>
+                  <span data-i18n="rom_hide_unl">Без Unl/Pirate/BIOS</span>
+                </label>
+                <span class="rom-savings-badge hidden" id="addRomSavingsBadge"></span>
+              </div>
+
+              <div class="add-rom-regions-row hidden" id="addRomRegionsRow">
+                <span class="add-rom-regions-label" data-i18n="rom_regions_label">Регионы 1GAR:</span>
+                <div id="addRomRegionChips" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+              </div>
+
+              <div class="add-rom-actions">
+                <button class="btn-3d btn-ghost btn-sm" id="btnMissingRomsOnly" type="button" data-i18n="rom_missing_only_btn">Только недостающие ROM</button>
+                <div class="storm-dd inline" id="addDatDropdown" style="width:auto;min-width:0;">
+                  <button class="btn-3d btn-ghost btn-sm" id="btnRomDatMenu" type="button" aria-haspopup="menu" aria-expanded="false">
+                    <span data-i18n="rom_dat_btn">DAT</span>
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:3px;"><path d="M4 6l4 4 4-4"/></svg>
+                  </button>
+                  <div class="storm-dd-menu hidden" id="addDatMenu" role="menu" style="min-width:190px;">
+                    <button class="storm-dd-item" id="btnRomDatImport" type="button" role="menuitem">
+                      <span data-i18n="rom_dat_import">Сверить по DAT</span>
+                    </button>
+                    <button class="storm-dd-item" id="btnRomDatExport" type="button" role="menuitem">
+                      <span data-i18n="rom_dat_export">Экспорт DAT</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Batch Rename Panel -->
+            <div class="add-batch-rename-panel hidden" id="addBatchRenamePanel">
+              <div class="add-batch-rename-grid">
+                <div class="add-batch-rename-field">
+                  <label for="inpBatchFind" data-i18n="batch_find">Найти</label>
+                  <input class="storm-input" id="inpBatchFind" type="text"/>
+                </div>
+                <div class="add-batch-rename-field">
+                  <label for="inpBatchReplace" data-i18n="batch_replace">Заменить на</label>
+                  <input class="storm-input" id="inpBatchReplace" type="text"/>
+                </div>
+                <div class="add-batch-rename-field">
+                  <label for="inpBatchPrefix" data-i18n="batch_prefix">Префикс</label>
+                  <input class="storm-input" id="inpBatchPrefix" type="text"/>
+                </div>
+                <div class="add-batch-rename-field">
+                  <label for="inpBatchSuffix" data-i18n="batch_suffix">Суффикс</label>
+                  <input class="storm-input" id="inpBatchSuffix" type="text"/>
+                </div>
+              </div>
+              <div class="add-batch-rename-footer">
+                <label class="toggle-label" style="font-size:12px;">
+                  <input class="storm-checkbox" type="checkbox" id="chkBatchStripTags"/>
+                  <span data-i18n="batch_strip_tags">Очистить теги в скобках (...) и [...]</span>
+                </label>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button class="btn-3d btn-ghost btn-sm" id="btnBatchReset" type="button" data-i18n="batch_reset">Сбросить</button>
+                  <button class="btn-3d btn-primary btn-sm" id="btnBatchApply" type="button" data-i18n="batch_apply">Применить</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Virtualized File Table -->
+            <div class="vfile-table" id="addVFileTable">
+              <div class="vfile-head">
+                <span id="vfileColName"><span data-i18n="col_filename">ИМЯ ФАЙЛА</span> (<span id="vfileColCount">0</span>)</span>
+                <span class="vfile-head-size" data-i18n="col_filesize">РАЗМЕР</span>
+                <span class="vfile-head-prio" data-i18n="col_priority">ПРИОРИТЕТ</span>
+              </div>
+              <div class="vfile-root-row">
+                <div class="vfile-root-main">
+                  <input class="storm-checkbox" type="checkbox" id="chkVFileMaster" checked/>
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--accent);">
+                    <path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/>
+                  </svg>
+                  <span class="vfile-root-name" id="vfileRootName">-</span>
+                </div>
+                <span class="vfile-size" id="vfileRootSize">0 B</span>
+                <span class="vfile-prio-cell" id="vfileRootStatus" style="font-size:11px;color:var(--muted);">0/0</span>
+              </div>
+              <div class="vfile-viewport" id="vfileViewport">
+                <div class="vfile-canvas" id="vfileCanvas"></div>
               </div>
             </div>
           </div>
-          <div class="modal-actions" style="margin-top:0;">
-            <button class="btn-3d btn-ghost btn-sm" id="btnCancelInlineCat" type="button" data-i18n="btn_cancel">Отмена</button>
-            <button class="btn-3d btn-primary btn-sm" id="btnSaveInlineCat" type="button" data-i18n="btn_save">Сохранить</button>
+        </div>
+
+        <div class="add-v2-footer">
+          <div class="add-v2-footer-left">
+            <span class="meta-status-pill" id="addMetaStatusPill"><span id="addMetaStatusText">-</span></span>
+            <button class="btn-3d btn-ghost btn-sm" id="btnSaveTorrentFile" type="button" data-i18n="save_torrent_file_btn">Сохранить в .torrent-файл...</button>
           </div>
-        </div>
-
-        <div class="toggle-row" style="gap:16px;flex-wrap:wrap;">
-          <label class="toggle-label">
-            <input type="checkbox" id="addStartImmediate" checked/>
-            <span data-i18n="add_start_immediately">Запустить загрузку сразу</span>
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" id="addSequential"/>
-            <span data-i18n="add_sequential">Последовательная загрузка</span>
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" id="addFirstLast" checked/>
-            <span id="lblAddFirstLast">Сначала первый и последний фрагмент</span>
-          </label>
-        </div>
-
-        <!-- Permanent Source .torrent Deletion -->
-        <div class="delete-source-card hidden" id="addDeleteSourceCard">
-          <label class="toggle-label">
-            <input type="checkbox" id="chkAddDeleteSource"/>
-            <span data-i18n="delete_source_modal_label">Удалить исходный файл .torrent безвозвратно</span>
-          </label>
-          <div class="delete-source-hint" data-i18n="delete_source_hint">Файл .torrent будет удалён с диска сразу после запуска раздачи, минуя корзину.</div>
-        </div>
-
-        <div class="modal-actions">
-          <button class="btn-3d btn-danger btn-sm hidden" id="btnAddCancelDeleteTorrent" type="button" data-i18n="cancel_and_delete_torrent">Отменить и удалить .torrent</button>
-          <button class="btn-3d btn-ghost" data-close-modal="addModal" type="button" data-i18n="btn_cancel">Отмена</button>
-          <button class="btn-3d btn-primary" type="submit" data-i18n="btn_add">Добавить</button>
+          <div class="add-v2-footer-right">
+            <button class="btn-3d btn-danger btn-sm hidden" id="btnAddCancelDeleteTorrent" type="button" data-i18n="cancel_and_delete_torrent">Отменить и удалить .torrent</button>
+            <button class="btn-3d btn-ghost" data-close-modal="addModal" type="button" data-i18n="btn_cancel">Отмена</button>
+            <button class="btn-3d btn-primary" id="btnAddSubmitDownload" type="submit" data-i18n="download_btn">Скачать</button>
+          </div>
         </div>
       </form>
     </div>
@@ -1457,6 +1669,10 @@
               <label class="toggle-label">
                 <input type="checkbox" id="setSoundOnComplete"/>
                 <span data-i18n="sound_complete_label">Воспроизводить звук при завершении загрузки</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setSkipAddDialog"/>
+                <span data-i18n="skip_add_dialog_setting">Не показывать диалог добавления торрента</span>
               </label>
             </div>
             <div class="form-row">
@@ -1805,7 +2021,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 1.1.0</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 1.2.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -1914,6 +2130,7 @@
   </div>
 
   <script src="/i18n.js"></script>
+  <script src="/one-g-one-r.js"></script>
   <script src="/app.js"></script>
   <!--STORM_JS-->
 </body>

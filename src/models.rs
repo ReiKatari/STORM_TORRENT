@@ -39,6 +39,10 @@ fn default_sidebar_width() -> u32 {
     266
 }
 
+fn default_torrent_management_mode() -> String {
+    "manual".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -136,6 +140,16 @@ pub struct AppSettings {
     pub window_height: u32,
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: u32,
+    #[serde(default = "default_true")]
+    pub remember_last_save_path: bool,
+    #[serde(default)]
+    pub last_save_path: String,
+    #[serde(default)]
+    pub default_category: String,
+    #[serde(default)]
+    pub skip_add_dialog: bool,
+    #[serde(default = "default_torrent_management_mode")]
+    pub torrent_management_mode: String,
 }
 
 impl Default for AppSettings {
@@ -223,6 +237,11 @@ impl Default for AppSettings {
             window_width: default_window_width(),
             window_height: default_window_height(),
             sidebar_width: default_sidebar_width(),
+            remember_last_save_path: default_true(),
+            last_save_path: String::new(),
+            default_category: String::new(),
+            skip_add_dialog: false,
+            torrent_management_mode: default_torrent_management_mode(),
         }
     }
 }
@@ -268,6 +287,12 @@ pub struct TorrentMeta {
     pub source_uri: String,
     pub paused_by_queue: bool,
     pub renamed_files: HashMap<String, String>,
+    #[serde(default)]
+    pub content_layout: Option<String>,
+    #[serde(default)]
+    pub stop_condition: Option<String>,
+    #[serde(default)]
+    pub temp_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -396,6 +421,8 @@ pub struct TorrentInspectPreview {
     pub trackers: Vec<String>,
     pub comment: Option<String>,
     pub created_by: Option<String>,
+    #[serde(default)]
+    pub creation_date: Option<i64>,
     pub private: bool,
     pub source_uri: String,
     #[serde(default)]
@@ -458,6 +485,12 @@ pub struct AddTorrentRequest {
     pub first_last_piece: bool,
     pub extra_trackers: Vec<String>,
     pub skip_checking: bool,
+    pub content_layout: Option<String>,
+    pub stop_condition: Option<String>,
+    pub temp_path: Option<String>,
+    pub add_to_top_of_queue: bool,
+    pub renamed_files: HashMap<usize, String>,
+    pub file_priorities: HashMap<usize, u8>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -643,6 +676,11 @@ mod tests {
         assert_eq!(parsed.window_width, 1280);
         assert_eq!(parsed.window_height, 820);
         assert_eq!(parsed.sidebar_width, 266);
+        assert!(parsed.remember_last_save_path);
+        assert!(parsed.last_save_path.is_empty());
+        assert!(parsed.default_category.is_empty());
+        assert!(!parsed.skip_add_dialog);
+        assert_eq!(parsed.torrent_management_mode, "manual");
     }
 
     #[test]

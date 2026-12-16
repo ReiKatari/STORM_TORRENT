@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Write;
@@ -59,16 +60,25 @@ fn portable_data_dir() -> Option<PathBuf> {
 }
 
 pub fn app_data_dir() -> PathBuf {
-    let dir = if let Some(portable) = portable_data_dir() {
-        portable
-    } else {
-        std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("STORM TORRENT")
-    };
-    let _ = fs::create_dir_all(&dir);
-    dir
+    #[cfg(test)]
+    {
+        let dir = std::env::temp_dir().join(format!("storm_torrent_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        return dir;
+    }
+    #[cfg(not(test))]
+    {
+        let dir = if let Some(portable) = portable_data_dir() {
+            portable
+        } else {
+            std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("STORM TORRENT")
+        };
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
 }
 
 pub fn webview_data_dir() -> PathBuf {
@@ -1020,6 +1030,309 @@ pub fn ensure_dir_long_path(path: &Path) -> std::io::Result<()> {
     fs::create_dir_all(target)
 }
 
+pub fn lowercase_name_and_stem(raw: &str) -> (String, String) {
+    let base = raw
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if base.is_empty() {
+        return (String::new(), String::new());
+    }
+    let stem = Path::new(&base)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+    (base, stem)
+}
+
+pub fn scan_existing_files_in_dir(dir: &str) -> (HashSet<String>, HashSet<String>) {
+    const MAX_DEPTH: usize = 4;
+    const MAX_FILES: usize = 100_000;
+
+    let mut exact_names = HashSet::new();
+    let mut stems = HashSet::new();
+
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return (exact_names, stems);
+    }
+
+    let root = PathBuf::from(trimmed);
+    if !to_long_path(&root).is_dir() {
+        return (exact_names, stems);
+    }
+
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root, 0)];
+    let mut seen_files = 0usize;
+
+    while let Some((current, depth)) = stack.pop() {
+        if seen_files >= MAX_FILES {
+            break;
+        }
+        let target = to_long_path(&current);
+        let Ok(entries) = fs::read_dir(&target) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if seen_files >= MAX_FILES {
+                break;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let name_os = entry.file_name();
+            let name = name_os.to_string_lossy();
+            if ft.is_dir() {
+                if depth < MAX_DEPTH {
+                    let lower = name.to_ascii_lowercase();
+                    if lower != ".git" && lower != "node_modules" && lower != "@eadir" {
+                        stack.push((current.join(&name_os), depth + 1));
+                    }
+                }
+            } else if ft.is_file() {
+                seen_files += 1;
+                let (exact, stem) = lowercase_name_and_stem(&name);
+                if !exact.is_empty() {
+                    exact_names.insert(exact);
+                }
+                if !stem.is_empty() {
+                    stems.insert(stem);
+                }
+            }
+        }
+    }
+
+    (exact_names, stems)
+}
+
+fn unescape_xml_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp..];
+        if let Some(semi) = after.find(';') {
+            let entity = &after[1..semi];
+            let decoded = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[amp + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn escape_xml_attr(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn extract_xml_name_attr(tag_body: &str) -> Option<String> {
+    let bytes = tag_body.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' || b == b'\'' {
+            let q = b;
+            i += 1;
+            while i < bytes.len() && bytes[i] != q {
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if b.is_ascii_whitespace() {
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i + 5 <= bytes.len() && bytes[i..i + 4].eq_ignore_ascii_case(b"name") {
+                let mut j = i + 4;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'=' {
+                    j += 1;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                        let q = bytes[j];
+                        let start = j + 1;
+                        let mut end = start;
+                        while end < bytes.len() && bytes[end] != q {
+                            end += 1;
+                        }
+                        if let Ok(raw) = std::str::from_utf8(&bytes[start..end]) {
+                            return Some(unescape_xml_entities(raw));
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn parse_dat_rom_names(xml: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let bytes = xml.as_bytes();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let rest = &bytes[i + 1..];
+            let is_rom = rest.len() > 4
+                && rest[..3].eq_ignore_ascii_case(b"rom")
+                && rest[3].is_ascii_whitespace();
+            let is_game = rest.len() > 5
+                && rest[..4].eq_ignore_ascii_case(b"game")
+                && rest[4].is_ascii_whitespace();
+
+            if is_rom || is_game {
+                let mut j = i + 1 + if is_rom { 3 } else { 4 };
+                let mut quote: Option<u8> = None;
+                while j < bytes.len() {
+                    let c = bytes[j];
+                    if let Some(q) = quote {
+                        if c == q {
+                            quote = None;
+                        }
+                    } else if c == b'"' || c == b'\'' {
+                        quote = Some(c);
+                    } else if c == b'>' {
+                        break;
+                    }
+                    j += 1;
+                }
+                if j < bytes.len() {
+                    if let Ok(tag_body) = std::str::from_utf8(&bytes[i + 1..j]) {
+                        if let Some(raw_name) = extract_xml_name_attr(tag_body) {
+                            if is_rom {
+                                let (exact, stem) = lowercase_name_and_stem(&raw_name);
+                                if !exact.is_empty() {
+                                    out.insert(exact);
+                                }
+                                if !stem.is_empty() {
+                                    out.insert(stem);
+                                }
+                            } else {
+                                let lower = raw_name.trim().to_lowercase();
+                                if !lower.is_empty() {
+                                    if let Some((before_dot, ext)) = lower.rsplit_once('.') {
+                                        if !before_dot.is_empty()
+                                            && (1..=6).contains(&ext.len())
+                                            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+                                        {
+                                            out.insert(before_dot.to_string());
+                                        }
+                                    }
+                                    out.insert(lower);
+                                }
+                            }
+                        }
+                    }
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    out
+}
+
+pub fn build_logiqx_dat_xml(collection_name: &str, files: &[(String, u64)]) -> String {
+    let clean_collection = if collection_name.trim().is_empty() {
+        "STORM TORRENT Collection"
+    } else {
+        collection_name.trim()
+    };
+    let esc_collection = escape_xml_attr(clean_collection);
+
+    let mut xml = String::with_capacity(512 + files.len() * 160);
+    xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    xml.push_str("<!DOCTYPE datafile PUBLIC \"-//Logiqx//DTD ROM Management Datafile//EN\" \"http://www.logiqx.com/Dats/datafile.dtd\">\n");
+    xml.push_str("<datafile>\n");
+    xml.push_str("  <header>\n");
+    xml.push_str(&format!("    <name>{esc_collection}</name>\n"));
+    xml.push_str(&format!(
+        "    <description>{esc_collection} - Generated by STORM TORRENT</description>\n"
+    ));
+    xml.push_str(&format!(
+        "    <version>{}</version>\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    xml.push_str("    <author>STORM TORRENT</author>\n");
+    xml.push_str("  </header>\n");
+
+    for (raw_name, size) in files {
+        let filename = raw_name
+            .trim()
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if filename.is_empty() {
+            continue;
+        }
+        let stem = Path::new(filename)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(filename);
+        let esc_stem = escape_xml_attr(stem);
+        let esc_file = escape_xml_attr(filename);
+        xml.push_str(&format!("  <game name=\"{esc_stem}\">\n"));
+        xml.push_str(&format!("    <description>{esc_stem}</description>\n"));
+        xml.push_str(&format!(
+            "    <rom name=\"{esc_file}\" size=\"{size}\"/>\n"
+        ));
+        xml.push_str("  </game>\n");
+    }
+
+    xml.push_str("</datafile>\n");
+    xml
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1165,5 +1478,76 @@ mod tests {
         assert!(imported.web_password.is_empty());
         assert!(!imported.web_password_set);
         assert_eq!(imported.recent_save_paths, vec![r"D:\Games".to_string()]);
+    }
+
+    #[test]
+    fn scan_existing_files_in_dir_respects_skip_dirs_and_depth() {
+        let dir = TempTestDir::new("rom_scan");
+        fs::write(dir.path.join("Super Mario World (USA).sfc"), b"rom1").unwrap();
+        let sub = dir.path.join("subdir");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("Chrono Trigger (USA).zip"), b"rom2").unwrap();
+
+        let git_dir = dir.path.join(".git");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::write(git_dir.join("ignored_git_file.bin"), b"ignored").unwrap();
+
+        let nm_dir = dir.path.join("node_modules");
+        fs::create_dir_all(&nm_dir).unwrap();
+        fs::write(nm_dir.join("ignored_nm_file.js"), b"ignored").unwrap();
+
+        let ea_dir = dir.path.join("@eaDir");
+        fs::create_dir_all(&ea_dir).unwrap();
+        fs::write(ea_dir.join("ignored_ea_file.idx"), b"ignored").unwrap();
+
+        let (names, stems) = scan_existing_files_in_dir(&dir.path.to_string_lossy());
+        assert!(names.contains("super mario world (usa).sfc"));
+        assert!(stems.contains("super mario world (usa)"));
+        assert!(names.contains("chrono trigger (usa).zip"));
+        assert!(stems.contains("chrono trigger (usa)"));
+        assert!(!names.contains("ignored_git_file.bin"));
+        assert!(!names.contains("ignored_nm_file.js"));
+        assert!(!names.contains("ignored_ea_file.idx"));
+    }
+
+    #[test]
+    fn parse_dat_rom_names_extracts_game_and_rom_names_and_stems() {
+        let xml = r#"<?xml version="1.0"?>
+<datafile>
+  <header><name>Test Set</name></header>
+  <game name="Dr. Mario (USA) &amp; Friends">
+    <description>Dr. Mario (USA) &amp; Friends</description>
+    <rom name="subdir/Dr. Mario (USA) &amp; Friends.nes" size="65536" crc="12345678"/>
+  </game>
+  <game name='Sonic the Hedgehog (USA)'>
+    <rom name='Sonic the Hedgehog (USA).md' size='524288'/>
+  </game>
+</datafile>"#;
+        let parsed = parse_dat_rom_names(xml);
+        assert!(parsed.contains("dr. mario (usa) & friends"));
+        assert!(parsed.contains("dr. mario (usa) & friends.nes"));
+        assert!(parsed.contains("sonic the hedgehog (usa)"));
+        assert!(parsed.contains("sonic the hedgehog (usa).md"));
+        assert!(!parsed.contains("dr"));
+    }
+
+    #[test]
+    fn build_logiqx_dat_xml_generates_valid_dat_and_roundtrips() {
+        let files = vec![
+            ("roms/Zelda & Link (USA).sfc".to_string(), 1048576),
+            ("Metroid (Europe).gba".to_string(), 8388608),
+        ];
+        let xml = build_logiqx_dat_xml("SNES & GBA", &files);
+        assert!(xml.contains("<!DOCTYPE datafile"));
+        assert!(xml.contains("<name>SNES &amp; GBA</name>"));
+        assert!(xml.contains("size=\"1048576\""));
+        assert!(xml.contains("size=\"8388608\""));
+        assert!(!xml.contains('\u{2014}') && !xml.contains('\u{2013}'));
+
+        let parsed = parse_dat_rom_names(&xml);
+        assert!(parsed.contains("zelda & link (usa).sfc"));
+        assert!(parsed.contains("zelda & link (usa)"));
+        assert!(parsed.contains("metroid (europe).gba"));
+        assert!(parsed.contains("metroid (europe)"));
     }
 }

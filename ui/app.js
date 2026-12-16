@@ -77,7 +77,10 @@
       no: "Нет",
       tags_label: "Теги",
       edit_tags: "Изменить теги",
-      clear_selection: "Снять выделение"
+      clear_selection: "Снять выделение",
+      load_metadata: "Загрузить метаданные",
+      no_files_loaded: "Файлы ещё не загружены (вставьте Magnet или выберите .torrent)",
+      no_files_matching: "Файлы по фильтру не найдены"
     },
     en: {
       sidebar_tags: "TAGS",
@@ -149,7 +152,10 @@
       no: "No",
       tags_label: "Tags",
       edit_tags: "Edit Tags",
-      clear_selection: "Clear Selection"
+      clear_selection: "Clear Selection",
+      load_metadata: "Load Metadata",
+      no_files_loaded: "No files loaded yet (paste Magnet or select .torrent)",
+      no_files_matching: "No matching files"
     }
   };
 
@@ -169,6 +175,17 @@
   let pendingTorrentBase64 = null;
   let addModalSourcePath = "";
   let addFileFilterQuery = "";
+  let addFilesState = [];
+  let addFilteredFiles = [];
+  let renamedFilesMap = new Map();
+  let editingFileIndex = null;
+  let vfileScrollRaf = null;
+  let magnetInspectTimer = null;
+  let lastInspectedMagnet = "";
+  let lastRomFilterStats = null;
+  let isShiftHeld = false;
+  let selected1garRegions = ["japan", "usa", "europe", "world"];
+  const VFILE_ROW_HEIGHT = 34;
   let detailFileFilterQuery = "";
   let pendingDeleteHashes = [];
   let contextTargetHash = null;
@@ -501,6 +518,10 @@
     [addTagPicker, editTagPicker].forEach((picker) => {
       if (picker && picker.root !== exceptRoot) picker.close();
     });
+    const datMenu = document.getElementById("addDatMenu");
+    if (datMenu && (!exceptRoot || !datMenu.closest(".storm-dd") || datMenu.closest(".storm-dd") !== exceptRoot)) {
+      datMenu.classList.add("hidden");
+    }
   }
 
   function pruneDetachedDropdowns() {
@@ -978,7 +999,7 @@
       if (!card) return;
       const modalId = backdrop.id || "modal";
 
-      ["e", "w", "s", "se"].forEach((dir) => {
+      ["n", "s", "e", "w", "nw", "ne", "sw", "se"].forEach((dir) => {
         if (!card.querySelector(`.modal-resize-${dir}`)) {
           const handle = document.createElement("div");
           handle.className = `modal-resize-${dir}`;
@@ -1057,22 +1078,29 @@
             let newW = rect.width;
             let newH = rect.height;
             let newLeft = rect.left;
+            let newTop = rect.top;
 
-            if (dir === "e" || dir === "se") {
+            if (dir.includes("e")) {
               const maxW = window.innerWidth - rect.left - 8;
               newW = Math.max(minW, Math.min(maxW, rect.width + dx));
             }
-            if (dir === "w") {
+            if (dir.includes("w")) {
               const maxLeft = rect.right - minW;
               newLeft = Math.max(8, Math.min(maxLeft, rect.left + dx));
               newW = rect.right - newLeft;
             }
-            if (dir === "s" || dir === "se") {
+            if (dir.includes("s")) {
               const maxH = window.innerHeight - rect.top - 8;
               newH = Math.max(minH, Math.min(maxH, rect.height + dy));
             }
+            if (dir.includes("n")) {
+              const maxTop = rect.bottom - minH;
+              newTop = Math.max(8, Math.min(maxTop, rect.top + dy));
+              newH = rect.bottom - newTop;
+            }
 
             card.style.left = `${Math.round(newLeft)}px`;
+            card.style.top = `${Math.round(newTop)}px`;
             card.style.width = `${Math.round(newW)}px`;
             card.style.height = `${Math.round(newH)}px`;
           }
@@ -1394,6 +1422,12 @@
     document.getElementById("addMagnetInput").placeholder = tr("add_magnet_placeholder");
     const customNameInp = document.getElementById("addCustomName");
     if (customNameInp) customNameInp.placeholder = tr("custom_name_placeholder");
+    const incPathInp = document.getElementById("addIncompletePath");
+    if (incPathInp) incPathInp.placeholder = tr("incomplete_path_placeholder");
+    const btnInspectMag = document.getElementById("btnInspectMagnet");
+    if (btnInspectMag) btnInspectMag.textContent = trEx("load_metadata");
+    const infoHashEl = document.getElementById("addInfoHash");
+    if (infoHashEl) infoHashEl.title = trEx("copy_hash");
     const addFilterInp = document.getElementById("addFileFilterInput");
     if (addFilterInp) addFilterInp.placeholder = tr("filter_files_placeholder");
     const detFilterInp = document.getElementById("detailFileFilterInput");
@@ -1434,6 +1468,7 @@
       ["ctxAddTag", "edit_tags"],
       ["ctxBoostTrackers", "boost_trackers"],
       ["lblCategoryModalTitle", "create_category"],
+      ["tabAddFileSource", "add_file_source"],
       ["lblAddFileSource", "add_file_source"],
       ["lblAddFirstLast", "detail_first_last"],
       ["lblSetViewMode", "view_mode"],
@@ -1482,6 +1517,10 @@
     syncAllDropdowns();
     if (addTagPicker) addTagPicker.refresh();
     if (editTagPicker) editTagPicker.refresh();
+    updateAddModalTitle();
+    updateAddSelectedStats();
+    updateAddRomSavingsBadge();
+    renderVirtualFiles();
   }
 
   function updateSettingsPatch(patch) {
@@ -1500,7 +1539,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "1.1.0";
+    const ver = appState.version || "1.2.0";
     document.getElementById("titleText").textContent = `STORM TORRENT ${ver}`;
 
     const dl = appState.total_dl_bps || 0;
@@ -2163,6 +2202,8 @@
     document.getElementById("setPreventSleep").checked = s.prevent_sleep_while_active !== false;
     document.getElementById("setClipboardMagnetWatch").checked = s.clipboard_magnet_watch !== false;
     document.getElementById("setSoundOnComplete").checked = s.sound_on_complete !== false;
+    const setSkipAddDlg = document.getElementById("setSkipAddDialog");
+    if (setSkipAddDlg) setSkipAddDlg.checked = !!s.skip_add_dialog;
     document.getElementById("setOnAllComplete").value = s.on_all_complete_action || "notify";
 
     // Speed & Queue tab
@@ -2264,7 +2305,7 @@
     document.getElementById("setNotifyComplete").checked = s.notify_on_complete !== false;
     document.getElementById("setCheckUpdates").checked = s.check_updates !== false;
 
-    const ver = appState.version || "1.1.0";
+    const ver = appState.version || "1.2.0";
     document.getElementById("badgeSystemVersion").textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
     document.getElementById("lblUpdateStatusText").textContent = upd.update_available && upd.latest_version
@@ -2341,10 +2382,348 @@
     if (savePath) {
       document.getElementById("addSavePath").value = savePath;
       renderRecentPaths();
+      updateAddFinalPathPreview();
       requestDiskSpace(savePath);
     }
     document.getElementById("addInlineCatBox").classList.add("hidden");
     renderSidebar();
+  }
+
+  function joinDisplayPath(base, leaf) {
+    const b = String(base || "").trim();
+    const l = String(leaf || "").trim();
+    if (!b) return l || "-";
+    if (!l) return b;
+    const sep = b.includes("/") && !b.includes("\\") ? "/" : "\\";
+    const cleanBase = b.replace(/[\\/]+$/, "");
+    return `${cleanBase}${sep}${l}`;
+  }
+
+  function extractMagnetBtih(uri) {
+    const m = String(uri || "").match(/xt=urn:btih:([a-zA-Z0-9]+)/i);
+    return m && m[1] ? m[1].toLowerCase() : "";
+  }
+
+  function updateAddModalTitle() {
+    const el = document.getElementById("addModalTitle");
+    if (!el) return;
+    const customEl = document.getElementById("addCustomName");
+    const custom = customEl ? customEl.value.trim() : "";
+    const name = custom || (pendingInspectPreview && pendingInspectPreview.name) || "";
+    el.textContent = name ? `${tr("add_modal_title")} - ${name}` : tr("add_modal_title");
+  }
+
+  function updateAddFinalPathPreview() {
+    const el = document.getElementById("addFinalPathPreview");
+    if (!el) return;
+    const saveEl = document.getElementById("addSavePath");
+    const layoutEl = document.getElementById("addContentLayout");
+    const customEl = document.getElementById("addCustomName");
+    const base = saveEl ? saveEl.value.trim() : "";
+    const layout = layoutEl ? layoutEl.value : "subfolder";
+    const folderName = (customEl && customEl.value.trim()) || (pendingInspectPreview && pendingInspectPreview.name) || "";
+    if (!base) {
+      el.textContent = "-";
+      return;
+    }
+    if (layout === "no_subfolder" || !folderName) {
+      el.textContent = base;
+    } else {
+      el.textContent = joinDisplayPath(base, folderName);
+    }
+  }
+
+  function updateAddInfoGrid(preview) {
+    const sizeEl = document.getElementById("addInfoSize");
+    const dateEl = document.getElementById("addInfoDate");
+    const hashEl = document.getElementById("addInfoHash");
+    const commentEl = document.getElementById("addInfoComment");
+    const magInput = document.getElementById("addMagnetInput");
+    const magHash = magInput ? extractMagnetBtih(magInput.value) : "";
+    const hash = (preview && preview.hash) || magHash || "-";
+    if (sizeEl) sizeEl.textContent = preview && preview.total_size_bytes ? formatBytes(preview.total_size_bytes) : "-";
+    if (dateEl) dateEl.textContent = preview && preview.creation_date ? formatDateTime(preview.creation_date) : "-";
+    if (hashEl) hashEl.textContent = hash;
+    if (commentEl) commentEl.textContent = (preview && preview.comment) ? preview.comment : "-";
+  }
+
+  function updateAddMetaStatus(status) {
+    const pill = document.getElementById("addMetaStatusPill");
+    const txt = document.getElementById("addMetaStatusText");
+    if (!pill || !txt) return;
+    pill.classList.remove("loaded", "loading");
+    if (status === "loaded") {
+      pill.classList.add("loaded");
+      txt.textContent = `✓ ${tr("metadata_loaded")}`;
+    } else if (status === "loading") {
+      pill.classList.add("loading");
+      txt.textContent = tr("metadata_loading");
+    } else {
+      txt.textContent = "-";
+    }
+  }
+
+  function render1GARRegionChips() {
+    const wrap = document.getElementById("addRomRegionChips");
+    if (!wrap) return;
+    const regions = (window.Storm1G1R && window.Storm1G1R.ALL_SELECTABLE_REGIONS) || [];
+    const activeSet = new Set(selected1garRegions);
+    wrap.innerHTML = regions
+      .map((r) => `<button class="region-chip ${activeSet.has(r.key) ? "active" : ""}" data-rom-region="${escapeHtml(r.key)}" type="button">${escapeHtml(r.label)}</button>`)
+      .join("");
+  }
+
+  function updateAddRomSavingsBadge() {
+    const badge = document.getElementById("addRomSavingsBadge");
+    if (!badge) return;
+    if (!lastRomFilterStats || (!document.getElementById("chkRom1G1R").checked && !document.getElementById("chkRom1GAR").checked)) {
+      badge.classList.add("hidden");
+      badge.textContent = "";
+      return;
+    }
+    const { mode, kept, total, pct, saved } = lastRomFilterStats;
+    const body = tr("rom_savings_fmt")
+      .replace("{kept}", formatNumber(kept))
+      .replace("{total}", formatNumber(total))
+      .replace("{pct}", String(pct))
+      .replace("{saved}", saved);
+    badge.textContent = `${mode}: ${body}`;
+    badge.classList.remove("hidden");
+  }
+
+  function applyRomFilterMode() {
+    const chk1g1r = document.getElementById("chkRom1G1R");
+    const chk1gar = document.getElementById("chkRom1GAR");
+    const regRow = document.getElementById("addRomRegionsRow");
+    const is1g1r = !!(chk1g1r && chk1g1r.checked);
+    const is1gar = !!(chk1gar && chk1gar.checked);
+    if (regRow) regRow.classList.toggle("hidden", !is1gar);
+
+    if ((!is1g1r && !is1gar) || !window.Storm1G1R) {
+      lastRomFilterStats = null;
+      updateAddRomSavingsBadge();
+      return;
+    }
+    if (addFilesState.length === 0) {
+      lastRomFilterStats = null;
+      updateAddRomSavingsBadge();
+      return;
+    }
+
+    const presetId = (document.getElementById("addRomPreset") && document.getElementById("addRomPreset").value) || "jp-us-eu-w";
+    const excludeBeta = !!(document.getElementById("chkRomHideBeta") && document.getElementById("chkRomHideBeta").checked);
+    const excludeUnl = !!(document.getElementById("chkRomHideUnl") && document.getElementById("chkRomHideUnl").checked);
+    const items = addFilesState.map((f) => ({ id: f.index, name: f.origPath, size: f.size_bytes }));
+
+    const res = is1gar
+      ? window.Storm1G1R.compute1GAR(items, { presetId, allowedRegions: selected1garRegions, excludeBeta, excludeUnl })
+      : window.Storm1G1R.compute1G1R(items, { presetId, excludeBeta, excludeUnl });
+
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      const keep = res.keptIds.has(f.index);
+      f.checked = keep;
+      f.priority = keep ? (f.priority > 0 ? f.priority : 1) : 0;
+    }
+
+    const totalBytes = res.keptBytes + res.savedBytes;
+    const pct = totalBytes > 0
+      ? Math.round((res.savedBytes / totalBytes) * 100)
+      : (res.totalCount > 0 ? Math.round(((res.totalCount - res.keptCount) / res.totalCount) * 100) : 0);
+
+    lastRomFilterStats = {
+      mode: is1gar ? "1GAR" : "1G1R",
+      kept: res.keptCount,
+      total: res.totalCount,
+      pct,
+      saved: formatBytes(res.savedBytes)
+    };
+    updateAddRomSavingsBadge();
+    refreshAddFilesUi();
+  }
+
+  function getPriorityMeta(prio) {
+    if (prio === 0) return { cls: "prio-skip", label: tr("prio_skip") };
+    if (prio === 2) return { cls: "prio-high", label: tr("prio_high") };
+    if (prio === 3) return { cls: "prio-max", label: tr("prio_max") };
+    return { cls: "", label: tr("prio_normal") };
+  }
+
+  function updateAddSelectedStats() {
+    let selectedCount = 0;
+    let selectedBytes = 0;
+    const totalCount = addFilesState.length;
+    for (let i = 0; i < totalCount; i += 1) {
+      const f = addFilesState[i];
+      if (f.checked && f.priority > 0) {
+        selectedCount += 1;
+        selectedBytes += f.size_bytes;
+      }
+    }
+
+    const colCnt = document.getElementById("vfileColCount");
+    if (colCnt) colCnt.textContent = formatNumber(totalCount);
+
+    const rootNameEl = document.getElementById("vfileRootName");
+    if (rootNameEl) {
+      const custom = (document.getElementById("addCustomName") && document.getElementById("addCustomName").value.trim()) || "";
+      rootNameEl.textContent = custom || (pendingInspectPreview && pendingInspectPreview.name) || tr("add_files_preview");
+    }
+
+    const rootSizeEl = document.getElementById("vfileRootSize");
+    if (rootSizeEl) rootSizeEl.textContent = formatBytes(selectedBytes);
+
+    const rootStatusEl = document.getElementById("vfileRootStatus");
+    if (rootStatusEl) {
+      rootStatusEl.textContent = tr("files_enabled_short")
+        .replace("{selected}", formatNumber(selectedCount))
+        .replace("{total}", formatNumber(totalCount));
+    }
+
+    const masterChk = document.getElementById("chkVFileMaster");
+    if (masterChk) {
+      masterChk.checked = totalCount > 0 && selectedCount === totalCount;
+      masterChk.indeterminate = selectedCount > 0 && selectedCount < totalCount;
+    }
+
+    const badge = document.getElementById("addSelectedBadge");
+    if (badge) {
+      badge.textContent = tr("selected_of_total")
+        .replace("{selected}", formatNumber(selectedCount))
+        .replace("{total}", formatNumber(totalCount))
+        .replace("{size}", formatBytes(selectedBytes));
+    }
+
+    renderDiskSpaceMeter();
+  }
+
+  function renderVirtualFiles() {
+    const viewport = document.getElementById("vfileViewport");
+    const canvas = document.getElementById("vfileCanvas");
+    if (!viewport || !canvas) return;
+
+    const total = addFilteredFiles.length;
+    if (total === 0) {
+      canvas.style.height = "140px";
+      const emptyMsg = addFilesState.length === 0 ? trEx("no_files_loaded") : trEx("no_files_matching");
+      canvas.innerHTML = `<div class="empty-inline" style="padding:28px 16px;text-align:center;">${escapeHtml(emptyMsg)}</div>`;
+      return;
+    }
+
+    canvas.style.height = `${total * VFILE_ROW_HEIGHT}px`;
+    const scrollTop = viewport.scrollTop || 0;
+    const viewH = viewport.clientHeight || 340;
+    const startIdx = Math.max(0, Math.floor(scrollTop / VFILE_ROW_HEIGHT) - 4);
+    const endIdx = Math.min(total, Math.ceil((scrollTop + viewH) / VFILE_ROW_HEIGHT) + 6);
+
+    const chunks = [];
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const f = addFilteredFiles[i];
+      const displayName = f.customName || f.origPath;
+      const pm = getPriorityMeta(f.priority);
+      const isEditing = editingFileIndex === f.index;
+      const rowCls = f.checked && f.priority > 0 ? "vfile-row" : "vfile-row unchecked";
+      const nameHtml = isEditing
+        ? `<input class="vfile-rename-input" type="text" data-vfile-rename-input="${f.index}" value="${escapeHtml(displayName)}"/>`
+        : `<span class="vfile-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>`;
+
+      chunks.push(`
+        <div class="${rowCls}" style="top:${i * VFILE_ROW_HEIGHT}px;" data-vfile-idx="${f.index}">
+          <div class="vfile-main">
+            <input class="storm-checkbox" type="checkbox" data-vfile-chk="${f.index}" ${f.checked && f.priority > 0 ? "checked" : ""}/>
+            <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" title="${escapeHtml(trEx("rename"))}">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>
+            </button>
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--muted);">
+              <path d="M4 2h5.5L13 5.5V14H4V2z"/><path d="M9.5 2v3.5H13"/>
+            </svg>
+            ${nameHtml}
+          </div>
+          <span class="vfile-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
+          <span class="vfile-prio-cell">
+            <button class="vfile-prio-btn ${pm.cls}" type="button" data-vfile-prio="${f.index}">${escapeHtml(pm.label)}</button>
+          </span>
+        </div>`);
+    }
+    canvas.innerHTML = chunks.join("");
+
+    if (editingFileIndex !== null) {
+      const inp = canvas.querySelector(`[data-vfile-rename-input="${editingFileIndex}"]`);
+      if (inp && document.activeElement !== inp) {
+        inp.focus();
+        inp.select();
+      }
+    }
+  }
+
+  function applyAddFileFilter() {
+    const q = addFileFilterQuery.trim().toLowerCase();
+    if (!q) {
+      addFilteredFiles = addFilesState.slice();
+    } else {
+      addFilteredFiles = addFilesState.filter((f) => {
+        const display = (f.customName || f.origPath || "").toLowerCase();
+        return display.includes(q);
+      });
+    }
+    const viewport = document.getElementById("vfileViewport");
+    if (viewport && viewport.scrollTop > Math.max(0, addFilteredFiles.length * VFILE_ROW_HEIGHT - (viewport.clientHeight || 340))) {
+      viewport.scrollTop = 0;
+    }
+    renderVirtualFiles();
+  }
+
+  function refreshAddFilesUi() {
+    applyAddFileFilter();
+    updateAddSelectedStats();
+  }
+
+  function commitInlineFileRename(fileIdx, newVal) {
+    const f = addFilesState.find((x) => x.index === fileIdx);
+    editingFileIndex = null;
+    if (f) {
+      const trimmed = String(newVal || "").trim();
+      if (trimmed && trimmed !== f.origPath) {
+        f.customName = trimmed;
+        renamedFilesMap.set(fileIdx, trimmed);
+      } else {
+        f.customName = null;
+        renamedFilesMap.delete(fileIdx);
+      }
+    }
+    refreshAddFilesUi();
+  }
+
+  function inspectMagnetUrl(rawUrl, force) {
+    const url = String(rawUrl || "").trim();
+    if (!/^magnet:\?/i.test(url)) return;
+    if (!force && url === lastInspectedMagnet) return;
+    lastInspectedMagnet = url;
+    updateAddInfoGrid(pendingInspectPreview);
+    updateAddMetaStatus("loading");
+    sendIpc("inspect_magnet_url", { url });
+  }
+
+  function quickAddTorrentBytes(b64, sourcePath) {
+    const s = (appState && appState.settings) || {};
+    const savePath = (s.remember_last_save_path !== false && s.last_save_path)
+      ? s.last_save_path
+      : (s.download_dir || null);
+    sendIpc("add_torrent_bytes", {
+      base64: b64,
+      save_path: savePath,
+      rename: null,
+      paused: s.auto_start_torrents === false,
+      category: s.default_category || null,
+      tags: [],
+      only_files: null,
+      sequential: !!s.sequential_default,
+      first_last_piece: s.first_last_piece_default !== false,
+      skip_checking: false,
+      temp_path: s.use_temp_dir && s.temp_dir ? s.temp_dir : null,
+      source_path: sourcePath || null,
+      delete_source: !!s.delete_source_torrent_on_add
+    });
   }
 
   function renderRecentPaths() {
@@ -2368,12 +2747,12 @@
   }
 
   function getSelectedAddBytes() {
-    const fileChecks = document.querySelectorAll("[data-add-file-idx]");
-    if (fileChecks.length > 0) {
+    if (addFilesState.length > 0) {
       let sum = 0;
-      fileChecks.forEach((chk) => {
-        if (chk.checked) sum += Number(chk.getAttribute("data-add-file-size")) || 0;
-      });
+      for (let i = 0; i < addFilesState.length; i += 1) {
+        const f = addFilesState[i];
+        if (f.checked && f.priority > 0) sum += f.size_bytes;
+      }
       return sum;
     }
     return (pendingInspectPreview && pendingInspectPreview.total_size_bytes) || 0;
@@ -2441,14 +2820,6 @@
     }
   }
 
-  function applyAddFileFilter() {
-    const q = addFileFilterQuery.trim().toLowerCase();
-    document.querySelectorAll("#addPreviewList .add-file-row").forEach((row) => {
-      const name = row.getAttribute("data-add-file-name") || "";
-      row.classList.toggle("hidden", !!q && !name.includes(q));
-    });
-  }
-
   function closeAddModal(forceDeleteSource) {
     const modal = document.getElementById("addModal");
     if (!modal || modal.classList.contains("hidden")) return;
@@ -2459,6 +2830,13 @@
     addModalSourcePath = "";
     pendingTorrentBase64 = null;
     pendingInspectPreview = null;
+    addFilesState = [];
+    addFilteredFiles = [];
+    renamedFilesMap.clear();
+    editingFileIndex = null;
+    lastRomFilterStats = null;
+    lastInspectedMagnet = "";
+    clearTimeout(magnetInspectTimer);
     modal.classList.add("hidden");
   }
 
@@ -2468,21 +2846,60 @@
     pendingTorrentBase64 = null;
     addModalSourcePath = sourcePath || "";
     addFileFilterQuery = "";
+    addFilesState = [];
+    addFilteredFiles = [];
+    renamedFilesMap.clear();
+    editingFileIndex = null;
+    lastRomFilterStats = null;
+    lastInspectedMagnet = "";
+    clearTimeout(magnetInspectTimer);
+
     document.getElementById("addFileNameDisplay").value = "";
     document.getElementById("addCustomName").value = "";
     document.getElementById("addFileFilterInput").value = "";
-    document.getElementById("addPreviewWrap").classList.add("hidden");
-    document.getElementById("addPreviewList").innerHTML = "";
     document.getElementById("addMagnetInput").value = prefillUrl || "";
     document.getElementById("addInlineCatBox").classList.add("hidden");
+    document.getElementById("addBatchRenamePanel").classList.add("hidden");
+    document.getElementById("inpBatchFind").value = "";
+    document.getElementById("inpBatchReplace").value = "";
+    document.getElementById("inpBatchPrefix").value = "";
+    document.getElementById("inpBatchSuffix").value = "";
+    document.getElementById("chkBatchStripTags").checked = false;
+
+    document.getElementById("chkRom1G1R").checked = false;
+    document.getElementById("chkRom1GAR").checked = false;
+    document.getElementById("addRomRegionsRow").classList.add("hidden");
+    document.getElementById("addRomSavingsBadge").classList.add("hidden");
+    document.getElementById("chkRomHideBeta").checked = true;
+    document.getElementById("chkRomHideUnl").checked = true;
+
     if (addTagPicker) addTagPicker.setTags([]);
 
     const s = (appState && appState.settings) || {};
-    const defPath = s.download_dir || "";
+    const defCat = s.default_category || "";
+    populateAddCategorySelect(defCat);
+    const catObj = defCat ? ((appState && appState.categories) || []).find((c) => c.name === defCat) : null;
+    let defPath = (s.remember_last_save_path !== false && s.last_save_path) ? s.last_save_path : (s.download_dir || "");
+    if (catObj && catObj.save_path && (s.torrent_management_mode === "auto" || !s.last_save_path)) {
+      defPath = catObj.save_path;
+    }
+
+    document.getElementById("addMgmtMode").value = s.torrent_management_mode || "manual";
     document.getElementById("addSavePath").value = defPath;
+    document.getElementById("chkRememberLastPath").checked = s.remember_last_save_path !== false;
+    document.getElementById("chkUseIncompletePath").checked = !!s.use_temp_dir;
+    document.getElementById("addIncompletePath").value = s.temp_dir || "";
+    document.getElementById("addIncompletePathWrap").classList.toggle("hidden", !s.use_temp_dir);
+    document.getElementById("chkSetDefaultCategory").checked = !!defCat;
+
     document.getElementById("addStartImmediate").checked = s.auto_start_torrents !== false;
+    document.getElementById("addTopOfQueue").checked = false;
     document.getElementById("addSequential").checked = !!s.sequential_default;
     document.getElementById("addFirstLast").checked = s.first_last_piece_default !== false;
+    document.getElementById("addSkipChecking").checked = false;
+    document.getElementById("addStopCondition").value = "none";
+    document.getElementById("addContentLayout").value = "subfolder";
+    document.getElementById("chkDontShowAddDialog").checked = !!s.skip_add_dialog;
 
     const sys = (appState && appState.system) || {};
     lastDiskSpace = {
@@ -2490,16 +2907,26 @@
       total_bytes: sys.disk_total_bytes || 0
     };
 
-    populateAddCategorySelect("");
+    render1GARRegionChips();
     renderRecentPaths();
     updateAddDeleteSourceUi();
-    renderDiskSpaceMeter();
+    updateAddModalTitle();
+    updateAddFinalPathPreview();
+    updateAddInfoGrid(null);
+    updateAddMetaStatus("idle");
+    refreshAddFilesUi();
     requestDiskSpace(defPath);
     switchAddModalTab(activeAddTab);
+    syncAllDropdowns();
     restoreModalSize("addModal");
     document.getElementById("addModal").classList.remove("hidden");
+
     if (activeAddTab === "magnet") {
-      document.getElementById("addMagnetInput").focus();
+      const magEl = document.getElementById("addMagnetInput");
+      magEl.focus();
+      if (prefillUrl && /^magnet:\?/i.test(prefillUrl.trim())) {
+        inspectMagnetUrl(prefillUrl.trim(), true);
+      }
     }
   }
 
@@ -2518,40 +2945,32 @@
       addModalSourcePath = preview.source_path;
       updateAddDeleteSourceUi();
     }
-    const wrap = document.getElementById("addPreviewWrap");
-    const listEl = document.getElementById("addPreviewList");
-    if (!preview || !Array.isArray(preview.files) || preview.files.length === 0) {
-      wrap.classList.add("hidden");
-      renderDiskSpaceMeter();
-      return;
-    }
-    wrap.classList.remove("hidden");
-    listEl.innerHTML = preview.files
-      .map((f) => {
-        const label = f.relative_path || f.name || "";
-        return `
-        <label class="add-file-row" data-add-file-name="${escapeHtml(label.toLowerCase())}">
-          <input class="storm-checkbox" type="checkbox" data-add-file-idx="${f.index}" data-add-file-size="${f.size_bytes}" checked/>
-          <span class="add-file-name" title="${escapeHtml(f.relative_path)}">${escapeHtml(label)}</span>
-          <span class="add-file-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
-        </label>`;
-      })
-      .join("");
-    applyAddFileFilter();
-    updateAddPreviewSummary();
-  }
-
-  function updateAddPreviewSummary() {
-    let count = 0;
-    let totalBytes = 0;
-    document.querySelectorAll("[data-add-file-idx]").forEach((chk) => {
-      if (chk.checked) {
-        count += 1;
-        totalBytes += Number(chk.getAttribute("data-add-file-size")) || 0;
-      }
+    renamedFilesMap.clear();
+    editingFileIndex = null;
+    const files = (preview && Array.isArray(preview.files)) ? preview.files : [];
+    addFilesState = files.map((f, idx) => {
+      const origPath = f.relative_path || f.name || `file_${idx}`;
+      return {
+        index: typeof f.index === "number" ? f.index : idx,
+        origPath,
+        name: f.name || origPath,
+        size_bytes: Number(f.size_bytes || 0),
+        checked: true,
+        priority: 1,
+        customName: null
+      };
     });
-    document.getElementById("addPreviewSummary").textContent = `${count} ${trEx("files_count")} - ${formatBytes(totalBytes)}`;
-    renderDiskSpaceMeter();
+
+    updateAddModalTitle();
+    updateAddFinalPathPreview();
+    updateAddInfoGrid(preview);
+    updateAddMetaStatus(preview ? "loaded" : "idle");
+
+    if (addFilesState.length > 0 && (document.getElementById("chkRom1G1R").checked || document.getElementById("chkRom1GAR").checked)) {
+      applyRomFilterMode();
+    } else {
+      refreshAddFilesUi();
+    }
   }
 
   function handleTorrentFileObject(file) {
@@ -2565,9 +2984,15 @@
         bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
       }
       const b64 = btoa(bin);
+      const s = (appState && appState.settings) || {};
+      if (s.skip_add_dialog && !isShiftHeld) {
+        quickAddTorrentBytes(b64, null);
+        return;
+      }
       openAddModal("file");
       pendingTorrentBase64 = b64;
       document.getElementById("addFileNameDisplay").value = file.name;
+      updateAddMetaStatus("loading");
       sendIpc("inspect_torrent_bytes", { base64: b64, file_name: file.name });
     };
     reader.readAsArrayBuffer(file);
@@ -2750,7 +3175,16 @@
     if (target === "add_save_path") {
       document.getElementById("addSavePath").value = path;
       renderRecentPaths();
+      updateAddFinalPathPreview();
       requestDiskSpace(path);
+    } else if (target === "add_incomplete_path" || target === "add_temp_path" || target === "incomplete_dir" || target === "pick_incomplete_dir") {
+      const incEl = document.getElementById("addIncompletePath");
+      if (incEl) incEl.value = path;
+      const chkInc = document.getElementById("chkUseIncompletePath");
+      if (chkInc && !chkInc.checked) {
+        chkInc.checked = true;
+        document.getElementById("addIncompletePathWrap").classList.remove("hidden");
+      }
     } else if (target === "add_inline_cat_path") {
       document.getElementById("addInlineCatPath").value = path;
     } else if (target === "set_download_dir") {
@@ -2833,6 +3267,94 @@
     }
   };
 
+  window.__stormMagnetMetadata = function (res) {
+    if (!res) return;
+    if (res.error || res.ok === false) {
+      updateAddMetaStatus("idle");
+      window.__stormToast("error", String(res.error || "Failed to inspect magnet metadata"));
+      return;
+    }
+    const preview = (res.preview && typeof res.preview === "object") ? res.preview : res;
+    renderAddPreview(preview);
+    const srcUri = preview.source_uri || res.url;
+    if (srcUri && activeAddTab === "magnet" && !document.getElementById("addMagnetInput").value.trim()) {
+      document.getElementById("addMagnetInput").value = srcUri;
+    }
+  };
+
+  window.__stormMissingRomsResult = function (res) {
+    if (!res) return;
+    if (res.error) {
+      window.__stormToast("error", String(res.error));
+      return;
+    }
+    const missingSet = new Set();
+    const existingSet = new Set();
+    if (Array.isArray(res.missing_indices || res.missing_ids)) {
+      (res.missing_indices || res.missing_ids).forEach((id) => missingSet.add(Number(id)));
+    }
+    if (Array.isArray(res.existing_indices || res.existing_ids)) {
+      (res.existing_indices || res.existing_ids).forEach((id) => existingSet.add(Number(id)));
+    }
+    if (Array.isArray(res.files)) {
+      res.files.forEach((entry) => {
+        const idx = Number(entry.index);
+        if (entry.missing === true || entry.exists === false) missingSet.add(idx);
+        else if (entry.missing === false || entry.exists === true) existingSet.add(idx);
+      });
+    }
+
+    let missingCount = 0;
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      let isMissing = f.checked;
+      if (missingSet.size > 0) {
+        isMissing = missingSet.has(f.index);
+      } else if (existingSet.size > 0) {
+        isMissing = !existingSet.has(f.index);
+      }
+      f.checked = isMissing;
+      f.priority = isMissing ? (f.priority > 0 ? f.priority : 1) : 0;
+      if (isMissing) missingCount += 1;
+    }
+    if (typeof res.missing_count === "number") missingCount = res.missing_count;
+
+    document.getElementById("chkRom1G1R").checked = false;
+    document.getElementById("chkRom1GAR").checked = false;
+    document.getElementById("addRomRegionsRow").classList.add("hidden");
+    lastRomFilterStats = null;
+    updateAddRomSavingsBadge();
+    refreshAddFilesUi();
+    window.__stormToast("info", tr("toast_missing_scan").replace("{count}", formatNumber(missingCount)));
+  };
+
+  window.__stormDatFilterResult = function (res) {
+    if (!res) return;
+    if (res.error) {
+      window.__stormToast("error", String(res.error));
+      return;
+    }
+    const matchedArr = res.matched_indices || res.matched_ids || res.indices || [];
+    const matchedSet = new Set(Array.isArray(matchedArr) ? matchedArr.map((id) => Number(id)) : []);
+    let matchedCount = 0;
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      const ok = matchedSet.has(f.index);
+      f.checked = ok;
+      f.priority = ok ? (f.priority > 0 ? f.priority : 1) : 0;
+      if (ok) matchedCount += 1;
+    }
+    if (typeof res.matched_count === "number") matchedCount = res.matched_count;
+
+    document.getElementById("chkRom1G1R").checked = false;
+    document.getElementById("chkRom1GAR").checked = false;
+    document.getElementById("addRomRegionsRow").classList.add("hidden");
+    lastRomFilterStats = null;
+    updateAddRomSavingsBadge();
+    refreshAddFilesUi();
+    window.__stormToast("success", tr("toast_dat_matched").replace("{count}", formatNumber(matchedCount)));
+  };
+
   window.__stormOpenAddUrl = function (url) {
     openAddModal("magnet", url || "");
   };
@@ -2841,6 +3363,11 @@
     const srcPath = data && typeof data === "object"
       ? (data.source_path || (data.preview && data.preview.source_path) || "")
       : "";
+    const s = (appState && appState.settings) || {};
+    if (s.skip_add_dialog && !isShiftHeld && data && typeof data === "object" && data.base64) {
+      quickAddTorrentBytes(data.base64, srcPath);
+      return;
+    }
     openAddModal("file", "", srcPath);
     if (!data) return;
     if (typeof data === "string") {
@@ -3394,10 +3921,12 @@
   });
   document.getElementById("addSavePath").addEventListener("input", (e) => {
     renderRecentPaths();
+    updateAddFinalPathPreview();
     scheduleDiskSpaceCheck(e.target.value);
   });
   document.getElementById("addSavePath").addEventListener("change", (e) => {
     renderRecentPaths();
+    updateAddFinalPathPreview();
     requestDiskSpace(e.target.value);
   });
   document.getElementById("addRecentPathsRow").addEventListener("click", (e) => {
@@ -3406,6 +3935,7 @@
     const p = chip.getAttribute("data-recent-path") || "";
     document.getElementById("addSavePath").value = p;
     renderRecentPaths();
+    updateAddFinalPathPreview();
     requestDiskSpace(p);
   });
   document.getElementById("addCategory").addEventListener("change", (e) => {
@@ -3414,8 +3944,69 @@
     if (cat && cat.save_path) {
       document.getElementById("addSavePath").value = cat.save_path;
       renderRecentPaths();
+      updateAddFinalPathPreview();
       requestDiskSpace(cat.save_path);
     }
+    const chkDef = document.getElementById("chkSetDefaultCategory");
+    if (chkDef && chkDef.checked) {
+      updateSettingsPatch({ default_category: name || "" });
+    }
+  });
+  document.getElementById("addMgmtMode").addEventListener("change", (e) => {
+    updateSettingsPatch({ torrent_management_mode: e.target.value || "manual" });
+  });
+  document.getElementById("chkRememberLastPath").addEventListener("change", (e) => {
+    updateSettingsPatch({ remember_last_save_path: e.target.checked });
+  });
+  document.getElementById("chkUseIncompletePath").addEventListener("change", (e) => {
+    document.getElementById("addIncompletePathWrap").classList.toggle("hidden", !e.target.checked);
+  });
+  document.getElementById("btnBrowseIncompletePath").addEventListener("click", () => {
+    sendIpc("pick_incomplete_dir", {});
+  });
+  document.getElementById("chkSetDefaultCategory").addEventListener("change", (e) => {
+    const catName = document.getElementById("addCategory").value || "";
+    updateSettingsPatch({ default_category: e.target.checked ? catName : "" });
+  });
+  document.getElementById("chkDontShowAddDialog").addEventListener("change", (e) => {
+    updateSettingsPatch({ skip_add_dialog: e.target.checked });
+  });
+  document.getElementById("addContentLayout").addEventListener("change", updateAddFinalPathPreview);
+  document.getElementById("addCustomName").addEventListener("input", () => {
+    updateAddModalTitle();
+    updateAddFinalPathPreview();
+    updateAddSelectedStats();
+  });
+  document.getElementById("addInfoHash").addEventListener("click", () => {
+    const h = document.getElementById("addInfoHash").textContent.trim();
+    if (h && h !== "-") copyToClipboard(h);
+  });
+
+  // Magnet auto-inspect
+  document.getElementById("addMagnetInput").addEventListener("input", (e) => {
+    const val = (e.target.value || "").trim();
+    updateAddInfoGrid(pendingInspectPreview);
+    clearTimeout(magnetInspectTimer);
+    if (/^magnet:\?xt=urn:btih:[a-zA-Z0-9]{16,}/i.test(val)) {
+      magnetInspectTimer = setTimeout(() => inspectMagnetUrl(val, false), 450);
+    }
+  });
+  document.getElementById("addMagnetInput").addEventListener("paste", () => {
+    setTimeout(() => {
+      const val = document.getElementById("addMagnetInput").value.trim();
+      if (/^magnet:\?/i.test(val)) inspectMagnetUrl(val, true);
+    }, 20);
+  });
+  document.getElementById("addMagnetInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const val = document.getElementById("addMagnetInput").value.trim();
+      if (val) inspectMagnetUrl(val, true);
+    }
+  });
+  document.getElementById("btnInspectMagnet").addEventListener("click", () => {
+    const val = document.getElementById("addMagnetInput").value.trim();
+    if (val) inspectMagnetUrl(val, true);
   });
   document.getElementById("btnAddInlineCat").addEventListener("click", openInlineCategoryCreator);
   document.getElementById("btnBrowseInlineCatPath").addEventListener("click", () => {
@@ -3442,34 +4033,277 @@
     addFileFilterQuery = e.target.value || "";
     applyAddFileFilter();
   });
-  document.getElementById("btnAddSelectFiltered").addEventListener("click", () => {
-    document.querySelectorAll("#addPreviewList .add-file-row").forEach((row) => {
-      if (!row.classList.contains("hidden")) {
-        const chk = row.querySelector("[data-add-file-idx]");
-        if (chk) chk.checked = true;
+
+  document.getElementById("btnAddSelectAll").addEventListener("click", () => {
+    const hasFilter = addFileFilterQuery.trim().length > 0;
+    const targetSet = hasFilter ? new Set(addFilteredFiles.map((f) => f.index)) : null;
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      if (!targetSet || targetSet.has(f.index)) {
+        f.checked = true;
+        if (f.priority === 0) f.priority = 1;
       }
-    });
-    updateAddPreviewSummary();
-  });
-  document.getElementById("btnAddDeselectFiltered").addEventListener("click", () => {
-    document.querySelectorAll("#addPreviewList .add-file-row").forEach((row) => {
-      if (!row.classList.contains("hidden")) {
-        const chk = row.querySelector("[data-add-file-idx]");
-        if (chk) chk.checked = false;
-      }
-    });
-    updateAddPreviewSummary();
+    }
+    document.getElementById("chkRom1G1R").checked = false;
+    document.getElementById("chkRom1GAR").checked = false;
+    document.getElementById("addRomRegionsRow").classList.add("hidden");
+    lastRomFilterStats = null;
+    updateAddRomSavingsBadge();
+    refreshAddFilesUi();
   });
 
-  document.getElementById("addPreviewList").addEventListener("change", updateAddPreviewSummary);
-  document.getElementById("btnAddSelectAll").addEventListener("click", () => {
-    document.querySelectorAll("[data-add-file-idx]").forEach((c) => { c.checked = true; });
-    updateAddPreviewSummary();
-  });
   document.getElementById("btnAddSelectNone").addEventListener("click", () => {
-    document.querySelectorAll("[data-add-file-idx]").forEach((c) => { c.checked = false; });
-    updateAddPreviewSummary();
+    const hasFilter = addFileFilterQuery.trim().length > 0;
+    const targetSet = hasFilter ? new Set(addFilteredFiles.map((f) => f.index)) : null;
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      if (!targetSet || targetSet.has(f.index)) {
+        f.checked = false;
+        f.priority = 0;
+      }
+    }
+    document.getElementById("chkRom1G1R").checked = false;
+    document.getElementById("chkRom1GAR").checked = false;
+    document.getElementById("addRomRegionsRow").classList.add("hidden");
+    lastRomFilterStats = null;
+    updateAddRomSavingsBadge();
+    refreshAddFilesUi();
   });
+
+  document.getElementById("chkVFileMaster").addEventListener("change", (e) => {
+    const checked = e.target.checked;
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      addFilesState[i].checked = checked;
+      addFilesState[i].priority = checked ? (addFilesState[i].priority > 0 ? addFilesState[i].priority : 1) : 0;
+    }
+    document.getElementById("chkRom1G1R").checked = false;
+    document.getElementById("chkRom1GAR").checked = false;
+    document.getElementById("addRomRegionsRow").classList.add("hidden");
+    lastRomFilterStats = null;
+    updateAddRomSavingsBadge();
+    refreshAddFilesUi();
+  });
+
+  // Virtualized File Table events (60fps rAF scroll + checkbox + inline rename + priority cycle)
+  document.getElementById("vfileViewport").addEventListener("scroll", () => {
+    if (vfileScrollRaf !== null) return;
+    vfileScrollRaf = requestAnimationFrame(() => {
+      vfileScrollRaf = null;
+      renderVirtualFiles();
+    });
+  }, { passive: true });
+
+  document.getElementById("vfileCanvas").addEventListener("change", (e) => {
+    const chk = e.target.closest("[data-vfile-chk]");
+    if (!chk) return;
+    const idx = parseInt(chk.getAttribute("data-vfile-chk"), 10);
+    const f = addFilesState.find((x) => x.index === idx);
+    if (!f) return;
+    f.checked = chk.checked;
+    f.priority = f.checked ? (f.priority > 0 ? f.priority : 1) : 0;
+    renderVirtualFiles();
+    updateAddSelectedStats();
+  });
+
+  document.getElementById("vfileCanvas").addEventListener("click", (e) => {
+    const renBtn = e.target.closest("[data-vfile-rename]");
+    if (renBtn) {
+      const idx = parseInt(renBtn.getAttribute("data-vfile-rename"), 10);
+      editingFileIndex = editingFileIndex === idx ? null : idx;
+      renderVirtualFiles();
+      return;
+    }
+    const prioBtn = e.target.closest("[data-vfile-prio]");
+    if (prioBtn) {
+      const idx = parseInt(prioBtn.getAttribute("data-vfile-prio"), 10);
+      const f = addFilesState.find((x) => x.index === idx);
+      if (!f) return;
+      const cycle = [0, 1, 2, 3];
+      const nextPrio = cycle[(cycle.indexOf(f.priority) + 1) % cycle.length];
+      f.priority = nextPrio;
+      f.checked = nextPrio > 0;
+      renderVirtualFiles();
+      updateAddSelectedStats();
+    }
+  });
+
+  document.getElementById("vfileCanvas").addEventListener("keydown", (e) => {
+    const inp = e.target.closest("[data-vfile-rename-input]");
+    if (!inp) return;
+    const idx = parseInt(inp.getAttribute("data-vfile-rename-input"), 10);
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitInlineFileRename(idx, inp.value);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      editingFileIndex = null;
+      renderVirtualFiles();
+    }
+  });
+
+  document.getElementById("vfileCanvas").addEventListener("focusout", (e) => {
+    const inp = e.target.closest("[data-vfile-rename-input]");
+    if (!inp) return;
+    const idx = parseInt(inp.getAttribute("data-vfile-rename-input"), 10);
+    if (editingFileIndex === idx) {
+      commitInlineFileRename(idx, inp.value);
+    }
+  });
+
+  // 1G1R / 1GAR ROM Filter Panel
+  document.getElementById("chkRom1G1R").addEventListener("change", (e) => {
+    if (e.target.checked) document.getElementById("chkRom1GAR").checked = false;
+    applyRomFilterMode();
+  });
+  document.getElementById("chkRom1GAR").addEventListener("change", (e) => {
+    if (e.target.checked) document.getElementById("chkRom1G1R").checked = false;
+    applyRomFilterMode();
+  });
+  document.getElementById("addRomPreset").addEventListener("change", applyRomFilterMode);
+  document.getElementById("chkRomHideBeta").addEventListener("change", applyRomFilterMode);
+  document.getElementById("chkRomHideUnl").addEventListener("change", applyRomFilterMode);
+  document.getElementById("addRomRegionChips").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-rom-region]");
+    if (!chip) return;
+    const key = chip.getAttribute("data-rom-region");
+    if (!key) return;
+    const set = new Set(selected1garRegions);
+    if (set.has(key)) {
+      if (set.size > 1) set.delete(key);
+    } else {
+      set.add(key);
+    }
+    selected1garRegions = Array.from(set);
+    chip.classList.toggle("active", set.has(key));
+    applyRomFilterMode();
+  });
+
+  // Missing ROMs & DAT Popover
+  document.getElementById("btnMissingRomsOnly").addEventListener("click", () => {
+    if (addFilesState.length === 0) return;
+    const savePath = document.getElementById("addSavePath").value.trim()
+      || (appState && appState.settings && appState.settings.download_dir) || "";
+    const folderName = document.getElementById("addCustomName").value.trim()
+      || (pendingInspectPreview && pendingInspectPreview.name) || "";
+    const layout = document.getElementById("addContentLayout").value || "subfolder";
+    sendIpc("scan_missing_roms", {
+      save_path: savePath,
+      content_layout: layout,
+      torrent_name: folderName,
+      files: addFilesState.map((f) => ({
+        index: f.index,
+        name: f.name,
+        relative_path: f.origPath,
+        size_bytes: f.size_bytes
+      }))
+    });
+  });
+
+  document.getElementById("btnRomDatMenu").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const menu = document.getElementById("addDatMenu");
+    const isHidden = menu.classList.contains("hidden");
+    closeAllCustomPopups();
+    if (isHidden) menu.classList.remove("hidden");
+  });
+
+  document.getElementById("btnRomDatImport").addEventListener("click", () => {
+    document.getElementById("addDatMenu").classList.add("hidden");
+    sendIpc("import_dat_filter", {
+      files: addFilesState.map((f) => ({
+        index: f.index,
+        name: f.name,
+        relative_path: f.origPath,
+        size_bytes: f.size_bytes
+      }))
+    });
+  });
+
+  document.getElementById("btnRomDatExport").addEventListener("click", () => {
+    document.getElementById("addDatMenu").classList.add("hidden");
+    const selected = addFilesState.filter((f) => f.checked && f.priority > 0);
+    const list = selected.length > 0 ? selected : addFilesState;
+    if (list.length === 0) return;
+    const name = document.getElementById("addCustomName").value.trim()
+      || (pendingInspectPreview && pendingInspectPreview.name) || "STORM TORRENT";
+    sendIpc("export_dat_file", {
+      name,
+      files: list.map((f) => ({
+        index: f.index,
+        name: f.customName || f.name,
+        relative_path: f.customName || f.origPath,
+        size_bytes: f.size_bytes
+      }))
+    });
+  });
+
+  // Batch Rename Panel
+  document.getElementById("btnToggleBatchRename").addEventListener("click", () => {
+    document.getElementById("addBatchRenamePanel").classList.toggle("hidden");
+  });
+
+  document.getElementById("btnBatchApply").addEventListener("click", () => {
+    if (!window.Storm1G1R || addFilesState.length === 0) return;
+    const stripTags = document.getElementById("chkBatchStripTags").checked;
+    const find = document.getElementById("inpBatchFind").value;
+    const replace = document.getElementById("inpBatchReplace").value;
+    const prefix = document.getElementById("inpBatchPrefix").value;
+    const suffix = document.getElementById("inpBatchSuffix").value;
+
+    const previewItems = addFilesState.map((f) => ({
+      id: f.index,
+      name: f.origPath,
+      customName: f.customName || f.origPath,
+      selected: f.checked && f.priority > 0
+    }));
+    const results = window.Storm1G1R.applyBatchRenamePreview(previewItems, {
+      stripTags,
+      find,
+      replace,
+      prefix,
+      suffix,
+      onlySelected: true
+    });
+    for (let i = 0; i < results.length; i += 1) {
+      const r = results[i];
+      if (!r.changed) continue;
+      const f = addFilesState.find((x) => x.index === r.id);
+      if (f) {
+        f.customName = r.newName;
+        renamedFilesMap.set(f.index, r.newName);
+      }
+    }
+    refreshAddFilesUi();
+  });
+
+  document.getElementById("btnBatchReset").addEventListener("click", () => {
+    document.getElementById("inpBatchFind").value = "";
+    document.getElementById("inpBatchReplace").value = "";
+    document.getElementById("inpBatchPrefix").value = "";
+    document.getElementById("inpBatchSuffix").value = "";
+    document.getElementById("chkBatchStripTags").checked = false;
+    renamedFilesMap.clear();
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      addFilesState[i].customName = null;
+    }
+    refreshAddFilesUi();
+  });
+
+  // Save as .torrent file
+  document.getElementById("btnSaveTorrentFile").addEventListener("click", () => {
+    const name = document.getElementById("addCustomName").value.trim()
+      || (pendingInspectPreview && pendingInspectPreview.name) || "torrent";
+    const url = activeAddTab === "magnet" ? document.getElementById("addMagnetInput").value.trim() : null;
+    sendIpc("save_torrent_copy", {
+      base64: pendingTorrentBase64 || null,
+      url: url || null,
+      info_hash: (pendingInspectPreview && pendingInspectPreview.hash) || extractMagnetBtih(url) || null,
+      default_name: name,
+      name
+    });
+  });
+
   document.getElementById("btnAddCancelDeleteTorrent").addEventListener("click", () => closeAddModal(true));
 
   document.getElementById("addTorrentForm").addEventListener("submit", (e) => {
@@ -3479,22 +4313,43 @@
     const customName = document.getElementById("addCustomName").value.trim() || null;
     const tags = addTagPicker ? addTagPicker.getTags() : [];
     const paused = !document.getElementById("addStartImmediate").checked;
+    const addToTopOfQueue = document.getElementById("addTopOfQueue").checked;
     const sequential = document.getElementById("addSequential").checked;
     const firstLast = document.getElementById("addFirstLast").checked;
+    const skipChecking = document.getElementById("addSkipChecking").checked;
+    const contentLayout = document.getElementById("addContentLayout").value || "subfolder";
+    const stopCondition = document.getElementById("addStopCondition").value || "none";
+    const useTemp = document.getElementById("chkUseIncompletePath").checked;
+    const tempPath = useTemp ? (document.getElementById("addIncompletePath").value.trim() || null) : null;
     const deleteSource = addModalSourcePath ? !!document.getElementById("chkAddDeleteSource").checked : false;
 
-    if (activeAddTab === "file" && pendingTorrentBase64) {
-      let onlyFiles = null;
-      const fileChecks = document.querySelectorAll("[data-add-file-idx]");
-      if (fileChecks.length > 0) {
-        const selected = [];
-        fileChecks.forEach((chk) => {
-          if (chk.checked) selected.push(parseInt(chk.getAttribute("data-add-file-idx"), 10));
-        });
-        if (selected.length < fileChecks.length) {
-          onlyFiles = selected;
+    let onlyFiles = null;
+    const filePriorities = {};
+    const renamedFiles = {};
+
+    if (addFilesState.length > 0) {
+      const selected = [];
+      for (let i = 0; i < addFilesState.length; i += 1) {
+        const f = addFilesState[i];
+        filePriorities[f.index] = f.priority;
+        if (f.checked && f.priority > 0) selected.push(f.index);
+        if (f.customName && f.customName !== f.origPath) {
+          renamedFiles[f.index] = f.customName;
         }
       }
+      if (selected.length < addFilesState.length) {
+        onlyFiles = selected;
+      }
+    }
+    renamedFilesMap.forEach((val, key) => {
+      if (val) renamedFiles[key] = val;
+    });
+
+    if (document.getElementById("chkRememberLastPath").checked && savePath) {
+      updateSettingsPatch({ last_save_path: savePath });
+    }
+
+    if (activeAddTab === "file" && pendingTorrentBase64) {
       sendIpc("add_torrent_bytes", {
         base64: pendingTorrentBase64,
         save_path: savePath,
@@ -3503,9 +4358,15 @@
         category,
         tags,
         only_files: onlyFiles,
+        file_priorities: filePriorities,
+        renamed_files: renamedFiles,
         sequential,
         first_last_piece: firstLast,
-        skip_checking: false,
+        skip_checking: skipChecking,
+        content_layout: contentLayout,
+        stop_condition: stopCondition,
+        temp_path: tempPath,
+        add_to_top_of_queue: addToTopOfQueue,
         source_path: addModalSourcePath || null,
         delete_source: deleteSource
       });
@@ -3522,14 +4383,24 @@
         paused,
         category,
         tags,
+        only_files: onlyFiles,
+        file_priorities: filePriorities,
+        renamed_files: renamedFiles,
         sequential,
         first_last_piece: firstLast,
-        skip_checking: false
+        skip_checking: skipChecking,
+        content_layout: contentLayout,
+        stop_condition: stopCondition,
+        temp_path: tempPath,
+        add_to_top_of_queue: addToTopOfQueue
       });
     }
     addModalSourcePath = "";
     pendingTorrentBase64 = null;
     pendingInspectPreview = null;
+    addFilesState = [];
+    addFilteredFiles = [];
+    renamedFilesMap.clear();
     document.getElementById("addModal").classList.add("hidden");
   });
 
@@ -3579,6 +4450,10 @@
   document.getElementById("setPreventSleep").addEventListener("change", (e) => updateSettingsPatch({ prevent_sleep_while_active: e.target.checked }));
   document.getElementById("setClipboardMagnetWatch").addEventListener("change", (e) => updateSettingsPatch({ clipboard_magnet_watch: e.target.checked }));
   document.getElementById("setSoundOnComplete").addEventListener("change", (e) => updateSettingsPatch({ sound_on_complete: e.target.checked }));
+  const setSkipAddDlgEl = document.getElementById("setSkipAddDialog");
+  if (setSkipAddDlgEl) {
+    setSkipAddDlgEl.addEventListener("change", (e) => updateSettingsPatch({ skip_add_dialog: e.target.checked }));
+  }
   document.getElementById("setOnAllComplete").addEventListener("change", (e) => updateSettingsPatch({ on_all_complete_action: e.target.value }));
 
   // Speed & Queue
@@ -3678,7 +4553,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "storm-torrent-settings-1.1.0.json";
+    a.download = "storm-torrent-settings-1.2.0.json";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3818,6 +4693,11 @@
     }
   });
 
+  // Track Shift key so Shift+Open bypasses skip_add_dialog
+  window.addEventListener("keydown", (e) => { isShiftHeld = e.shiftKey; });
+  window.addEventListener("keyup", (e) => { isShiftHeld = e.shiftKey; });
+  window.addEventListener("blur", () => { isShiftHeld = false; });
+
   // Keyboard Shortcuts: Ctrl+O, Ctrl+A, Space, Delete, ESC
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -3914,6 +4794,10 @@
 
   // Initialize Custom Dropdowns, Tag Pickers, Resizable/Draggable Modals
   upgradeDropdown(document.getElementById("sortSelect"), { inline: true, compact: true });
+  upgradeDropdown(document.getElementById("addMgmtMode"));
+  upgradeDropdown(document.getElementById("addStopCondition"));
+  upgradeDropdown(document.getElementById("addContentLayout"));
+  upgradeDropdown(document.getElementById("addRomPreset"));
   upgradeDropdown(document.getElementById("addCategory"), {
     actionLabel: () => tr("create_category_inline"),
     onAction: openInlineCategoryCreator

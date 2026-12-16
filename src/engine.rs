@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -15,8 +15,9 @@ use librqbit::dht::DhtPersistenceConfig;
 use librqbit::http_api_types::PeerStatsFilter;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, Api, DhtSessionConfig, ListenerMode, ListenerOptions,
-    ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, DhtSessionConfig, ListenerMode,
+    ListenerOptions, ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig,
+    TorrentStatsState,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::sync::broadcast;
@@ -38,10 +39,35 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 type TaskbarCallback = Arc<dyn Fn(u64, u64, u8, String) + Send + Sync>;
 
+#[derive(Debug, Clone)]
+pub struct PendingTorrent {
+    pub hash: String,
+    pub name: String,
+    pub save_path: String,
+    pub total_bytes: u64,
+    pub files: Vec<InspectFileEntry>,
+    pub trackers: Vec<String>,
+    pub source_bytes: Option<Vec<u8>>,
+    pub source_url: Option<String>,
+    pub req: AddTorrentRequest,
+    pub paused: bool,
+    pub materializing: bool,
+    pub error: Option<String>,
+    pub piece_length: u64,
+    pub pieces_count: usize,
+    pub comment: Option<String>,
+    pub created_by: Option<String>,
+    pub creation_date: Option<i64>,
+    pub private: bool,
+    pub added_on: i64,
+}
+
 pub struct TorrentEngine {
     pub session: Arc<Session>,
     pub settings: RwLock<AppSettings>,
     pub meta: RwLock<EngineMetaStore>,
+    pending_torrents: RwLock<HashMap<String, PendingTorrent>>,
+    self_weak: OnceLock<Weak<Self>>,
     speed_history: RwLock<VecDeque<SpeedSample>>,
     logs: RwLock<VecDeque<LogEntry>>,
     minerva_status: RwLock<MinervaStatus>,
@@ -160,6 +186,8 @@ impl TorrentEngine {
             session,
             settings: RwLock::new(settings),
             meta: RwLock::new(meta),
+            pending_torrents: RwLock::new(HashMap::new()),
+            self_weak: OnceLock::new(),
             speed_history: RwLock::new(VecDeque::with_capacity(MAX_SPEED_HISTORY)),
             logs: RwLock::new(VecDeque::with_capacity(MAX_LOGS)),
             minerva_status: RwLock::new(minerva_initial),
@@ -190,6 +218,7 @@ impl TorrentEngine {
             );
         }
 
+        let _ = engine.self_weak.set(Arc::downgrade(&engine));
         Self::spawn_background_ticker(Arc::downgrade(&engine));
         Ok(engine)
     }
@@ -230,6 +259,7 @@ impl TorrentEngine {
     pub fn inspect_torrent_bytes(bytes: &[u8]) -> anyhow::Result<TorrentInspectPreview> {
         let parsed = librqbit::torrent_from_bytes(bytes)
             .map_err(|e| anyhow::anyhow!("Failed to parse torrent metainfo: {e}"))?;
+        let top_meta = parse_bencode_top_level(bytes);
         let hash = parsed.info_hash.as_string().to_lowercase();
         let trackers: Vec<String> = parsed
             .iter_announce()
@@ -237,16 +267,23 @@ impl TorrentEngine {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        let comment = parsed
-            .comment
-            .as_ref()
-            .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-            .map(|s| s.to_string());
-        let created_by = parsed
-            .created_by
-            .as_ref()
-            .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-            .map(|s| s.to_string());
+        let comment = top_meta.comment.or_else(|| {
+            parsed
+                .comment
+                .as_ref()
+                .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                .map(|s| s.to_string())
+        });
+        let created_by = top_meta.created_by.or_else(|| {
+            parsed
+                .created_by
+                .as_ref()
+                .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                .map(|s| s.to_string())
+        });
+        let creation_date = top_meta
+            .creation_date
+            .or_else(|| parsed.creation_date.map(|d| d as i64));
 
         let validated = parsed
             .info
@@ -292,10 +329,136 @@ impl TorrentEngine {
             trackers,
             comment,
             created_by,
+            creation_date,
             private,
             source_uri: String::new(),
             source_path: None,
         })
+    }
+
+    pub async fn inspect_magnet_url(&self, url: &str) -> anyhow::Result<TorrentInspectPreview> {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            anyhow::bail!("Empty magnet URL");
+        }
+        let magnet_trackers = parse_magnet_info(trimmed)
+            .map(|(_, _, tr)| tr)
+            .unwrap_or_default();
+
+        let opts = AddTorrentOptions {
+            list_only: true,
+            ..Default::default()
+        };
+        let resp = tokio::time::timeout(
+            Duration::from_secs(35),
+            self.session
+                .add_torrent(AddTorrent::from_url(trimmed), Some(opts)),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Timed out resolving magnet metadata (35s)"))?
+        .with_context(|| format!("Failed to resolve magnet URL {trimmed}"))?;
+
+        match resp {
+            AddTorrentResponse::ListOnly(lo) => {
+                let hash = lo.info_hash.as_string().to_lowercase();
+                let name = lo
+                    .info
+                    .name()
+                    .map(|n| n.into_owned())
+                    .unwrap_or_else(|| hash.clone());
+                let total_size_bytes = lo.info.lengths().total_length();
+                let piece_length = lo.info.lengths().default_piece_length() as u64;
+                let pieces_count = lo.info.lengths().total_pieces() as usize;
+                let private = lo.info.info().private;
+                let files = lo
+                    .info
+                    .iter_file_details()
+                    .enumerate()
+                    .map(|(index, fd)| {
+                        let rel = fd.filename.to_string();
+                        let fname = fd
+                            .filename
+                            .iter_components()
+                            .last()
+                            .map(|c| c.into_owned())
+                            .unwrap_or_else(|| rel.clone());
+                        InspectFileEntry {
+                            index,
+                            name: fname,
+                            relative_path: rel,
+                            size_bytes: fd.len,
+                        }
+                    })
+                    .collect();
+                Ok(TorrentInspectPreview {
+                    hash,
+                    name,
+                    total_size_bytes,
+                    piece_length,
+                    pieces_count,
+                    files,
+                    trackers: magnet_trackers,
+                    comment: None,
+                    created_by: None,
+                    creation_date: None,
+                    private,
+                    source_uri: trimmed.to_string(),
+                    source_path: None,
+                })
+            }
+            AddTorrentResponse::AlreadyManaged(_, handle)
+            | AddTorrentResponse::Added(_, handle) => {
+                let hash = handle.info_hash().as_string().to_lowercase();
+                let guard = handle.metadata.load();
+                let m = guard
+                    .as_ref()
+                    .context("Torrent metadata is not resolved yet")?;
+                let name = m
+                    .info
+                    .name()
+                    .map(|n| n.into_owned())
+                    .unwrap_or_else(|| hash.clone());
+                let total_size_bytes = m.info.lengths().total_length();
+                let piece_length = m.info.lengths().default_piece_length() as u64;
+                let pieces_count = m.info.lengths().total_pieces() as usize;
+                let private = m.info.info().private;
+                let files = m
+                    .info
+                    .iter_file_details()
+                    .enumerate()
+                    .map(|(index, fd)| {
+                        let rel = fd.filename.to_string();
+                        let fname = fd
+                            .filename
+                            .iter_components()
+                            .last()
+                            .map(|c| c.into_owned())
+                            .unwrap_or_else(|| rel.clone());
+                        InspectFileEntry {
+                            index,
+                            name: fname,
+                            relative_path: rel,
+                            size_bytes: fd.len,
+                        }
+                    })
+                    .collect();
+                Ok(TorrentInspectPreview {
+                    hash,
+                    name,
+                    total_size_bytes,
+                    piece_length,
+                    pieces_count,
+                    files,
+                    trackers: magnet_trackers,
+                    comment: None,
+                    created_by: None,
+                    creation_date: None,
+                    private,
+                    source_uri: trimmed.to_string(),
+                    source_path: None,
+                })
+            }
+        }
     }
 
     pub async fn add_torrent_url(
@@ -317,6 +480,81 @@ impl TorrentEngine {
                 r.urls.push(trimmed.to_string());
             }
             return self.add_torrent_bytes_with_source(bytes, r, trimmed).await;
+        }
+
+        if let Some((hash, dn, magnet_trackers)) = parse_magnet_info(trimmed) {
+            if let Some((_, _)) = self.find_handle(&hash) {
+                return Ok(hash);
+            }
+
+            let (save_path, merged_trackers, seq, flp, effective_paused, has_custom_save_path, resolved_category) =
+                self.prepare_pending_meta_inputs(&req, &magnet_trackers);
+            let now = Utc::now().timestamp();
+            let display_name = dn.unwrap_or_else(|| hash.clone());
+            let mut all_trackers = magnet_trackers;
+            for t in &merged_trackers {
+                if !all_trackers.iter().any(|x| x == t) {
+                    all_trackers.push(t.clone());
+                }
+            }
+
+            self.store_pending_meta(
+                &hash,
+                &req,
+                &save_path,
+                &resolved_category,
+                &merged_trackers,
+                seq,
+                flp,
+                trimmed,
+                &[],
+                now,
+            );
+
+            if has_custom_save_path {
+                self.record_recent_save_path(&save_path);
+            }
+
+            let pending = PendingTorrent {
+                hash: hash.clone(),
+                name: display_name.clone(),
+                save_path,
+                total_bytes: 0,
+                files: Vec::new(),
+                trackers: all_trackers,
+                source_bytes: None,
+                source_url: Some(trimmed.to_string()),
+                req,
+                paused: effective_paused,
+                materializing: !effective_paused,
+                error: None,
+                piece_length: 0,
+                pieces_count: 0,
+                comment: None,
+                created_by: None,
+                creation_date: None,
+                private: false,
+                added_on: now,
+            };
+
+            {
+                let mut guard = self
+                    .pending_torrents
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                guard.insert(hash.clone(), pending);
+            }
+
+            self.log(
+                "info",
+                format!("Queued magnet: {display_name} ({hash}, paused={effective_paused})"),
+            );
+            let _ = self.notify_tx.send(());
+
+            if !effective_paused {
+                self.spawn_materialize(hash.clone());
+            }
+            return Ok(hash);
         }
 
         let (opts, save_path, merged_trackers, seq, flp) = self.prepare_add_options(&req)?;
@@ -346,53 +584,356 @@ impl TorrentEngine {
         req: AddTorrentRequest,
         source_uri: &str,
     ) -> anyhow::Result<String> {
+        let preview = Self::inspect_torrent_bytes(&bytes)?;
+        let hash = preview.hash.clone();
+
+        let (
+            save_path,
+            merged_trackers,
+            seq,
+            flp,
+            effective_paused,
+            has_custom_save_path,
+            resolved_category,
+        ) = self.prepare_pending_meta_inputs(&req, &[]);
+
         let save_backup = self
             .settings
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .save_torrent_backup_copy;
-        let backup_bytes = if save_backup { Some(bytes.clone()) } else { None };
-        let (opts, save_path, merged_trackers, seq, flp) = self.prepare_add_options(&req)?;
-        let resp = self
-            .session
-            .add_torrent(AddTorrent::from_bytes(bytes), Some(opts))
-            .await
-            .context("Failed to add torrent from bytes")?;
-        let handle = resp
-            .into_handle()
-            .context("Torrent added in list-only mode unexpectedly")?;
-        let hash = self.finalize_added_torrent(
-            &handle,
-            req,
-            save_path,
-            merged_trackers,
+        if save_backup {
+            let hash_copy = hash.clone();
+            let bytes_copy = bytes.clone();
+            tokio::task::spawn_blocking(move || {
+                let torrents_dir = storage::app_data_dir().join("torrents");
+                if storage::ensure_dir_long_path(&torrents_dir).is_ok() {
+                    let dst = storage::to_long_path(&torrents_dir.join(format!("{hash_copy}.torrent")));
+                    let _ = std::fs::write(dst, bytes_copy);
+                }
+            });
+        }
+
+        let now = Utc::now().timestamp();
+        self.store_pending_meta(
+            &hash,
+            &req,
+            &save_path,
+            &resolved_category,
+            &merged_trackers,
             seq,
             flp,
             source_uri,
-        )?;
-        if let Some(raw) = backup_bytes {
-            let torrents_dir = storage::app_data_dir().join("torrents");
-            if storage::ensure_dir_long_path(&torrents_dir).is_ok() {
-                let dst = storage::to_long_path(&torrents_dir.join(format!("{hash}.torrent")));
-                let _ = std::fs::write(dst, raw);
+            &preview.files,
+            now,
+        );
+
+        if has_custom_save_path {
+            self.record_recent_save_path(&save_path);
+        }
+
+        // If already live in session, update selection/meta and return immediately.
+        if let Some((_, handle)) = self.find_handle(&hash) {
+            if !preview.files.is_empty()
+                && (req.only_files.is_some() || !req.file_priorities.is_empty())
+            {
+                let selected: HashSet<usize> = {
+                    let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+                    let file_prios = meta
+                        .torrents
+                        .get(&hash)
+                        .map(|t| &t.file_priorities);
+                    (0..preview.files.len())
+                        .filter(|idx| {
+                            file_prios
+                                .and_then(|fp| fp.get(idx).copied())
+                                .unwrap_or(1)
+                                > 0
+                        })
+                        .collect()
+                };
+                let _ = self.session.update_only_files(&handle, &selected).await;
+            }
+            let _ = self.notify_tx.send(());
+            return Ok(hash);
+        }
+
+        let mut all_trackers = preview.trackers;
+        for t in &merged_trackers {
+            if !all_trackers.iter().any(|x| x == t) {
+                all_trackers.push(t.clone());
             }
         }
+
+        let display_name = preview.name.clone();
+        let pending = PendingTorrent {
+            hash: hash.clone(),
+            name: preview.name,
+            save_path,
+            total_bytes: preview.total_size_bytes,
+            files: preview.files,
+            trackers: all_trackers,
+            source_bytes: Some(bytes),
+            source_url: None,
+            req,
+            paused: effective_paused,
+            materializing: !effective_paused,
+            error: None,
+            piece_length: preview.piece_length,
+            pieces_count: preview.pieces_count,
+            comment: preview.comment,
+            created_by: preview.created_by,
+            creation_date: preview.creation_date,
+            private: preview.private,
+            added_on: now,
+        };
+
+        {
+            let mut guard = self
+                .pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            guard.insert(hash.clone(), pending);
+        }
+
+        self.log(
+            "info",
+            format!("Added torrent: {display_name} ({hash}, paused={effective_paused})"),
+        );
+        let _ = self.notify_tx.send(());
+
+        if !effective_paused {
+            self.spawn_materialize(hash.clone());
+        }
+
         Ok(hash)
     }
 
-    fn prepare_add_options(
+    fn spawn_materialize(&self, hash: String) {
+        if let Some(engine) = self.self_weak.get().and_then(|w| w.upgrade()) {
+            tokio::spawn(async move {
+                engine.materialize_pending_torrent(hash).await;
+            });
+        }
+    }
+
+    async fn materialize_pending_torrent(&self, hash: String) {
+        let pending = {
+            let guard = self
+                .pending_torrents
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            guard.get(&hash).cloned()
+        };
+        let Some(pending) = pending else {
+            return;
+        };
+
+        if self.find_handle(&hash).is_some() {
+            self.pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&hash);
+            let _ = self.notify_tx.send(());
+            return;
+        }
+
+        let (
+            save_path,
+            temp_path,
+            content_layout,
+            stop_condition,
+            only_files,
+            merged_trackers,
+            peer_limit,
+        ) = {
+            let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+            let tmeta = meta.torrents.get(&hash);
+
+            let save_path = tmeta
+                .map(|m| m.save_path.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| pending.save_path.clone());
+            let temp_path = tmeta
+                .and_then(|m| m.temp_path.clone())
+                .or_else(|| pending.req.temp_path.clone())
+                .filter(|s| !s.trim().is_empty());
+            let content_layout = tmeta
+                .and_then(|m| m.content_layout.clone())
+                .or_else(|| pending.req.content_layout.clone());
+            let stop_condition = tmeta
+                .and_then(|m| m.stop_condition.clone())
+                .or_else(|| pending.req.stop_condition.clone());
+
+            let only_files = if !pending.files.is_empty() {
+                let selected: Vec<usize> = (0..pending.files.len())
+                    .filter(|idx| {
+                        tmeta
+                            .and_then(|tm| tm.file_priorities.get(idx).copied())
+                            .unwrap_or(1)
+                            > 0
+                    })
+                    .collect();
+                Some(selected)
+            } else {
+                pending.req.only_files.clone()
+            };
+
+            let mut trackers = pending.trackers.clone();
+            if let Some(tm) = tmeta {
+                for t in &tm.extra_trackers {
+                    let s = t.trim();
+                    if !s.is_empty() && !trackers.iter().any(|x| x == s) {
+                        trackers.push(s.to_string());
+                    }
+                }
+            }
+            if settings.auto_boost_trackers {
+                for t in &settings.extra_trackers {
+                    let s = t.trim();
+                    if !s.is_empty() && !trackers.iter().any(|x| x == s) {
+                        trackers.push(s.to_string());
+                    }
+                }
+            }
+
+            (
+                save_path,
+                temp_path,
+                content_layout,
+                stop_condition,
+                only_files,
+                trackers,
+                settings.max_peers_per_torrent,
+            )
+        };
+
+        let effective_output_folder = resolve_effective_output_folder(
+            &save_path,
+            temp_path.as_deref(),
+            content_layout.as_deref(),
+            &pending.name,
+            pending.files.len(),
+        );
+        let _ = storage::ensure_dir_long_path(Path::new(&effective_output_folder));
+
+        let opts = AddTorrentOptions {
+            paused: false,
+            overwrite: true,
+            output_folder: Some(effective_output_folder),
+            only_files,
+            trackers: if merged_trackers.is_empty() {
+                None
+            } else {
+                Some(merged_trackers)
+            },
+            peer_limit: Some(peer_limit),
+            ..Default::default()
+        };
+
+        let add_result = if let Some(bytes) = pending.source_bytes {
+            self.session
+                .add_torrent(AddTorrent::from_bytes(bytes), Some(opts))
+                .await
+        } else if let Some(url) = pending.source_url {
+            self.session
+                .add_torrent(AddTorrent::from_url(&url), Some(opts))
+                .await
+        } else {
+            Err(anyhow::anyhow!("Missing torrent payload for {hash}"))
+        };
+
+        match add_result {
+            Ok(resp) => {
+                let handle = resp.into_handle();
+                let removed = {
+                    let mut guard = self
+                        .pending_torrents
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner());
+                    guard.remove(&hash)
+                };
+                if let Some(handle) = handle {
+                    let Some(removed_pending) = removed else {
+                        // Deleted while materializing in background.
+                        let _ = self
+                            .session
+                            .delete(TorrentIdOrHash::Id(handle.id()), false)
+                            .await;
+                        let _ = self.notify_tx.send(());
+                        return;
+                    };
+                    let pause_on_metadata = removed_pending.source_url.is_some()
+                        && stop_condition
+                            .as_deref()
+                            .is_some_and(|s| s.eq_ignore_ascii_case("MetadataReceived"));
+                    if removed_pending.paused || pause_on_metadata {
+                        let _ = self.session.pause(&handle).await;
+                    }
+                    if let Some(m) = handle.metadata.load().as_ref() {
+                        if let Some(only) = &removed_pending.req.only_files {
+                            let selected: HashSet<usize> = only.iter().copied().collect();
+                            let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+                            if let Some(entry) = meta.torrents.get_mut(&hash) {
+                                for idx in 0..m.file_infos.len() {
+                                    entry
+                                        .file_priorities
+                                        .entry(idx)
+                                        .or_insert(if selected.contains(&idx) { 1 } else { 0 });
+                                }
+                                let _ = storage::save_meta_store(&meta);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                let err_msg = format!("{err:#}");
+                self.log("warn", format!("Failed to start {hash}: {err_msg}"));
+                let mut guard = self
+                    .pending_torrents
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                if let Some(entry) = guard.get_mut(&hash) {
+                    entry.materializing = false;
+                    entry.paused = true;
+                    entry.error = Some(err_msg);
+                }
+            }
+        }
+        let _ = self.notify_tx.send(());
+    }
+
+    fn prepare_pending_meta_inputs(
         &self,
         req: &AddTorrentRequest,
-    ) -> anyhow::Result<(AddTorrentOptions, String, Vec<String>, bool, bool)> {
+        extra_magnet_trackers: &[String],
+    ) -> (String, Vec<String>, bool, bool, bool, bool, String) {
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
 
-        let cat_path = req
+        let resolved_category = req
             .category
             .as_deref()
-            .and_then(|c| meta.categories.get(c))
-            .map(|c| c.save_path.clone())
-            .filter(|s| !s.trim().is_empty());
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| settings.default_category.trim().to_string());
+
+        let cat_path = if resolved_category.is_empty() {
+            None
+        } else {
+            meta.categories
+                .get(&resolved_category)
+                .map(|c| c.save_path.clone())
+                .filter(|s| !s.trim().is_empty())
+        };
+
+        let has_custom_save_path = req
+            .save_path
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
 
         let save_path = req
             .save_path
@@ -400,7 +941,9 @@ impl TorrentEngine {
             .filter(|s| !s.trim().is_empty())
             .or(cat_path)
             .unwrap_or_else(|| {
-                if settings.download_dir.trim().is_empty() {
+                if settings.remember_last_save_path && !settings.last_save_path.trim().is_empty() {
+                    settings.last_save_path.clone()
+                } else if settings.download_dir.trim().is_empty() {
                     storage::default_download_dir()
                         .to_string_lossy()
                         .to_string()
@@ -412,6 +955,12 @@ impl TorrentEngine {
         let _ = storage::ensure_dir_long_path(Path::new(&save_path));
 
         let mut trackers = Vec::new();
+        for t in extra_magnet_trackers {
+            let s = t.trim();
+            if !s.is_empty() && !trackers.iter().any(|x| x == s) {
+                trackers.push(s.to_string());
+            }
+        }
         for t in &req.extra_trackers {
             let s = t.trim();
             if !s.is_empty() && !trackers.iter().any(|x| x == s) {
@@ -431,10 +980,143 @@ impl TorrentEngine {
         let sequential = req.sequential || settings.sequential_default;
         let first_last_piece = req.first_last_piece || settings.first_last_piece_default;
 
+        (
+            save_path,
+            trackers,
+            sequential,
+            first_last_piece,
+            paused,
+            has_custom_save_path,
+            resolved_category,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn store_pending_meta(
+        &self,
+        hash: &str,
+        req: &AddTorrentRequest,
+        save_path: &str,
+        resolved_category: &str,
+        merged_trackers: &[String],
+        sequential: bool,
+        first_last_piece: bool,
+        source_uri: &str,
+        files: &[InspectFileEntry],
+        now: i64,
+    ) {
+        let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+        let max_prio = meta
+            .torrents
+            .values()
+            .map(|t| t.priority)
+            .max()
+            .unwrap_or(0);
+
+        let clean_tags: Vec<String> = req
+            .tags
+            .iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        for t in &clean_tags {
+            if !meta.tags.contains(t) {
+                meta.tags.push(t.clone());
+            }
+        }
+
+        let entry = meta
+            .torrents
+            .entry(hash.to_string())
+            .or_insert_with(|| TorrentMeta {
+                hash: hash.to_string(),
+                added_on: now,
+                ..Default::default()
+            });
+        if entry.added_on == 0 {
+            entry.added_on = now;
+        }
+        if let Some(rename) = req.rename.as_deref().filter(|s| !s.trim().is_empty()) {
+            entry.custom_name = Some(rename.trim().to_string());
+        }
+        if !resolved_category.is_empty() {
+            entry.category = resolved_category.to_string();
+        }
+        for t in clean_tags {
+            if !entry.tags.contains(&t) {
+                entry.tags.push(t);
+            }
+        }
+        entry.save_path = save_path.to_string();
+        entry.sequential = sequential;
+        entry.first_last_piece = first_last_piece;
+        if req.add_to_top_of_queue {
+            entry.priority = max_prio + 1;
+        }
+        if !merged_trackers.is_empty() {
+            entry.extra_trackers = merged_trackers.to_vec();
+        }
+        if !source_uri.is_empty() {
+            entry.source_uri = source_uri.to_string();
+        }
+        entry.content_layout = req.content_layout.clone();
+        entry.stop_condition = req.stop_condition.clone();
+        entry.temp_path = req.temp_path.clone();
+
+        for (idx, new_rel) in &req.renamed_files {
+            let trimmed_new = new_rel.trim();
+            if trimmed_new.is_empty() {
+                continue;
+            }
+            if let Some(f) = files.get(*idx) {
+                let old_rel = f.relative_path.replace('\\', "/");
+                entry
+                    .renamed_files
+                    .insert(old_rel, trimmed_new.replace('\\', "/"));
+            }
+        }
+
+        if let Some(only) = &req.only_files {
+            let selected: HashSet<usize> = only.iter().copied().collect();
+            for idx in 0..files.len() {
+                let prio = req
+                    .file_priorities
+                    .get(&idx)
+                    .copied()
+                    .unwrap_or(if selected.contains(&idx) { 1 } else { 0 });
+                entry.file_priorities.insert(idx, prio);
+            }
+        } else if !req.file_priorities.is_empty() {
+            for (&idx, &prio) in &req.file_priorities {
+                if files.is_empty() || idx < files.len() {
+                    entry.file_priorities.insert(idx, prio);
+                }
+            }
+        }
+
+        let _ = storage::save_meta_store(&meta);
+    }
+
+    fn prepare_add_options(
+        &self,
+        req: &AddTorrentRequest,
+    ) -> anyhow::Result<(AddTorrentOptions, String, Vec<String>, bool, bool)> {
+        let (save_path, trackers, sequential, first_last_piece, paused, _, _) =
+            self.prepare_pending_meta_inputs(req, &[]);
+        let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let effective_out = resolve_effective_output_folder(
+            &save_path,
+            req.temp_path.as_deref(),
+            req.content_layout.as_deref(),
+            req.rename.as_deref().unwrap_or(""),
+            0,
+        );
+        let _ = storage::ensure_dir_long_path(Path::new(&effective_out));
+
         let opts = AddTorrentOptions {
             paused,
             overwrite: true,
-            output_folder: Some(save_path.clone()),
+            output_folder: Some(effective_out),
             only_files: req.only_files.clone(),
             trackers: if trackers.is_empty() {
                 None
@@ -469,6 +1151,12 @@ impl TorrentEngine {
 
         {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+            let max_prio = meta
+                .torrents
+                .values()
+                .map(|t| t.priority)
+                .max()
+                .unwrap_or(0);
             let clean_tags: Vec<String> = req
                 .tags
                 .into_iter()
@@ -503,12 +1191,18 @@ impl TorrentEngine {
             entry.save_path = save_path;
             entry.sequential = sequential;
             entry.first_last_piece = first_last_piece;
+            if req.add_to_top_of_queue {
+                entry.priority = max_prio + 1;
+            }
             if !merged_trackers.is_empty() {
                 entry.extra_trackers = merged_trackers;
             }
             if !source_uri.is_empty() {
                 entry.source_uri = source_uri.to_string();
             }
+            entry.content_layout = req.content_layout;
+            entry.stop_condition = req.stop_condition;
+            entry.temp_path = req.temp_path;
             if let Some(only) = &req.only_files {
                 let selected: HashSet<usize> = only.iter().copied().collect();
                 let count = handle
@@ -518,9 +1212,16 @@ impl TorrentEngine {
                     .map(|m| m.file_infos.len())
                     .unwrap_or(0);
                 for idx in 0..count {
-                    entry
+                    let prio = req
                         .file_priorities
-                        .insert(idx, if selected.contains(&idx) { 1 } else { 0 });
+                        .get(&idx)
+                        .copied()
+                        .unwrap_or(if selected.contains(&idx) { 1 } else { 0 });
+                    entry.file_priorities.insert(idx, prio);
+                }
+            } else if !req.file_priorities.is_empty() {
+                for (idx, prio) in req.file_priorities {
+                    entry.file_priorities.insert(idx, prio);
                 }
             }
             let _ = storage::save_meta_store(&meta);
@@ -552,6 +1253,69 @@ impl TorrentEngine {
             .collect()
     }
 
+    pub fn get_torrent_bytes(&self, info_hash: &str) -> Option<Vec<u8>> {
+        let target = info_hash.trim().to_lowercase();
+        if target.is_empty() {
+            return None;
+        }
+        for (_, handle) in self.resolve_handles(&[target]) {
+            if let Some(bytes) = handle
+                .metadata
+                .load()
+                .as_ref()
+                .map(|m| m.torrent_bytes.to_vec())
+                .filter(|b| !b.is_empty())
+            {
+                return Some(bytes);
+            }
+        }
+        None
+    }
+
+    fn resolve_pending_hashes(&self, hashes: &[String]) -> Vec<String> {
+        let wants_all = hashes.iter().any(|h| h.eq_ignore_ascii_case("all"));
+        let wanted: HashSet<String> = hashes.iter().map(|h| h.trim().to_lowercase()).collect();
+        let guard = self
+            .pending_torrents
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        guard
+            .keys()
+            .filter(|h| wants_all || wanted.contains(*h))
+            .cloned()
+            .collect()
+    }
+
+    fn resolve_all_known_hashes(&self, hashes: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .resolve_handles(hashes)
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect();
+        for h in self.resolve_pending_hashes(hashes) {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+        out
+    }
+
+    fn has_pending_or_live(&self, hash: &str) -> Option<String> {
+        if let Some((norm, _)) = self.find_handle(hash) {
+            return Some(norm);
+        }
+        let target = hash.trim().to_lowercase();
+        let guard = self
+            .pending_torrents
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard.contains_key(&target) {
+            Some(target)
+        } else {
+            None
+        }
+    }
+
     fn find_handle(&self, hash: &str) -> Option<(String, ManagedTorrentHandle)> {
         let target = hash.trim().to_lowercase();
         collect_session_handles(&self.session)
@@ -576,9 +1340,27 @@ impl TorrentEngine {
                 }
             }
         }
+        let pending_targets = self.resolve_pending_hashes(hashes);
+        if !pending_targets.is_empty() {
+            let mut guard = self
+                .pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for hash in &pending_targets {
+                if let Some(p) = guard.get_mut(hash) {
+                    p.paused = true;
+                    p.materializing = false;
+                }
+            }
+        }
         {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
             for (hash, _) in &targets {
+                if let Some(t) = meta.torrents.get_mut(hash) {
+                    t.paused_by_queue = false;
+                }
+            }
+            for hash in &pending_targets {
                 if let Some(t) = meta.torrents.get_mut(hash) {
                     t.paused_by_queue = false;
                 }
@@ -599,6 +1381,24 @@ impl TorrentEngine {
                 }
             }
         }
+        let pending_targets = self.resolve_pending_hashes(hashes);
+        let mut to_materialize = Vec::new();
+        if !pending_targets.is_empty() {
+            let mut guard = self
+                .pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for hash in &pending_targets {
+                if let Some(p) = guard.get_mut(hash) {
+                    p.paused = false;
+                    p.error = None;
+                    if !p.materializing {
+                        p.materializing = true;
+                        to_materialize.push(hash.clone());
+                    }
+                }
+            }
+        }
         {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
             for (hash, _) in &targets {
@@ -606,7 +1406,15 @@ impl TorrentEngine {
                     t.paused_by_queue = false;
                 }
             }
+            for hash in &pending_targets {
+                if let Some(t) = meta.torrents.get_mut(hash) {
+                    t.paused_by_queue = false;
+                }
+            }
             let _ = storage::save_meta_store(&meta);
+        }
+        for hash in to_materialize {
+            self.spawn_materialize(hash);
         }
         let _ = self.notify_tx.send(());
         Ok(())
@@ -621,9 +1429,23 @@ impl TorrentEngine {
                 .await
                 .with_context(|| format!("Failed to delete torrent {hash}"))?;
         }
+        let pending_targets = self.resolve_pending_hashes(hashes);
+        if !pending_targets.is_empty() {
+            let mut guard = self
+                .pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for hash in &pending_targets {
+                guard.remove(hash);
+            }
+        }
+        let total_deleted = targets.len() + pending_targets.len();
         {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
             for (hash, _) in &targets {
+                meta.torrents.remove(hash);
+            }
+            for hash in &pending_targets {
                 meta.torrents.remove(hash);
             }
             let _ = storage::save_meta_store(&meta);
@@ -632,17 +1454,22 @@ impl TorrentEngine {
             for (hash, _) in &targets {
                 notified.remove(hash);
             }
+            for hash in &pending_targets {
+                notified.remove(hash);
+            }
         }
         if let Ok(mut prev_fin) = self.prev_torrent_finished.lock() {
             for (hash, _) in &targets {
+                prev_fin.remove(hash);
+            }
+            for hash in &pending_targets {
                 prev_fin.remove(hash);
             }
         }
         self.log(
             "info",
             format!(
-                "Deleted {} torrent(s) (delete_files={delete_files})",
-                targets.len()
+                "Deleted {total_deleted} torrent(s) (delete_files={delete_files})"
             ),
         );
         let _ = self.notify_tx.send(());
@@ -699,6 +1526,9 @@ impl TorrentEngine {
                 .with_context(|| format!("Failed to re-add torrent {hash} for recheck"))?;
             self.log("info", format!("Rechecking torrent {hash}"));
         }
+        for hash in self.resolve_pending_hashes(hashes) {
+            self.log("info", format!("Pending torrent {hash} has no local session handle yet"));
+        }
         let _ = self.notify_tx.send(());
         Ok(())
     }
@@ -723,17 +1553,61 @@ impl TorrentEngine {
         ids: &[usize],
         priority: u8,
     ) -> anyhow::Result<()> {
-        let (norm_hash, handle) = self
-            .find_handle(hash)
-            .with_context(|| format!("Torrent {hash} not found"))?;
-        let file_count = handle
-            .metadata
-            .load()
-            .as_ref()
-            .map(|m| m.file_infos.len())
-            .context("Torrent metadata is not resolved yet")?;
+        if let Some((norm_hash, handle)) = self.find_handle(hash) {
+            let file_count = handle
+                .metadata
+                .load()
+                .as_ref()
+                .map(|m| m.file_infos.len())
+                .context("Torrent metadata is not resolved yet")?;
 
-        let selected: HashSet<usize> = {
+            let selected: HashSet<usize> = {
+                let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+                let entry = meta
+                    .torrents
+                    .entry(norm_hash.clone())
+                    .or_insert_with(|| TorrentMeta {
+                        hash: norm_hash.clone(),
+                        added_on: Utc::now().timestamp(),
+                        ..Default::default()
+                    });
+                for &id in ids {
+                    if id < file_count {
+                        entry.file_priorities.insert(id, priority);
+                    }
+                }
+                let set = (0..file_count)
+                    .filter(|idx| entry.file_priorities.get(idx).copied().unwrap_or(1) > 0)
+                    .collect::<HashSet<usize>>();
+                let _ = storage::save_meta_store(&meta);
+                set
+            };
+
+            self.session
+                .update_only_files(&handle, &selected)
+                .await
+                .with_context(|| format!("Failed to update file selection for {norm_hash}"))?;
+
+            let _ = self.notify_tx.send(());
+            return Ok(());
+        }
+
+        let norm_hash = hash.trim().to_lowercase();
+        let file_count = {
+            let guard = self
+                .pending_torrents
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            let p = guard
+                .get(&norm_hash)
+                .with_context(|| format!("Torrent {hash} not found"))?;
+            if p.files.is_empty() {
+                anyhow::bail!("Torrent metadata is not resolved yet");
+            }
+            p.files.len()
+        };
+
+        {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
             let entry = meta
                 .torrents
@@ -748,25 +1622,30 @@ impl TorrentEngine {
                     entry.file_priorities.insert(id, priority);
                 }
             }
-            let set = (0..file_count)
-                .filter(|idx| entry.file_priorities.get(idx).copied().unwrap_or(1) > 0)
-                .collect::<HashSet<usize>>();
             let _ = storage::save_meta_store(&meta);
-            set
-        };
+        }
 
-        self.session
-            .update_only_files(&handle, &selected)
-            .await
-            .with_context(|| format!("Failed to update file selection for {norm_hash}"))?;
+        {
+            let mut guard = self
+                .pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(p) = guard.get_mut(&norm_hash) {
+                for &id in ids {
+                    if id < file_count {
+                        p.req.file_priorities.insert(id, priority);
+                    }
+                }
+            }
+        }
 
         let _ = self.notify_tx.send(());
         Ok(())
     }
 
     pub fn rename_torrent(&self, hash: &str, name: &str) -> anyhow::Result<()> {
-        let (norm_hash, _) = self
-            .find_handle(hash)
+        let norm_hash = self
+            .has_pending_or_live(hash)
             .with_context(|| format!("Torrent {hash} not found"))?;
         let clean = name.trim();
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
@@ -789,10 +1668,26 @@ impl TorrentEngine {
     }
 
     pub fn rename_file(&self, hash: &str, old_path: &str, new_path: &str) -> anyhow::Result<()> {
-        let (norm_hash, handle) = self
-            .find_handle(hash)
-            .with_context(|| format!("Torrent {hash} not found"))?;
-        let base_dir = handle.output_folder().to_path_buf();
+        let (norm_hash, base_dir) = if let Some((h, handle)) = self.find_handle(hash) {
+            (h, handle.output_folder().to_path_buf())
+        } else {
+            let norm = hash.trim().to_lowercase();
+            let guard = self
+                .pending_torrents
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            let p = guard
+                .get(&norm)
+                .with_context(|| format!("Torrent {hash} not found"))?;
+            let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+            let dir = meta
+                .torrents
+                .get(&norm)
+                .map(|m| m.save_path.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| p.save_path.clone());
+            (norm, PathBuf::from(dir))
+        };
         let src = storage::to_long_path(&base_dir.join(old_path));
         let dst = storage::to_long_path(&base_dir.join(new_path));
         if src.exists() && src != dst {
@@ -821,10 +1716,42 @@ impl TorrentEngine {
     }
 
     pub fn rename_folder(&self, hash: &str, old_path: &str, new_path: &str) -> anyhow::Result<()> {
-        let (norm_hash, handle) = self
-            .find_handle(hash)
-            .with_context(|| format!("Torrent {hash} not found"))?;
-        let base_dir = handle.output_folder().to_path_buf();
+        let (norm_hash, base_dir, rel_files) = if let Some((h, handle)) = self.find_handle(hash) {
+            let files: Vec<String> = handle
+                .metadata
+                .load()
+                .as_ref()
+                .map(|m| {
+                    m.file_infos
+                        .iter()
+                        .map(|fi| fi.relative_filename.to_string_lossy().replace('\\', "/"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (h, handle.output_folder().to_path_buf(), files)
+        } else {
+            let norm = hash.trim().to_lowercase();
+            let guard = self
+                .pending_torrents
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            let p = guard
+                .get(&norm)
+                .with_context(|| format!("Torrent {hash} not found"))?;
+            let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+            let dir = meta
+                .torrents
+                .get(&norm)
+                .map(|m| m.save_path.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| p.save_path.clone());
+            let files: Vec<String> = p
+                .files
+                .iter()
+                .map(|f| f.relative_path.replace('\\', "/"))
+                .collect();
+            (norm, PathBuf::from(dir), files)
+        };
         let src = storage::to_long_path(&base_dir.join(old_path));
         let dst = storage::to_long_path(&base_dir.join(new_path));
         if src.exists() && src != dst {
@@ -854,14 +1781,11 @@ impl TorrentEngine {
         entry
             .renamed_files
             .insert(old_path.to_string(), new_path.to_string());
-        if let Some(m) = handle.metadata.load().as_ref() {
-            for fi in &m.file_infos {
-                let rel = fi.relative_filename.to_string_lossy().replace('\\', "/");
-                if let Some(rest) = rel.strip_prefix(&old_prefix) {
-                    entry
-                        .renamed_files
-                        .insert(rel.clone(), format!("{new_prefix}{rest}"));
-                }
+        for rel in rel_files {
+            if let Some(rest) = rel.strip_prefix(&old_prefix) {
+                entry
+                    .renamed_files
+                    .insert(rel.clone(), format!("{new_prefix}{rest}"));
             }
         }
         let _ = storage::save_meta_store(&meta);
@@ -877,6 +1801,20 @@ impl TorrentEngine {
         storage::ensure_dir_long_path(&target_dir)?;
 
         let targets = self.resolve_handles(hashes);
+        let pending_targets = self.resolve_pending_hashes(hashes);
+        if !pending_targets.is_empty() {
+            let loc_str = target_dir.to_string_lossy().to_string();
+            let mut guard = self
+                .pending_torrents
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for hash in &pending_targets {
+                if let Some(p) = guard.get_mut(hash) {
+                    p.save_path = loc_str.clone();
+                }
+            }
+        }
+
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
         for (hash, handle) in &targets {
             let old_dir = handle.output_folder().to_path_buf();
@@ -908,12 +1846,23 @@ impl TorrentEngine {
                 });
             entry.save_path = target_dir.to_string_lossy().to_string();
         }
+        for hash in &pending_targets {
+            let entry = meta
+                .torrents
+                .entry(hash.clone())
+                .or_insert_with(|| TorrentMeta {
+                    hash: hash.clone(),
+                    added_on: Utc::now().timestamp(),
+                    ..Default::default()
+                });
+            entry.save_path = target_dir.to_string_lossy().to_string();
+        }
         let _ = storage::save_meta_store(&meta);
         self.log(
             "info",
             format!(
                 "Updated location for {} torrent(s) to {}",
-                targets.len(),
+                targets.len() + pending_targets.len(),
                 target_dir.display()
             ),
         );
@@ -922,7 +1871,7 @@ impl TorrentEngine {
     }
 
     pub fn set_category(&self, hashes: &[String], category: &str) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let cat = category.trim().to_string();
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
         if !cat.is_empty() && !meta.categories.contains_key(&cat) {
@@ -934,7 +1883,7 @@ impl TorrentEngine {
                 },
             );
         }
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -973,6 +1922,9 @@ impl TorrentEngine {
         }
         let updated = {
             let mut settings = self.settings.write().unwrap_or_else(|e| e.into_inner());
+            if settings.remember_last_save_path {
+                settings.last_save_path = clean.to_string();
+            }
             settings
                 .recent_save_paths
                 .retain(|p| !p.eq_ignore_ascii_case(clean));
@@ -1057,7 +2009,7 @@ impl TorrentEngine {
     }
 
     pub fn add_tags(&self, hashes: &[String], tags: &[String]) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let clean_tags = normalize_tags(tags);
         if clean_tags.is_empty() {
             return;
@@ -1068,7 +2020,7 @@ impl TorrentEngine {
                 meta.tags.push(t.clone());
             }
         }
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1088,7 +2040,7 @@ impl TorrentEngine {
     }
 
     pub fn remove_tags(&self, hashes: &[String], tags: &[String]) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let remove_set: HashSet<String> = normalize_tags(tags).into_iter().collect();
         if remove_set.is_empty() {
             return;
@@ -1100,7 +2052,7 @@ impl TorrentEngine {
             }
             meta.tags.retain(|x| !remove_set.contains(x));
         } else {
-            for (hash, _) in targets {
+            for hash in targets {
                 if let Some(entry) = meta.torrents.get_mut(&hash) {
                     entry.tags.retain(|x| !remove_set.contains(x));
                 }
@@ -1140,9 +2092,9 @@ impl TorrentEngine {
     }
 
     pub fn set_force_start(&self, hashes: &[String], value: bool) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1161,9 +2113,9 @@ impl TorrentEngine {
     }
 
     pub fn set_sequential(&self, hashes: &[String], value: bool) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1179,9 +2131,9 @@ impl TorrentEngine {
     }
 
     pub fn set_first_last_piece(&self, hashes: &[String], value: bool) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1197,7 +2149,7 @@ impl TorrentEngine {
     }
 
     pub fn queue_action(&self, hashes: &[String], action: &str) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
         let max_prio = meta
             .torrents
@@ -1212,7 +2164,7 @@ impl TorrentEngine {
             .min()
             .unwrap_or(0);
 
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1234,7 +2186,7 @@ impl TorrentEngine {
     }
 
     pub fn add_trackers(&self, hash: &str, urls: &[String]) {
-        let Some((norm_hash, _)) = self.find_handle(hash) else {
+        let Some(norm_hash) = self.has_pending_or_live(hash) else {
             return;
         };
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
@@ -1266,9 +2218,9 @@ impl TorrentEngine {
         if extra.is_empty() {
             return;
         }
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-        for (hash, _) in &targets {
+        for hash in &targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1331,9 +2283,9 @@ impl TorrentEngine {
     }
 
     pub fn set_torrent_limits(&self, hashes: &[String], dl_bps: Option<u64>, up_bps: Option<u64>) {
-        let targets = self.resolve_handles(hashes);
+        let targets = self.resolve_all_known_hashes(hashes);
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-        for (hash, _) in targets {
+        for hash in targets {
             let entry = meta
                 .torrents
                 .entry(hash.clone())
@@ -1405,17 +2357,119 @@ impl TorrentEngine {
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
         let api = Api::new(self.session.clone(), None);
 
-        let mut list: Vec<TorrentView> = collect_session_handles(&self.session)
+        let handles = collect_session_handles(&self.session);
+        let mut live_hashes = HashSet::with_capacity(handles.len());
+        let mut list: Vec<TorrentView> = handles
             .into_iter()
-            .map(|handle| build_torrent_view(handle.id(), &handle, &meta, &api))
+            .map(|handle| {
+                let tv = build_torrent_view(handle.id(), &handle, &meta, &api);
+                live_hashes.insert(tv.hash.clone());
+                tv
+            })
             .collect();
+
+        {
+            let pending = self
+                .pending_torrents
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            for (idx, (hash, p)) in pending.iter().enumerate() {
+                if !live_hashes.contains(hash) {
+                    list.push(build_pending_torrent_view(1_000_000 + idx, p, &meta));
+                }
+            }
+        }
 
         sort_torrents(&mut list, &settings.sort_by, settings.sort_desc);
         list
     }
 
     pub fn get_torrent_detail(&self, hash: &str) -> Option<TorrentDetailView> {
-        let (norm_hash, handle) = self.find_handle(hash)?;
+        let Some((norm_hash, handle)) = self.find_handle(hash) else {
+            let norm = hash.trim().to_lowercase();
+            let pending = self
+                .pending_torrents
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            let p = pending.get(&norm)?;
+            let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+            let tmeta = meta.torrents.get(&norm);
+            let torrent = build_pending_torrent_view(1_000_000, p, &meta);
+
+            let files: Vec<TorrentFileView> = p
+                .files
+                .iter()
+                .map(|f| {
+                    let rel = f.relative_path.replace('\\', "/");
+                    let display_rel = tmeta
+                        .and_then(|tm| tm.renamed_files.get(&rel))
+                        .cloned()
+                        .unwrap_or_else(|| rel.clone());
+                    let name = Path::new(&display_rel)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| f.name.clone());
+                    let prio = tmeta
+                        .and_then(|tm| tm.file_priorities.get(&f.index).copied())
+                        .unwrap_or(1);
+                    TorrentFileView {
+                        index: f.index,
+                        name,
+                        relative_path: display_rel,
+                        size_bytes: f.size_bytes,
+                        downloaded_bytes: 0,
+                        progress: 0.0,
+                        priority: prio,
+                        included: prio > 0,
+                    }
+                })
+                .collect();
+
+            let mut seen_trackers = HashSet::new();
+            let mut trackers = Vec::new();
+            for (tier, u) in p.trackers.iter().enumerate() {
+                if seen_trackers.insert(u.clone()) {
+                    trackers.push(TorrentTrackerView {
+                        url: u.clone(),
+                        tier,
+                        status: if p.paused {
+                            "disabled".to_string()
+                        } else {
+                            "queued".to_string()
+                        },
+                        ..Default::default()
+                    });
+                }
+            }
+            if let Some(tm) = tmeta {
+                for u in &tm.extra_trackers {
+                    if seen_trackers.insert(u.clone()) {
+                        trackers.push(TorrentTrackerView {
+                            url: u.clone(),
+                            tier: trackers.len(),
+                            status: if p.paused {
+                                "disabled".to_string()
+                            } else {
+                                "queued".to_string()
+                            },
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+
+            return Some(TorrentDetailView {
+                torrent,
+                files,
+                trackers,
+                peers: Vec::new(),
+                piece_states: Vec::new(),
+                comment: p.comment.clone(),
+                created_by: p.created_by.clone(),
+                creation_date: p.creation_date,
+                private: p.private,
+            });
+        };
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
         let api = Api::new(self.session.clone(), None);
         let torrent = build_torrent_view(handle.id(), &handle, &meta, &api);
@@ -2884,6 +3938,347 @@ fn normalize_tags(tags: &[String]) -> Vec<String> {
     out
 }
 
+struct BencodeTopMeta {
+    creation_date: Option<i64>,
+    comment: Option<String>,
+    created_by: Option<String>,
+}
+
+fn read_bencode_bytes<'a>(bytes: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
+    let slice = bytes.get(*pos..)?;
+    let colon_rel = slice.iter().position(|&b| b == b':')?;
+    let len_str = std::str::from_utf8(&slice[..colon_rel]).ok()?;
+    let len: usize = len_str.parse().ok()?;
+    *pos += colon_rel + 1;
+    let end = pos.checked_add(len)?;
+    let out = bytes.get(*pos..end)?;
+    *pos = end;
+    Some(out)
+}
+
+fn read_bencode_int(bytes: &[u8], pos: &mut usize) -> Option<i64> {
+    if bytes.get(*pos) != Some(&b'i') {
+        return None;
+    }
+    *pos += 1;
+    let slice = bytes.get(*pos..)?;
+    let end_rel = slice.iter().position(|&b| b == b'e')?;
+    let num_str = std::str::from_utf8(&slice[..end_rel]).ok()?;
+    let val: i64 = num_str.parse().ok()?;
+    *pos += end_rel + 1;
+    Some(val)
+}
+
+fn skip_bencode_value(bytes: &[u8], pos: &mut usize, depth: usize) -> Option<()> {
+    if depth > 64 {
+        return None;
+    }
+    let b = *bytes.get(*pos)?;
+    match b {
+        b'i' => {
+            *pos += 1;
+            let slice = bytes.get(*pos..)?;
+            let end_rel = slice.iter().position(|&b| b == b'e')?;
+            *pos += end_rel + 1;
+            Some(())
+        }
+        b'l' => {
+            *pos += 1;
+            while *pos < bytes.len() && bytes[*pos] != b'e' {
+                skip_bencode_value(bytes, pos, depth + 1)?;
+            }
+            if bytes.get(*pos) == Some(&b'e') {
+                *pos += 1;
+                Some(())
+            } else {
+                None
+            }
+        }
+        b'd' => {
+            *pos += 1;
+            while *pos < bytes.len() && bytes[*pos] != b'e' {
+                let _ = read_bencode_bytes(bytes, pos)?;
+                skip_bencode_value(bytes, pos, depth + 1)?;
+            }
+            if bytes.get(*pos) == Some(&b'e') {
+                *pos += 1;
+                Some(())
+            } else {
+                None
+            }
+        }
+        b'0'..=b'9' => {
+            let _ = read_bencode_bytes(bytes, pos)?;
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+fn parse_bencode_top_level(bytes: &[u8]) -> BencodeTopMeta {
+    let mut meta = BencodeTopMeta {
+        creation_date: None,
+        comment: None,
+        created_by: None,
+    };
+    if bytes.first() != Some(&b'd') {
+        return meta;
+    }
+    let mut pos = 1usize;
+    while pos < bytes.len() && bytes[pos] != b'e' {
+        let Some(key) = read_bencode_bytes(bytes, &mut pos) else {
+            break;
+        };
+        match key {
+            b"creation date" => {
+                if let Some(ts) = read_bencode_int(bytes, &mut pos) {
+                    meta.creation_date = Some(ts);
+                } else if skip_bencode_value(bytes, &mut pos, 0).is_none() {
+                    break;
+                }
+            }
+            b"comment" => {
+                if let Some(val) = read_bencode_bytes(bytes, &mut pos) {
+                    if meta.comment.is_none() {
+                        let s = String::from_utf8_lossy(val).into_owned();
+                        if !s.is_empty() {
+                            meta.comment = Some(s);
+                        }
+                    }
+                } else if skip_bencode_value(bytes, &mut pos, 0).is_none() {
+                    break;
+                }
+            }
+            b"comment.utf-8" => {
+                if let Some(val) = read_bencode_bytes(bytes, &mut pos) {
+                    let s = String::from_utf8_lossy(val).into_owned();
+                    if !s.is_empty() {
+                        meta.comment = Some(s);
+                    }
+                } else if skip_bencode_value(bytes, &mut pos, 0).is_none() {
+                    break;
+                }
+            }
+            b"created by" => {
+                if let Some(val) = read_bencode_bytes(bytes, &mut pos) {
+                    let s = String::from_utf8_lossy(val).into_owned();
+                    if !s.is_empty() {
+                        meta.created_by = Some(s);
+                    }
+                } else if skip_bencode_value(bytes, &mut pos, 0).is_none() {
+                    break;
+                }
+            }
+            _ => {
+                if skip_bencode_value(bytes, &mut pos, 0).is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    meta
+}
+
+fn decode_base32_btih(s: &str) -> Option<String> {
+    if s.len() != 32 {
+        return None;
+    }
+    let mut buffer: u32 = 0;
+    let mut bits_left: u8 = 0;
+    let mut out = Vec::with_capacity(20);
+    for ch in s.bytes() {
+        let val = match ch {
+            b'A'..=b'Z' => ch - b'A',
+            b'a'..=b'z' => ch - b'a',
+            b'2'..=b'7' => ch - b'2' + 26,
+            _ => return None,
+        };
+        buffer = (buffer << 5) | (val as u32);
+        bits_left += 5;
+        if bits_left >= 8 {
+            bits_left -= 8;
+            out.push(((buffer >> bits_left) & 0xFF) as u8);
+        }
+    }
+    if out.len() != 20 {
+        return None;
+    }
+    let mut hex = String::with_capacity(40);
+    for b in out {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    Some(hex)
+}
+
+fn parse_magnet_info(url: &str) -> Option<(String, Option<String>, Vec<String>)> {
+    let trimmed = url.trim();
+    if trimmed.len() < 8 || !trimmed[..8].eq_ignore_ascii_case("magnet:?") {
+        return None;
+    }
+    let query = &trimmed[8..];
+    let mut hash: Option<String> = None;
+    let mut dn: Option<String> = None;
+    let mut trackers: Vec<String> = Vec::new();
+
+    for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+        if k.eq_ignore_ascii_case("xt") {
+            let val = v.trim();
+            if val.len() > 9 && val[..9].eq_ignore_ascii_case("urn:btih:") {
+                let raw_hash = val[9..].trim();
+                if raw_hash.len() == 40 && raw_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    hash = Some(raw_hash.to_ascii_lowercase());
+                } else if let Some(decoded) = decode_base32_btih(raw_hash) {
+                    hash = Some(decoded);
+                }
+            }
+        } else if k.eq_ignore_ascii_case("dn") {
+            let clean = v.trim();
+            if !clean.is_empty() && dn.is_none() {
+                dn = Some(clean.to_string());
+            }
+        } else if k.eq_ignore_ascii_case("tr") {
+            let clean = v.trim();
+            if !clean.is_empty() && !trackers.iter().any(|x| x == clean) {
+                trackers.push(clean.to_string());
+            }
+        }
+    }
+
+    hash.map(|h| (h, dn, trackers))
+}
+
+fn sanitize_subfolder_name(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed == ".." || trimmed == "." {
+        String::new()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn resolve_effective_output_folder(
+    save_path: &str,
+    temp_path: Option<&str>,
+    content_layout: Option<&str>,
+    torrent_name: &str,
+    file_count: usize,
+) -> String {
+    let base_str = temp_path
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| save_path.trim());
+    let base = PathBuf::from(base_str);
+    let layout = content_layout.map(str::trim).unwrap_or("");
+    let want_subfolder = if layout.eq_ignore_ascii_case("Subfolder") {
+        true
+    } else if layout.eq_ignore_ascii_case("Original") {
+        file_count > 1
+    } else {
+        false
+    };
+    if !want_subfolder {
+        return base.to_string_lossy().to_string();
+    }
+    let clean_folder = sanitize_subfolder_name(torrent_name);
+    if clean_folder.is_empty() {
+        return base.to_string_lossy().to_string();
+    }
+    if base
+        .file_name()
+        .is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(&clean_folder))
+    {
+        return base.to_string_lossy().to_string();
+    }
+    base.join(clean_folder).to_string_lossy().to_string()
+}
+
+fn build_pending_torrent_view(
+    id: usize,
+    p: &PendingTorrent,
+    meta: &EngineMetaStore,
+) -> TorrentView {
+    let tmeta = meta.torrents.get(&p.hash);
+    let name = tmeta
+        .and_then(|m| m.custom_name.clone())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| p.name.clone());
+
+    let state = if p.error.is_some() {
+        "error"
+    } else if p.materializing {
+        if p.source_url.is_some() {
+            "metaDL"
+        } else {
+            "checking"
+        }
+    } else if p.paused {
+        "pausedDL"
+    } else {
+        "queuedDL"
+    }
+    .to_string();
+
+    let save_path = tmeta
+        .map(|m| m.save_path.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| p.save_path.clone());
+
+    let encoded_dn: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    let magnet_uri = format!("magnet:?xt=urn:btih:{}&dn={encoded_dn}", p.hash);
+
+    TorrentView {
+        id,
+        hash: p.hash.clone(),
+        name,
+        state,
+        progress: 0.0,
+        size_bytes: p.total_bytes,
+        downloaded_bytes: 0,
+        uploaded_bytes: 0,
+        dl_speed_bps: 0,
+        up_speed_bps: 0,
+        eta_secs: None,
+        ratio: 0.0,
+        seeds_connected: 0,
+        seeds_total: 0,
+        peers_connected: 0,
+        peers_total: 0,
+        pieces_count: p.pieces_count as u32,
+        pieces_completed: 0,
+        piece_length: p.piece_length,
+        save_path,
+        category: tmeta.map(|m| m.category.clone()).unwrap_or_default(),
+        tags: tmeta.map(|m| m.tags.clone()).unwrap_or_default(),
+        added_on: tmeta.map(|m| m.added_on).unwrap_or(p.added_on),
+        completed_on: tmeta.map(|m| m.completed_on).unwrap_or(0),
+        priority: tmeta.map(|m| m.priority).unwrap_or(0),
+        force_start: tmeta.is_some_and(|m| m.force_start),
+        sequential: tmeta.is_some_and(|m| m.sequential),
+        first_last_piece: tmeta.is_some_and(|m| m.first_last_piece),
+        dl_limit_bps: tmeta.map(|m| m.dl_limit_bps).unwrap_or(0),
+        up_limit_bps: tmeta.map(|m| m.up_limit_bps).unwrap_or(0),
+        seed_time_secs: tmeta.map(|m| m.seed_time_secs).unwrap_or(0),
+        file_count: p.files.len(),
+        error: p.error.clone(),
+        paused_by_queue: tmeta.is_some_and(|m| m.paused_by_queue),
+        source_uri: tmeta
+            .map(|m| m.source_uri.clone())
+            .filter(|s| !s.is_empty())
+            .or_else(|| p.source_url.clone())
+            .unwrap_or_default(),
+        magnet_uri,
+    }
+}
+
 fn extract_minerva_version(val: &serde_json::Value) -> Option<String> {
     val.get("version")
         .or_else(|| val.get("serverVersion"))
@@ -3009,5 +4404,210 @@ mod tests {
             err3.as_deref(),
             Some("STORM MINERVA reachable, waiting for sync")
         );
+    }
+
+    fn bencode_str(s: &[u8]) -> Vec<u8> {
+        let mut out = format!("{}:", s.len()).into_bytes();
+        out.extend_from_slice(s);
+        out
+    }
+
+    fn build_synthetic_multifile_torrent(
+        name: &str,
+        file_count: usize,
+        comment: Option<&str>,
+        created_by: Option<&str>,
+        creation_date: Option<i64>,
+    ) -> Vec<u8> {
+        let mut info = Vec::new();
+        info.push(b'd');
+        info.extend_from_slice(&bencode_str(b"files"));
+        info.push(b'l');
+        for i in 0..file_count {
+            info.push(b'd');
+            info.extend_from_slice(&bencode_str(b"length"));
+            info.extend_from_slice(format!("i{}e", 1024 + i).as_bytes());
+            info.extend_from_slice(&bencode_str(b"path"));
+            info.push(b'l');
+            info.extend_from_slice(&bencode_str(format!("rom_{i:04}.sfc").as_bytes()));
+            info.push(b'e');
+            info.push(b'e');
+        }
+        info.push(b'e');
+        info.extend_from_slice(&bencode_str(b"name"));
+        info.extend_from_slice(&bencode_str(name.as_bytes()));
+        info.extend_from_slice(&bencode_str(b"piece length"));
+        info.extend_from_slice(b"i16384e");
+        info.extend_from_slice(&bencode_str(b"pieces"));
+        info.extend_from_slice(&bencode_str(&[0u8; 20]));
+        info.push(b'e');
+
+        let mut root = Vec::new();
+        root.push(b'd');
+        root.extend_from_slice(&bencode_str(b"announce"));
+        root.extend_from_slice(&bencode_str(b"udp://tracker.opentrackr.org:1337/announce"));
+        if let Some(c) = comment {
+            root.extend_from_slice(&bencode_str(b"comment"));
+            root.extend_from_slice(&bencode_str(c.as_bytes()));
+        }
+        if let Some(cb) = created_by {
+            root.extend_from_slice(&bencode_str(b"created by"));
+            root.extend_from_slice(&bencode_str(cb.as_bytes()));
+        }
+        if let Some(ts) = creation_date {
+            root.extend_from_slice(&bencode_str(b"creation date"));
+            root.extend_from_slice(format!("i{ts}e").as_bytes());
+        }
+        root.extend_from_slice(&bencode_str(b"info"));
+        root.extend_from_slice(&info);
+        root.push(b'e');
+        root
+    }
+
+    #[test]
+    fn inspect_torrent_bytes_extracts_bencode_creation_date_and_comment() {
+        let raw = build_synthetic_multifile_torrent(
+            "SNES-Collection",
+            3,
+            Some("Verified 1G1R pack"),
+            Some("mktorrent 1.1"),
+            Some(1_735_000_000),
+        );
+        let preview = TorrentEngine::inspect_torrent_bytes(&raw).unwrap();
+        assert_eq!(preview.name, "SNES-Collection");
+        assert_eq!(preview.files.len(), 3);
+        assert_eq!(preview.creation_date, Some(1_735_000_000));
+        assert_eq!(preview.comment.as_deref(), Some("Verified 1G1R pack"));
+        assert_eq!(preview.created_by.as_deref(), Some("mktorrent 1.1"));
+        assert_eq!(preview.trackers.len(), 1);
+    }
+
+    #[test]
+    fn parse_magnet_info_extracts_hex_and_base32_btih() {
+        let hex_mag = "magnet:?xt=urn:btih:0123456789ABCDEF0123456789ABCDEF01234567&dn=Test+Pack&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce";
+        let (h1, dn1, tr1) = parse_magnet_info(hex_mag).unwrap();
+        assert_eq!(h1, "0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(dn1.as_deref(), Some("Test Pack"));
+        assert_eq!(tr1, vec!["udp://tracker.opentrackr.org:1337/announce"]);
+
+        let b32_mag = "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&dn=Base32Set";
+        let (h2, dn2, _) = parse_magnet_info(b32_mag).unwrap();
+        assert_eq!(h2, "0000000000000000000000000000000000000000");
+        assert_eq!(dn2.as_deref(), Some("Base32Set"));
+    }
+
+    #[test]
+    fn resolve_effective_output_folder_honors_content_layout_and_temp_path() {
+        let p_sub = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("Subfolder"),
+            "MyPack",
+            1,
+        );
+        assert!(p_sub.ends_with("MyPack"));
+
+        let p_orig_single = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("Original"),
+            "SingleFile",
+            1,
+        );
+        assert_eq!(p_orig_single, r"D:\Downloads");
+
+        let p_orig_multi = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("Original"),
+            "MultiPack",
+            5,
+        );
+        assert!(p_orig_multi.ends_with("MultiPack"));
+
+        let p_no_sub = resolve_effective_output_folder(
+            r"D:\Downloads",
+            Some(r"E:\Incomplete"),
+            Some("NoSubfolder"),
+            "MultiPack",
+            5,
+        );
+        assert_eq!(p_no_sub, r"E:\Incomplete");
+    }
+
+    #[tokio::test]
+    async fn pending_mega_torrent_instant_add_file_prio_detail_and_delete() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let temp_root = std::env::temp_dir().join(format!(
+            "storm_engine_test_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let dl_dir = temp_root.join("downloads");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        let _guard = CleanDir(temp_root);
+
+        let settings = AppSettings {
+            download_dir: dl_dir.to_string_lossy().to_string(),
+            enable_dht: false,
+            enable_upnp: false,
+            enable_lsd: false,
+            listen_port: 0,
+            web_enabled: false,
+            ..Default::default()
+        };
+        let engine = TorrentEngine::new(settings, EngineMetaStore::default())
+            .await
+            .unwrap();
+
+        let raw = build_synthetic_multifile_torrent(
+            "MegaRomSet",
+            1000,
+            Some("Mega comment"),
+            Some("StormBuilder"),
+            Some(1_735_111_222),
+        );
+        let req = AddTorrentRequest {
+            save_path: Some(dl_dir.to_string_lossy().to_string()),
+            paused: true,
+            only_files: Some(vec![1, 5, 42]),
+            add_to_top_of_queue: true,
+            content_layout: Some("NoSubfolder".to_string()),
+            ..Default::default()
+        };
+        let hash = engine.add_torrent_bytes(raw, req).await.unwrap();
+
+        // Must be pending (not in librqbit session yet), and immediately visible.
+        assert!(collect_session_handles(&engine.session).is_empty());
+        let list = engine.get_torrents_view();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].hash, hash);
+        assert_eq!(list[0].state, "pausedDL");
+        assert_eq!(list[0].file_count, 1000);
+        assert!(list[0].priority > 0);
+
+        // Update file priorities on pending mega-torrent.
+        engine.set_file_priorities(&hash, &[5], 0).await.unwrap();
+        engine.set_file_priorities(&hash, &[42], 7).await.unwrap();
+
+        let detail = engine.get_torrent_detail(&hash).unwrap();
+        assert_eq!(detail.files.len(), 1000);
+        assert_eq!(detail.creation_date, Some(1_735_111_222));
+        assert_eq!(detail.comment.as_deref(), Some("Mega comment"));
+        assert!(!detail.files[0].included);
+        assert!(detail.files[1].included);
+        assert!(!detail.files[5].included);
+        assert_eq!(detail.files[42].priority, 7);
+        assert!(detail.files[42].included);
+
+        // Delete pending torrent cleanly.
+        engine.delete(&[hash.clone()], false).await.unwrap();
+        assert!(engine.get_torrents_view().is_empty());
+        assert!(engine.get_torrent_detail(&hash).is_none());
     }
 }
