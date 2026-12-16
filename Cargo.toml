@@ -1,6 +1,6 @@
 [package]
 name = "storm-torrent"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 description = "STORM TORRENT - Modern BitTorrent client for Windows"
 
@@ -58,6 +58,7 @@ features = [
     "Win32_System_DataExchange",
     "Win32_System_Memory",
     "Win32_Storage_FileSystem",
+    "Win32_System_Power",
 ]
 
 [build-dependencies]

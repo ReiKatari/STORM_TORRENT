@@ -26,7 +26,7 @@ use tokio::sync::watch;
 use tower_http::cors::CorsLayer;
 
 use crate::engine::TorrentEngine;
-use crate::models::{AddTorrentRequest, AppSettings, FullAppState, TorrentView};
+use crate::models::{AddTorrentRequest, AppSettings, CategoryInfo, FullAppState, TorrentView};
 
 const MOBILE_HTML: &str = include_str!("../ui/mobile.html");
 const MOBILE_CSS: &str = include_str!("../ui/mobile.css");
@@ -402,6 +402,7 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/api/storm/inspect", post(storm_inspect))
         .route("/api/storm/action", post(storm_action))
         .route("/api/storm/settings", post(storm_settings))
+        .route("/api/storm/disk-space", get(storm_disk_space))
         .route("/api/storm/minerva/sync", post(storm_minerva_sync))
         .route(
             "/api/storm/stream-file/{hash}/{file_idx}",
@@ -2309,6 +2310,9 @@ struct StormActionPayload {
     name: String,
     location: String,
     urls: Vec<String>,
+    old_name: String,
+    save_path: String,
+    presets: Vec<CategoryInfo>,
 }
 
 impl Default for StormActionPayload {
@@ -2329,6 +2333,9 @@ impl Default for StormActionPayload {
             name: String::new(),
             location: String::new(),
             urls: Vec::new(),
+            old_name: String::new(),
+            save_path: String::new(),
+            presets: Vec::new(),
         }
     }
 }
@@ -2393,6 +2400,36 @@ async fn storm_action(
         }
         "set_category" => {
             state.engine.set_category(&hashes, &payload.category);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "create_category" => {
+            state
+                .engine
+                .create_category(&payload.name, &payload.save_path);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "update_category" => {
+            let old = if payload.old_name.trim().is_empty() {
+                &payload.category
+            } else {
+                &payload.old_name
+            };
+            state
+                .engine
+                .update_category(old, &payload.name, &payload.save_path);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "delete_category" => {
+            state.engine.delete_category(&payload.name);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "create_preset_categories" => {
+            let pairs: Vec<(String, String)> = payload
+                .presets
+                .iter()
+                .map(|c| (c.name.clone(), c.save_path.clone()))
+                .collect();
+            state.engine.create_preset_categories(&pairs);
             Ok(serde_json::json!({ "ok": true }))
         }
         "add_tags" => {
@@ -2498,6 +2535,37 @@ async fn storm_settings(
         )
             .into_response(),
     }
+}
+
+async fn storm_disk_space(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let requested = q.get("path").map(|s| s.trim()).unwrap_or_default();
+    let target = if requested.is_empty() {
+        state
+            .engine
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .download_dir
+            .clone()
+    } else {
+        requested.to_string()
+    };
+
+    let (free_bytes, total_bytes) = crate::storage::disk_free_for_target_path(&target);
+    Json(serde_json::json!({
+        "free_bytes": free_bytes,
+        "total_bytes": total_bytes
+    }))
+    .into_response()
 }
 
 async fn storm_minerva_sync(
@@ -2695,7 +2763,7 @@ mod tests {
     #[test]
     fn compact_state_for_stream_strips_qr_and_icon_only() {
         let state = FullAppState {
-            version: "1.0.1".to_string(),
+            version: "1.1.0".to_string(),
             settings: AppSettings::default(),
             torrents: Vec::new(),
             categories: Vec::new(),
@@ -2718,6 +2786,8 @@ mod tests {
             system: SystemMetrics::default(),
             logs: Vec::new(),
             app_icon_data_uri: "data:image/png;base64,AAA".to_string(),
+            completed_event_seq: 0,
+            last_completed_name: None,
         };
         assert!(state.web_qr_svg.is_some());
         let compacted = compact_state_for_stream(state);

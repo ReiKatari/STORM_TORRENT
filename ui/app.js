@@ -74,7 +74,10 @@
       ul_limit_label: "Лимит отдачи",
       private_torrent: "Приватная раздача",
       yes: "Да",
-      no: "Нет"
+      no: "Нет",
+      tags_label: "Теги",
+      edit_tags: "Изменить теги",
+      clear_selection: "Снять выделение"
     },
     en: {
       sidebar_tags: "TAGS",
@@ -143,7 +146,10 @@
       ul_limit_label: "UL Limit",
       private_torrent: "Private Torrent",
       yes: "Yes",
-      no: "No"
+      no: "No",
+      tags_label: "Tags",
+      edit_tags: "Edit Tags",
+      clear_selection: "Clear Selection"
     }
   };
 
@@ -161,9 +167,24 @@
   let activeAddTab = "magnet";
   let pendingInspectPreview = null;
   let pendingTorrentBase64 = null;
+  let addModalSourcePath = "";
+  let addFileFilterQuery = "";
+  let detailFileFilterQuery = "";
   let pendingDeleteHashes = [];
   let contextTargetHash = null;
+  let lastClickedHash = null;
+  let lastCompletedSeq = null;
+  let lastDiskSpace = { free_bytes: 0, total_bytes: 0 };
+  let diskSpaceTimer = null;
+  let sidebarDragging = false;
+  let clipboardBannerTimer = null;
+  let lastPromptedMagnet = "";
+  let editTagInitialTags = [];
   let dragEnterDepth = 0;
+
+  const dropdownRegistry = new Map();
+  let addTagPicker = null;
+  let editTagPicker = null;
 
   // Per-torrent speed ring buffer for the drawer Graph tab
   const torrentSpeedHistory = new Map();
@@ -387,6 +408,692 @@
     }
     sendIpc("copy_text", { text: val });
     window.__stormToast("success", tr("toast_copied"));
+  }
+
+  // =========================================================================
+  // Soft Web Audio Completion Chime, Speed Profiles & Home Category Presets
+  // =========================================================================
+
+  function playCompletionChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.09 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 0.42);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.09);
+        osc.stop(now + idx * 0.09 + 0.45);
+      });
+      setTimeout(() => {
+        if (ctx && typeof ctx.close === "function") ctx.close().catch(() => {});
+      }, 900);
+    } catch (_) {}
+  }
+
+  const SPEED_PROFILES = {
+    home: { dl_limit_kib: 0, up_limit_kib: 1024, alt_speed_enabled: false },
+    gaming: { dl_limit_kib: 2048, up_limit_kib: 256, alt_speed_enabled: false },
+    turbo: { dl_limit_kib: 0, up_limit_kib: 0, alt_speed_enabled: false }
+  };
+
+  function applySpeedProfile(profileId) {
+    const preset = SPEED_PROFILES[profileId];
+    if (!preset) return;
+    updateSettingsPatch(preset);
+  }
+
+  function syncSpeedProfileButtons(settings) {
+    const s = settings || {};
+    const dl = Number(s.dl_limit_kib || 0);
+    const ul = Number(s.up_limit_kib || 0);
+    const alt = !!s.alt_speed_enabled;
+    document.querySelectorAll("[data-speed-profile]").forEach((btn) => {
+      const id = btn.getAttribute("data-speed-profile");
+      const p = SPEED_PROFILES[id];
+      const match = !!p && !alt && dl === p.dl_limit_kib && ul === p.up_limit_kib;
+      btn.classList.toggle("active", match);
+    });
+  }
+
+  function joinSavePath(baseDir, folderName) {
+    const clean = String(baseDir || "").trim().replace(/[\\/]+$/, "");
+    if (!clean) return "";
+    const sep = clean.includes("/") && !clean.includes("\\") ? "/" : "\\";
+    return `${clean}${sep}${folderName}`;
+  }
+
+  function createHomeCategoriesPreset() {
+    const baseDir = (appState && appState.settings && appState.settings.download_dir) || "";
+    const keys = [
+      "preset_cat_games",
+      "preset_cat_movies",
+      "preset_cat_music",
+      "preset_cat_software",
+      "preset_cat_books",
+      "preset_cat_archives"
+    ];
+    const presets = keys.map((k) => {
+      const name = tr(k);
+      return { name, save_path: joinSavePath(baseDir, name) };
+    });
+    sendIpc("create_preset_categories", { presets });
+    window.__stormToast("success", tr("preset_categories_btn"));
+  }
+
+  // =========================================================================
+  // Custom Styled Dropdown Controller (.storm-dd)
+  // =========================================================================
+
+  function closeAllCustomPopups(exceptRoot) {
+    dropdownRegistry.forEach((ctrl) => {
+      if (ctrl.root !== exceptRoot) ctrl.close();
+    });
+    [addTagPicker, editTagPicker].forEach((picker) => {
+      if (picker && picker.root !== exceptRoot) picker.close();
+    });
+  }
+
+  function pruneDetachedDropdowns() {
+    dropdownRegistry.forEach((ctrl, sel) => {
+      if (!document.body.contains(sel)) {
+        if (ctrl.root && ctrl.root.parentNode) ctrl.root.remove();
+        dropdownRegistry.delete(sel);
+      }
+    });
+  }
+
+  function upgradeDropdown(selectEl, opts = {}) {
+    if (!selectEl) return null;
+    if (dropdownRegistry.has(selectEl)) {
+      const existing = dropdownRegistry.get(selectEl);
+      existing.sync();
+      return existing;
+    }
+
+    selectEl.classList.add("hidden");
+
+    const root = document.createElement("div");
+    root.className = "storm-dd";
+    if (opts.inline) root.classList.add("inline");
+    if (opts.compact) root.classList.add("compact");
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "storm-dd-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+
+    const valSpan = document.createElement("span");
+    valSpan.className = "storm-dd-value";
+
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("viewBox", "0 0 16 16");
+    chevron.setAttribute("fill", "none");
+    chevron.setAttribute("stroke", "currentColor");
+    chevron.setAttribute("stroke-width", "1.9");
+    chevron.setAttribute("stroke-linecap", "round");
+    chevron.setAttribute("stroke-linejoin", "round");
+    chevron.classList.add("storm-dd-chevron");
+    chevron.innerHTML = '<path d="M4 6l4 4 4-4"/>';
+
+    trigger.appendChild(valSpan);
+    trigger.appendChild(chevron);
+
+    const menu = document.createElement("div");
+    menu.className = "storm-dd-menu hidden";
+    menu.setAttribute("role", "listbox");
+
+    root.appendChild(trigger);
+    root.appendChild(menu);
+    selectEl.insertAdjacentElement("afterend", root);
+
+    let isOpen = false;
+
+    function checkFlipUp() {
+      root.classList.remove("drop-up");
+      const rect = root.getBoundingClientRect();
+      const scrollParent = root.closest(".modal-card, .details-body, .main-scroll");
+      const bottomBound = scrollParent
+        ? Math.min(window.innerHeight, scrollParent.getBoundingClientRect().bottom)
+        : window.innerHeight;
+      const topBound = scrollParent
+        ? Math.max(0, scrollParent.getBoundingClientRect().top)
+        : 0;
+      const spaceBelow = bottomBound - rect.bottom;
+      const spaceAbove = rect.top - topBound;
+      const menuH = Math.min(260, menu.scrollHeight || 180);
+      if (spaceBelow < menuH + 10 && spaceAbove > spaceBelow) {
+        root.classList.add("drop-up");
+      }
+    }
+
+    function open() {
+      if (selectEl.disabled) return;
+      closeAllCustomPopups(root);
+      sync();
+      menu.classList.remove("hidden");
+      root.classList.add("open");
+      trigger.setAttribute("aria-expanded", "true");
+      isOpen = true;
+      checkFlipUp();
+      const activeItem = menu.querySelector(".storm-dd-item.active") || menu.querySelector(".storm-dd-item");
+      if (activeItem) {
+        requestAnimationFrame(() => activeItem.scrollIntoView({ block: "nearest" }));
+      }
+    }
+
+    function close() {
+      if (!isOpen) return;
+      menu.classList.add("hidden");
+      root.classList.remove("open", "drop-up");
+      trigger.setAttribute("aria-expanded", "false");
+      isOpen = false;
+    }
+
+    function sync() {
+      const options = Array.from(selectEl.options || []);
+      const curVal = selectEl.value;
+      const activeOpt = options.find((o) => o.value === curVal) || options[0];
+      valSpan.textContent = activeOpt ? activeOpt.textContent : "";
+
+      menu.innerHTML = "";
+      options.forEach((opt) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "storm-dd-item";
+        const isSel = opt.value === curVal;
+        if (isSel) item.classList.add("active", "selected");
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", isSel ? "true" : "false");
+        item.setAttribute("data-dd-val", opt.value);
+
+        const lbl = document.createElement("span");
+        lbl.textContent = opt.textContent;
+        lbl.style.overflow = "hidden";
+        lbl.style.textOverflow = "ellipsis";
+        lbl.style.whiteSpace = "nowrap";
+
+        const chk = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        chk.setAttribute("viewBox", "0 0 16 16");
+        chk.setAttribute("fill", "none");
+        chk.setAttribute("stroke", "currentColor");
+        chk.setAttribute("stroke-width", "2.2");
+        chk.setAttribute("stroke-linecap", "round");
+        chk.setAttribute("stroke-linejoin", "round");
+        chk.classList.add("storm-dd-check");
+        chk.innerHTML = '<path d="M3.5 8.5l3 3 6-6.5"/>';
+
+        item.appendChild(lbl);
+        item.appendChild(chk);
+        item.addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectEl.value = opt.value;
+          selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+          sync();
+          close();
+          trigger.focus();
+        });
+        menu.appendChild(item);
+      });
+
+      if (opts.actionLabel && typeof opts.onAction === "function") {
+        const div = document.createElement("div");
+        div.className = "storm-dd-divider";
+        menu.appendChild(div);
+
+        const actBtn = document.createElement("button");
+        actBtn.type = "button";
+        actBtn.className = "storm-dd-action";
+        actBtn.textContent = typeof opts.actionLabel === "function" ? opts.actionLabel() : opts.actionLabel;
+        actBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          close();
+          opts.onAction();
+        });
+        menu.appendChild(actBtn);
+      }
+    }
+
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (isOpen) close();
+      else open();
+    });
+
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (!isOpen) {
+          open();
+          const first = menu.querySelector(".storm-dd-item.active") || menu.querySelector(".storm-dd-item");
+          if (first) first.focus();
+        } else {
+          close();
+        }
+      } else if (e.key === "Escape" && isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    });
+
+    menu.addEventListener("keydown", (e) => {
+      const items = Array.from(menu.querySelectorAll(".storm-dd-item, .storm-dd-action"));
+      const idx = items.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next = items[(idx + 1) % Math.max(1, items.length)];
+        if (next) next.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prev = items[(idx - 1 + items.length) % Math.max(1, items.length)];
+        if (prev) prev.focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        trigger.focus();
+      }
+    });
+
+    const instance = { root, trigger, menu, selectEl, sync, open, close };
+    dropdownRegistry.set(selectEl, instance);
+    sync();
+    return instance;
+  }
+
+  function syncAllDropdowns() {
+    pruneDetachedDropdowns();
+    dropdownRegistry.forEach((ctrl) => ctrl.sync());
+  }
+
+  // =========================================================================
+  // Chip-Based Multi-Select Tag Picker (.tag-picker)
+  // =========================================================================
+
+  function createTagPicker(containerId, onChange) {
+    const root = document.getElementById(containerId);
+    if (!root) return null;
+
+    let selectedTags = [];
+    let isOpen = false;
+
+    root.innerHTML = `
+      <div class="tag-picker-trigger" tabindex="0" role="button" aria-expanded="false">
+        <div class="tag-chips-wrap"></div>
+        <svg class="storm-dd-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6l4 4 4-4"/>
+        </svg>
+      </div>
+      <div class="tag-picker-menu hidden">
+        <div class="tag-options-list"></div>
+        <div class="tag-picker-create">
+          <input class="storm-input" type="text"/>
+          <button class="btn-3d btn-primary" type="button"></button>
+        </div>
+      </div>`;
+
+    const trigger = root.querySelector(".tag-picker-trigger");
+    const chipsWrap = root.querySelector(".tag-chips-wrap");
+    const menu = root.querySelector(".tag-picker-menu");
+    const optionsList = root.querySelector(".tag-options-list");
+    const newInput = root.querySelector(".tag-picker-create input");
+    const addBtn = root.querySelector(".tag-picker-create button");
+
+    function getAllKnownTags() {
+      const set = new Set((appState && appState.tags) || []);
+      const torrents = (appState && appState.torrents) || [];
+      for (let i = 0; i < torrents.length; i += 1) {
+        const tt = torrents[i].tags || [];
+        for (let j = 0; j < tt.length; j += 1) set.add(tt[j]);
+      }
+      for (let i = 0; i < selectedTags.length; i += 1) set.add(selectedTags[i]);
+      return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }
+
+    function renderChips() {
+      if (selectedTags.length === 0) {
+        chipsWrap.innerHTML = `<span class="tag-picker-placeholder">${escapeHtml(tr("tags_placeholder_picker"))}</span>`;
+      } else {
+        chipsWrap.innerHTML = selectedTags
+          .map((t) => `
+            <span class="tag-chip">
+              <span class="tag-chip-label">${escapeHtml(t)}</span>
+              <button class="tag-chip-remove" data-remove-tag="${escapeHtml(t)}" type="button" aria-label="Remove">×</button>
+            </span>`)
+          .join("");
+      }
+    }
+
+    function renderMenu() {
+      newInput.placeholder = tr("new_tag_placeholder");
+      addBtn.textContent = tr("add_tag_btn");
+      const all = getAllKnownTags();
+      if (all.length === 0) {
+        optionsList.innerHTML = `<div class="tag-picker-empty">${escapeHtml(tr("no_tags_yet"))}</div>`;
+      } else {
+        optionsList.innerHTML = all
+          .map((tag) => {
+            const sel = selectedTags.includes(tag);
+            return `
+              <button class="tag-option ${sel ? "selected" : ""}" data-opt-tag="${escapeHtml(tag)}" type="button">
+                <span class="tag-option-check">${sel ? "✓" : ""}</span>
+                <span>${escapeHtml(tag)}</span>
+              </button>`;
+          })
+          .join("");
+      }
+    }
+
+    function checkFlipUp() {
+      root.classList.remove("drop-up");
+      const rect = root.getBoundingClientRect();
+      const scrollParent = root.closest(".modal-card");
+      const bottomBound = scrollParent
+        ? Math.min(window.innerHeight, scrollParent.getBoundingClientRect().bottom)
+        : window.innerHeight;
+      const spaceBelow = bottomBound - rect.bottom;
+      if (spaceBelow < 220 && rect.top > spaceBelow) {
+        root.classList.add("drop-up");
+      }
+    }
+
+    function open() {
+      closeAllCustomPopups(root);
+      renderMenu();
+      menu.classList.remove("hidden");
+      root.classList.add("open");
+      trigger.setAttribute("aria-expanded", "true");
+      isOpen = true;
+      checkFlipUp();
+    }
+
+    function close() {
+      if (!isOpen) return;
+      menu.classList.add("hidden");
+      root.classList.remove("open", "drop-up");
+      trigger.setAttribute("aria-expanded", "false");
+      isOpen = false;
+    }
+
+    function setTags(list) {
+      const seen = new Set();
+      selectedTags = [];
+      (Array.isArray(list) ? list : []).forEach((item) => {
+        const clean = String(item || "").trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          selectedTags.push(clean);
+        }
+      });
+      renderChips();
+      if (isOpen) renderMenu();
+    }
+
+    function toggleTag(tag) {
+      if (selectedTags.includes(tag)) {
+        selectedTags = selectedTags.filter((x) => x !== tag);
+      } else {
+        selectedTags.push(tag);
+      }
+      renderChips();
+      renderMenu();
+      if (typeof onChange === "function") onChange(selectedTags.slice());
+    }
+
+    function createAndSelectFromInput() {
+      const parts = newInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (parts.length === 0) return;
+      sendIpc("tag_action", { action: "create", tags: parts });
+      if (appState) {
+        const cur = new Set(appState.tags || []);
+        parts.forEach((p) => cur.add(p));
+        appState.tags = Array.from(cur);
+      }
+      parts.forEach((p) => {
+        if (!selectedTags.includes(p)) selectedTags.push(p);
+      });
+      newInput.value = "";
+      renderChips();
+      renderMenu();
+      if (typeof onChange === "function") onChange(selectedTags.slice());
+    }
+
+    trigger.addEventListener("click", (e) => {
+      const rem = e.target.closest("[data-remove-tag]");
+      if (rem) {
+        e.stopPropagation();
+        const tag = rem.getAttribute("data-remove-tag");
+        selectedTags = selectedTags.filter((x) => x !== tag);
+        renderChips();
+        if (isOpen) renderMenu();
+        if (typeof onChange === "function") onChange(selectedTags.slice());
+        return;
+      }
+      e.stopPropagation();
+      if (isOpen) close();
+      else open();
+    });
+
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (isOpen) close();
+        else open();
+      } else if (e.key === "Escape" && isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    });
+
+    menu.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opt = e.target.closest("[data-opt-tag]");
+      if (opt) {
+        toggleTag(opt.getAttribute("data-opt-tag"));
+      }
+    });
+
+    addBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      createAndSelectFromInput();
+    });
+
+    newInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        createAndSelectFromInput();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        trigger.focus();
+      }
+    });
+
+    renderChips();
+
+    return {
+      root,
+      open,
+      close,
+      setTags,
+      getTags: () => selectedTags.slice(),
+      refresh: () => {
+        renderChips();
+        if (isOpen) renderMenu();
+      }
+    };
+  }
+
+  // =========================================================================
+  // Modals: Resizable / Draggable Support + Safe Viewport Clamping
+  // =========================================================================
+
+  function restoreModalSize(backdropId) {
+    const backdrop = document.getElementById(backdropId);
+    if (!backdrop) return;
+    const card = backdrop.querySelector(".modal-card");
+    if (!card) return;
+
+    // Reset drag-fixed positioning so modal opens neatly centered
+    card.style.position = "";
+    card.style.left = "";
+    card.style.top = "";
+    card.style.margin = "";
+
+    const raw = localStorage.getItem(`storm_modal_size_${backdropId}`);
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw);
+        const minW = card.classList.contains("modal-sm") ? 340 : 420;
+        const minH = 220;
+        const maxW = Math.max(minW, window.innerWidth - 24);
+        const maxH = Math.max(minH, window.innerHeight - 24);
+        if (saved && typeof saved.width === "number" && saved.width > 0) {
+          card.style.width = `${Math.round(Math.max(minW, Math.min(maxW, saved.width)))}px`;
+        }
+        if (saved && typeof saved.height === "number" && saved.height > 0) {
+          card.style.height = `${Math.round(Math.max(minH, Math.min(maxH, saved.height)))}px`;
+        }
+      } catch (_) {}
+    }
+  }
+
+  function initResizableDraggableModals() {
+    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+      const card = backdrop.querySelector(".modal-card");
+      if (!card) return;
+      const modalId = backdrop.id || "modal";
+
+      ["e", "w", "s", "se"].forEach((dir) => {
+        if (!card.querySelector(`.modal-resize-${dir}`)) {
+          const handle = document.createElement("div");
+          handle.className = `modal-resize-${dir}`;
+          handle.setAttribute("data-modal-resize", dir);
+          card.appendChild(handle);
+        }
+      });
+
+      const header = card.querySelector(".modal-head, .modal-header");
+      if (header && !header.dataset.dragBound) {
+        header.dataset.dragBound = "1";
+        header.addEventListener("mousedown", (e) => {
+          if (e.button !== 0) return;
+          if (e.target.closest("button, input, select, a")) return;
+          e.preventDefault();
+          const rect = card.getBoundingClientRect();
+          card.style.position = "fixed";
+          card.style.margin = "0";
+          card.style.left = `${rect.left}px`;
+          card.style.top = `${rect.top}px`;
+          card.style.width = `${rect.width}px`;
+          card.style.height = `${rect.height}px`;
+
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origLeft = rect.left;
+          const origTop = rect.top;
+
+          function onMove(ev) {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            const minLeft = 120 - rect.width;
+            const maxLeft = window.innerWidth - 120;
+            const maxTop = window.innerHeight - 56;
+            const nextLeft = Math.max(minLeft, Math.min(maxLeft, origLeft + dx));
+            const nextTop = Math.max(8, Math.min(maxTop, origTop + dy));
+            card.style.left = `${Math.round(nextLeft)}px`;
+            card.style.top = `${Math.round(nextTop)}px`;
+          }
+
+          function onUp() {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          }
+
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        });
+      }
+
+      if (!card.dataset.resizeBound) {
+        card.dataset.resizeBound = "1";
+        card.addEventListener("mousedown", (e) => {
+          const handle = e.target.closest("[data-modal-resize]");
+          if (!handle || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+
+          const dir = handle.getAttribute("data-modal-resize");
+          const rect = card.getBoundingClientRect();
+          card.style.position = "fixed";
+          card.style.margin = "0";
+          card.style.left = `${rect.left}px`;
+          card.style.top = `${rect.top}px`;
+          card.style.width = `${rect.width}px`;
+          card.style.height = `${rect.height}px`;
+
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const minW = card.classList.contains("modal-sm") ? 340 : 420;
+          const minH = 220;
+
+          function onMove(ev) {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            let newW = rect.width;
+            let newH = rect.height;
+            let newLeft = rect.left;
+
+            if (dir === "e" || dir === "se") {
+              const maxW = window.innerWidth - rect.left - 8;
+              newW = Math.max(minW, Math.min(maxW, rect.width + dx));
+            }
+            if (dir === "w") {
+              const maxLeft = rect.right - minW;
+              newLeft = Math.max(8, Math.min(maxLeft, rect.left + dx));
+              newW = rect.right - newLeft;
+            }
+            if (dir === "s" || dir === "se") {
+              const maxH = window.innerHeight - rect.top - 8;
+              newH = Math.max(minH, Math.min(maxH, rect.height + dy));
+            }
+
+            card.style.left = `${Math.round(newLeft)}px`;
+            card.style.width = `${Math.round(newW)}px`;
+            card.style.height = `${Math.round(newH)}px`;
+          }
+
+          function onUp() {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+            const finalRect = card.getBoundingClientRect();
+            try {
+              localStorage.setItem(
+                `storm_modal_size_${modalId}`,
+                JSON.stringify({ width: Math.round(finalRect.width), height: Math.round(finalRect.height) })
+              );
+            } catch (_) {}
+          }
+
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        });
+      }
+    });
   }
 
   // =========================================================================
@@ -643,7 +1350,9 @@
     if (!settings) return;
     const theme = settings.theme || "midnight";
     const compact = !!settings.compact_mode;
-    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}`;
+    const dense = settings.ui_density === "compact";
+    const isMax = document.body.classList.contains("is-maximized");
+    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${isMax ? " is-maximized" : ""}`;
 
     const accent = settings.accent || "#8B5CF6";
     document.documentElement.style.setProperty("--accent", accent);
@@ -657,6 +1366,11 @@
     const rawScale = settings.ui_scale || "auto";
     const scaleVal = rawScale === "auto" ? 1 : (parseInt(rawScale, 10) || 100) / 100;
     document.documentElement.style.setProperty("--ui-scale", String(scaleVal));
+
+    if (!sidebarDragging && settings.sidebar_width) {
+      const sw = Math.max(190, Math.min(440, Number(settings.sidebar_width) || 266));
+      document.documentElement.style.setProperty("--sidebar-width", `${sw}px`);
+    }
 
     window.STORM_CURRENT_LANG = settings.language || "ru";
     document.documentElement.lang = window.STORM_CURRENT_LANG;
@@ -677,8 +1391,15 @@
     });
 
     document.getElementById("searchInput").placeholder = tr("search_placeholder");
-    document.getElementById("addTags").placeholder = tr("add_tags_placeholder");
     document.getElementById("addMagnetInput").placeholder = tr("add_magnet_placeholder");
+    const customNameInp = document.getElementById("addCustomName");
+    if (customNameInp) customNameInp.placeholder = tr("custom_name_placeholder");
+    const addFilterInp = document.getElementById("addFileFilterInput");
+    if (addFilterInp) addFilterInp.placeholder = tr("filter_files_placeholder");
+    const detFilterInp = document.getElementById("detailFileFilterInput");
+    if (detFilterInp) detFilterInp.placeholder = tr("filter_files_placeholder");
+    const sideNewTagInp = document.getElementById("inpSidebarNewTag");
+    if (sideNewTagInp) sideNewTagInp.placeholder = tr("new_tag_placeholder");
 
     document.getElementById("btnTitleAltSpeed").title = tr("speed_limit_toggle");
     document.getElementById("btnTitleAdd").title = tr("add_torrent");
@@ -687,10 +1408,20 @@
     document.getElementById("btnWinMin").title = tr("tip_min");
     document.getElementById("btnWinMax").title = tr("tip_max");
     document.getElementById("btnWinClose").title = tr("tip_close");
+    const btnPresetCat = document.getElementById("btnPresetCategories");
+    if (btnPresetCat) btnPresetCat.title = tr("preset_categories_btn");
+    const btnCreateCat = document.getElementById("btnCreateCategory");
+    if (btnCreateCat) btnCreateCat.title = trEx("create_category");
+    const btnCreateTag = document.getElementById("btnCreateTag");
+    if (btnCreateTag) btnCreateTag.title = trEx("add_tag");
+    const btnAddInlineCat = document.getElementById("btnAddInlineCat");
+    if (btnAddInlineCat) btnAddInlineCat.title = trEx("create_category");
 
     // Extra bilingual labels
     const map = [
       ["lblSidebarTags", "sidebar_tags"],
+      ["lblAddTags", "tags_label"],
+      ["lblRenameTags", "tags_label"],
       ["lblHealthRam", "health_ram"],
       ["lblKpiTraffic", "kpi_traffic"],
       ["lblDetailFirstLast", "detail_first_last"],
@@ -700,7 +1431,7 @@
       ["ctxCopyHash", "copy_hash"],
       ["ctxRename", "rename"],
       ["ctxSetCategory", "set_category"],
-      ["ctxAddTag", "add_tag"],
+      ["ctxAddTag", "edit_tags"],
       ["ctxBoostTrackers", "boost_trackers"],
       ["lblCategoryModalTitle", "create_category"],
       ["lblAddFileSource", "add_file_source"],
@@ -748,6 +1479,9 @@
       const el = document.getElementById(map[i][0]);
       if (el) el.textContent = trEx(map[i][1]);
     }
+    syncAllDropdowns();
+    if (addTagPicker) addTagPicker.refresh();
+    if (editTagPicker) editTagPicker.refresh();
   }
 
   function updateSettingsPatch(patch) {
@@ -766,7 +1500,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "1.0.1";
+    const ver = appState.version || "1.1.0";
     document.getElementById("titleText").textContent = `STORM TORRENT ${ver}`;
 
     const dl = appState.total_dl_bps || 0;
@@ -833,6 +1567,7 @@
     const chartCard = document.getElementById("speedChartCard");
     chartCard.classList.toggle("hidden", !showGraph);
     document.getElementById("btnToggleGraph").classList.toggle("active", showGraph);
+    syncSpeedProfileButtons(s);
     if (showGraph && !chartCard.classList.contains("collapsed")) {
       drawSplineChart(
         document.getElementById("speedChart"),
@@ -900,9 +1635,14 @@
                 <span class="cat-item-name">${escapeHtml(c.name)}</span>
                 <span class="nav-badge">${cnt}</span>
               </button>
-              <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-              </button>
+              <div class="cat-item-actions">
+                <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("edit_category"))}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </button>
+                <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </button>
+              </div>
             </div>`;
         })
         .join("");
@@ -918,7 +1658,11 @@
         .map((tag) => {
           const isAct = activeTag === tag;
           const cnt = tagCounts[tag] || 0;
-          return `<button class="tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" type="button">${escapeHtml(tag)} (${cnt})</button>`;
+          return `
+            <div class="sidebar-tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" role="button" tabindex="0">
+              <span>${escapeHtml(tag)} (${cnt})</span>
+              <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" title="${escapeHtml(tr("btn_delete"))}">×</button>
+            </div>`;
         })
         .join("");
     }
@@ -941,12 +1685,25 @@
       : tr("minerva_status_offline");
   }
 
+  function renderBulkSelectionBar() {
+    const bar = document.getElementById("bulkSelectionBar");
+    if (!bar) return;
+    if (selectedHashes.size > 1) {
+      bar.classList.remove("hidden");
+      document.getElementById("bulkSelectedText").textContent = `${tr("multi_selected_count")}: ${selectedHashes.size}`;
+    } else {
+      bar.classList.add("hidden");
+    }
+  }
+
   function renderToolbarState() {
     const s = (appState && appState.settings) || {};
     const sortSel = document.getElementById("sortSelect");
     if (sortSel && sortSel.value !== (s.sort_by || "added")) {
       sortSel.value = s.sort_by || "added";
     }
+    const sortCtrl = dropdownRegistry.get(sortSel);
+    if (sortCtrl) sortCtrl.sync();
     const sortDirSvg = document.getElementById("sortDirIcon");
     if (sortDirSvg) {
       sortDirSvg.style.transform = s.sort_desc === false ? "rotate(180deg)" : "rotate(0deg)";
@@ -962,6 +1719,7 @@
     document.getElementById("btnToolbarForceStart").disabled = !hasSel;
     document.getElementById("btnToolbarRecheck").disabled = !hasSel;
     document.getElementById("btnToolbarDelete").disabled = !hasSel;
+    renderBulkSelectionBar();
   }
 
   function cardInnerHtml(t) {
@@ -1089,21 +1847,29 @@
       cardsEl.classList.add("hidden");
       tableWrapEl.classList.add("hidden");
       emptyEl.classList.remove("hidden");
-      document.getElementById("emptyTitle").textContent = totalCount === 0 ? tr("empty_title") : tr("empty_filter_title");
-      document.getElementById("emptyDesc").textContent = totalCount === 0 ? tr("empty_desc") : tr("empty_filter_desc");
+      const isHome = totalCount === 0;
+      emptyEl.classList.toggle("home-empty-card", isHome);
+      document.getElementById("emptyTitle").textContent = isHome ? tr("home_welcome_title") : tr("empty_filter_title");
+      document.getElementById("emptyDesc").textContent = isHome ? tr("home_welcome_sub") : tr("empty_filter_desc");
+      const quickEl = document.getElementById("homeQuickLinks");
+      if (quickEl) quickEl.classList.toggle("hidden", !isHome);
+      const shortEl = document.getElementById("homeShortcuts");
+      if (shortEl) shortEl.classList.toggle("hidden", !isHome);
       lastRenderedOrderKey = "";
       return;
     }
 
     emptyEl.classList.add("hidden");
     const orderKey = list.map((t) => t.hash).join("|");
+    const isMulti = selectedHashes.size > 1;
+    const rowClass = (h) => `${selectedHashes.has(h) ? "selected" : ""}${isMulti && selectedHashes.has(h) ? " multi-selected" : ""}`.trim();
 
     if (viewMode === "table") {
       cardsEl.classList.add("hidden");
       tableWrapEl.classList.remove("hidden");
       if (lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== "table") {
         tableBodyEl.innerHTML = list
-          .map((t) => `<tr data-hash="${escapeHtml(t.hash)}" class="${selectedHashes.has(t.hash) ? "selected" : ""}">${tableRowInnerHtml(t)}</tr>`)
+          .map((t) => `<tr data-hash="${escapeHtml(t.hash)}" class="${rowClass(t.hash)}">${tableRowInnerHtml(t)}</tr>`)
           .join("");
       } else {
         const rows = tableBodyEl.querySelectorAll("tr[data-hash]");
@@ -1112,6 +1878,7 @@
           const t = list[i];
           if (row) {
             row.classList.toggle("selected", selectedHashes.has(t.hash));
+            row.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
             row.innerHTML = tableRowInnerHtml(t);
           }
         }
@@ -1121,7 +1888,7 @@
       cardsEl.classList.remove("hidden");
       if (lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== "cards") {
         cardsEl.innerHTML = list
-          .map((t) => `<article class="torrent-card ${selectedHashes.has(t.hash) ? "selected" : ""}" data-hash="${escapeHtml(t.hash)}">${cardInnerHtml(t)}</article>`)
+          .map((t) => `<article class="torrent-card ${rowClass(t.hash)}" data-hash="${escapeHtml(t.hash)}">${cardInnerHtml(t)}</article>`)
           .join("");
       } else {
         const cards = cardsEl.querySelectorAll(".torrent-card[data-hash]");
@@ -1130,6 +1897,7 @@
           const t = list[i];
           if (card) {
             card.classList.toggle("selected", selectedHashes.has(t.hash));
+            card.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
             card.innerHTML = cardInnerHtml(t);
           }
         }
@@ -1224,10 +1992,11 @@
         filesEl.innerHTML = files
           .map((f) => {
             const pct = Math.min(100, Math.max(0, (f.progress || 0) * 100));
+            const label = f.relative_path || f.name || "";
             return `
-              <div class="file-row-ext">
+              <div class="file-row-ext" data-detail-file-name="${escapeHtml(label.toLowerCase())}">
                 <input class="storm-checkbox" type="checkbox" data-file-check="${f.index}" ${f.included ? "checked" : ""}/>
-                <span class="file-name" title="${escapeHtml(f.relative_path)}">${escapeHtml(f.relative_path || f.name)}</span>
+                <span class="file-name" title="${escapeHtml(f.relative_path)}">${escapeHtml(label)}</span>
                 <span class="file-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
                 <div class="file-progress-wrap">
                   <div class="file-progress-track"><div class="file-progress-fill" style="width:${pct.toFixed(1)}%;"></div></div>
@@ -1243,6 +2012,11 @@
               </div>`;
           })
           .join("");
+        pruneDetachedDropdowns();
+        filesEl.querySelectorAll(".file-priority-select").forEach((sel) => {
+          upgradeDropdown(sel, { compact: true });
+        });
+        applyDetailFileFilter();
       }
     }
 
@@ -1302,6 +2076,14 @@
     renderLogsTab();
   }
 
+  function applyDetailFileFilter() {
+    const q = detailFileFilterQuery.trim().toLowerCase();
+    document.querySelectorAll("#detailFilesList .file-row-ext").forEach((row) => {
+      const name = row.getAttribute("data-detail-file-name") || "";
+      row.classList.toggle("hidden", !!q && !name.includes(q));
+    });
+  }
+
   function renderLogsTab() {
     const logs = (appState && appState.logs) || [];
     const key = logs.length > 0 ? `${logs.length}:${logs[logs.length - 1].id}` : "0";
@@ -1341,6 +2123,7 @@
     langSel.value = s.language || "ru";
     document.getElementById("setScale").value = s.ui_scale || "auto";
     document.getElementById("setViewMode").value = s.view_mode || "cards";
+    document.getElementById("setUiDensity").value = s.ui_density || "comfortable";
     document.getElementById("setAlwaysOnTop").checked = !!s.always_on_top;
 
     // 9 Themes
@@ -1374,7 +2157,16 @@
     document.getElementById("setAutoBoost").checked = s.auto_boost_trackers !== false;
     document.getElementById("setExtraTrackers").value = (s.extra_trackers || []).join("\n");
 
+    document.getElementById("setDeleteSourceOnAdd").checked = !!s.delete_source_torrent_on_add;
+    document.getElementById("setDeleteSourceOnCancel").checked = !!s.delete_source_torrent_on_cancel;
+    document.getElementById("setSaveTorrentBackup").checked = !!s.save_torrent_backup_copy;
+    document.getElementById("setPreventSleep").checked = s.prevent_sleep_while_active !== false;
+    document.getElementById("setClipboardMagnetWatch").checked = s.clipboard_magnet_watch !== false;
+    document.getElementById("setSoundOnComplete").checked = s.sound_on_complete !== false;
+    document.getElementById("setOnAllComplete").value = s.on_all_complete_action || "notify";
+
     // Speed & Queue tab
+    syncSpeedProfileButtons(s);
     document.getElementById("setDlLimit").value = String(s.dl_limit_kib || 0);
     document.getElementById("setUlLimit").value = String(s.up_limit_kib || 0);
     document.getElementById("setAltDlLimit").value = String(s.alt_dl_limit_kib || 0);
@@ -1472,12 +2264,13 @@
     document.getElementById("setNotifyComplete").checked = s.notify_on_complete !== false;
     document.getElementById("setCheckUpdates").checked = s.check_updates !== false;
 
-    const ver = appState.version || "1.0.1";
+    const ver = appState.version || "1.1.0";
     document.getElementById("badgeSystemVersion").textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
     document.getElementById("lblUpdateStatusText").textContent = upd.update_available && upd.latest_version
       ? `${trEx("update_available")}: ${upd.latest_version}`
       : (upd.checked_at ? trEx("up_to_date") : "");
+    syncAllDropdowns();
   }
 
   function openSettingsModal(tabName) {
@@ -1500,34 +2293,210 @@
       p.classList.toggle("active", p.id === tabIdMap[activeSettingsTab]);
     });
     renderSettingsModal();
+    restoreModalSize("settingsModal");
     document.getElementById("settingsModal").classList.remove("hidden");
   }
 
-  function populateAddCategorySelect() {
+  function populateAddCategorySelect(selectedVal) {
     const sel = document.getElementById("addCategory");
+    const prev = selectedVal !== undefined ? selectedVal : sel.value;
     const cats = (appState && appState.categories) || [];
     sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
       cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+    if (prev && cats.some((c) => c.name === prev)) {
+      sel.value = prev;
+    } else {
+      sel.value = "";
+    }
+    const dd = dropdownRegistry.get(sel);
+    if (dd) dd.sync();
   }
 
-  function openAddModal(tab, prefillUrl) {
+  function openInlineCategoryCreator() {
+    const box = document.getElementById("addInlineCatBox");
+    if (!box) return;
+    document.getElementById("addInlineCatName").value = "";
+    document.getElementById("addInlineCatPath").value = document.getElementById("addSavePath").value.trim()
+      || (appState && appState.settings && appState.settings.download_dir) || "";
+    box.classList.remove("hidden");
+    document.getElementById("addInlineCatName").focus();
+  }
+
+  function saveInlineCategory() {
+    const name = document.getElementById("addInlineCatName").value.trim();
+    const savePath = document.getElementById("addInlineCatPath").value.trim();
+    if (!name) return;
+    sendIpc("create_category", { name, save_path: savePath });
+    if (appState) {
+      const cats = Array.isArray(appState.categories) ? appState.categories.slice() : [];
+      const existing = cats.find((c) => c.name === name);
+      if (existing) {
+        existing.save_path = savePath;
+      } else {
+        cats.push({ name, save_path: savePath });
+      }
+      appState.categories = cats;
+    }
+    populateAddCategorySelect(name);
+    if (savePath) {
+      document.getElementById("addSavePath").value = savePath;
+      renderRecentPaths();
+      requestDiskSpace(savePath);
+    }
+    document.getElementById("addInlineCatBox").classList.add("hidden");
+    renderSidebar();
+  }
+
+  function renderRecentPaths() {
+    const row = document.getElementById("addRecentPathsRow");
+    if (!row) return;
+    const recent = (appState && appState.settings && appState.settings.recent_save_paths) || [];
+    const cur = document.getElementById("addSavePath").value.trim().toLowerCase();
+    if (recent.length === 0) {
+      row.classList.add("hidden");
+      row.innerHTML = "";
+      return;
+    }
+    row.classList.remove("hidden");
+    row.innerHTML = `<span class="form-label" style="margin-right:2px;">${escapeHtml(tr("recent_folders_label"))}:</span>` +
+      recent.slice(0, 6).map((p) => {
+        const active = cur && cur === String(p).trim().toLowerCase();
+        const parts = String(p).split(/[\\/]+/).filter(Boolean);
+        const label = parts.length > 1 ? `...\\${parts.slice(-2).join("\\")}` : p;
+        return `<button class="recent-path-chip ${active ? "active" : ""}" data-recent-path="${escapeHtml(p)}" type="button" title="${escapeHtml(p)}">${escapeHtml(label)}</button>`;
+      }).join("");
+  }
+
+  function getSelectedAddBytes() {
+    const fileChecks = document.querySelectorAll("[data-add-file-idx]");
+    if (fileChecks.length > 0) {
+      let sum = 0;
+      fileChecks.forEach((chk) => {
+        if (chk.checked) sum += Number(chk.getAttribute("data-add-file-size")) || 0;
+      });
+      return sum;
+    }
+    return (pendingInspectPreview && pendingInspectPreview.total_size_bytes) || 0;
+  }
+
+  function renderDiskSpaceMeter() {
+    const bar = document.getElementById("addDiskSpaceBar");
+    const txtEl = document.getElementById("addDiskSpaceText");
+    const selEl = document.getElementById("addDiskSelectedText");
+    const fillEl = document.getElementById("addDiskSpaceFill");
+    if (!bar || !txtEl || !selEl || !fillEl) return;
+
+    const free = Number(lastDiskSpace.free_bytes || 0);
+    const total = Number(lastDiskSpace.total_bytes || 0);
+    const selected = getSelectedAddBytes();
+
+    selEl.textContent = `${tr("disk_selected_label")}: ${formatBytes(selected)}`;
+    if (free <= 0 && total <= 0) {
+      txtEl.textContent = `${tr("disk_free_label")}: -`;
+      bar.className = "disk-space-bar ok";
+      fillEl.style.width = "0%";
+      return;
+    }
+
+    let cls = "ok";
+    let statusText = `${tr("disk_free_label")}: ${formatBytes(free)}`;
+    if (free > 0 && selected > free) {
+      cls = "danger";
+      statusText += ` - ${tr("disk_not_enough")}`;
+    } else if (free > 0 && selected > 0 && (free - selected < 2 * 1024 * 1024 * 1024 || selected / free > 0.85)) {
+      cls = "warn";
+    }
+    bar.className = `disk-space-bar ${cls}`;
+    txtEl.textContent = statusText;
+
+    let pct = 0;
+    if (selected > 0 && free > 0) {
+      pct = Math.min(100, Math.max(3, (selected / free) * 100));
+    } else if (total > 0) {
+      pct = Math.min(100, Math.max(2, ((total - free) / total) * 100));
+    }
+    fillEl.style.width = `${pct.toFixed(1)}%`;
+  }
+
+  function requestDiskSpace(path) {
+    const target = String(path || "").trim();
+    sendIpc("get_disk_space", { path: target });
+  }
+
+  function scheduleDiskSpaceCheck(path) {
+    clearTimeout(diskSpaceTimer);
+    diskSpaceTimer = setTimeout(() => requestDiskSpace(path), 200);
+  }
+
+  function updateAddDeleteSourceUi() {
+    const card = document.getElementById("addDeleteSourceCard");
+    const chk = document.getElementById("chkAddDeleteSource");
+    const cancelDelBtn = document.getElementById("btnAddCancelDeleteTorrent");
+    const s = (appState && appState.settings) || {};
+    const hasSrc = !!addModalSourcePath;
+    if (card) card.classList.toggle("hidden", !hasSrc);
+    if (chk && hasSrc) chk.checked = !!s.delete_source_torrent_on_add;
+    if (cancelDelBtn) {
+      cancelDelBtn.classList.toggle("hidden", !hasSrc || !!s.delete_source_torrent_on_cancel);
+    }
+  }
+
+  function applyAddFileFilter() {
+    const q = addFileFilterQuery.trim().toLowerCase();
+    document.querySelectorAll("#addPreviewList .add-file-row").forEach((row) => {
+      const name = row.getAttribute("data-add-file-name") || "";
+      row.classList.toggle("hidden", !!q && !name.includes(q));
+    });
+  }
+
+  function closeAddModal(forceDeleteSource) {
+    const modal = document.getElementById("addModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    const s = (appState && appState.settings) || {};
+    if (addModalSourcePath && (forceDeleteSource || s.delete_source_torrent_on_cancel)) {
+      sendIpc("delete_source_torrent", { path: addModalSourcePath });
+    }
+    addModalSourcePath = "";
+    pendingTorrentBase64 = null;
+    pendingInspectPreview = null;
+    modal.classList.add("hidden");
+  }
+
+  function openAddModal(tab, prefillUrl, sourcePath) {
     activeAddTab = tab || "magnet";
     pendingInspectPreview = null;
     pendingTorrentBase64 = null;
+    addModalSourcePath = sourcePath || "";
+    addFileFilterQuery = "";
     document.getElementById("addFileNameDisplay").value = "";
+    document.getElementById("addCustomName").value = "";
+    document.getElementById("addFileFilterInput").value = "";
     document.getElementById("addPreviewWrap").classList.add("hidden");
     document.getElementById("addPreviewList").innerHTML = "";
     document.getElementById("addMagnetInput").value = prefillUrl || "";
-    document.getElementById("addTags").value = "";
+    document.getElementById("addInlineCatBox").classList.add("hidden");
+    if (addTagPicker) addTagPicker.setTags([]);
 
     const s = (appState && appState.settings) || {};
-    document.getElementById("addSavePath").value = s.download_dir || "";
+    const defPath = s.download_dir || "";
+    document.getElementById("addSavePath").value = defPath;
     document.getElementById("addStartImmediate").checked = s.auto_start_torrents !== false;
     document.getElementById("addSequential").checked = !!s.sequential_default;
     document.getElementById("addFirstLast").checked = s.first_last_piece_default !== false;
 
-    populateAddCategorySelect();
+    const sys = (appState && appState.system) || {};
+    lastDiskSpace = {
+      free_bytes: sys.disk_free_bytes || 0,
+      total_bytes: sys.disk_total_bytes || 0
+    };
+
+    populateAddCategorySelect("");
+    renderRecentPaths();
+    updateAddDeleteSourceUi();
+    renderDiskSpaceMeter();
+    requestDiskSpace(defPath);
     switchAddModalTab(activeAddTab);
+    restoreModalSize("addModal");
     document.getElementById("addModal").classList.remove("hidden");
     if (activeAddTab === "magnet") {
       document.getElementById("addMagnetInput").focus();
@@ -1545,21 +2514,30 @@
 
   function renderAddPreview(preview) {
     pendingInspectPreview = preview;
+    if (preview && preview.source_path && !addModalSourcePath) {
+      addModalSourcePath = preview.source_path;
+      updateAddDeleteSourceUi();
+    }
     const wrap = document.getElementById("addPreviewWrap");
     const listEl = document.getElementById("addPreviewList");
     if (!preview || !Array.isArray(preview.files) || preview.files.length === 0) {
       wrap.classList.add("hidden");
+      renderDiskSpaceMeter();
       return;
     }
     wrap.classList.remove("hidden");
     listEl.innerHTML = preview.files
-      .map((f) => `
-        <label class="add-file-row">
+      .map((f) => {
+        const label = f.relative_path || f.name || "";
+        return `
+        <label class="add-file-row" data-add-file-name="${escapeHtml(label.toLowerCase())}">
           <input class="storm-checkbox" type="checkbox" data-add-file-idx="${f.index}" data-add-file-size="${f.size_bytes}" checked/>
-          <span class="add-file-name" title="${escapeHtml(f.relative_path)}">${escapeHtml(f.relative_path || f.name)}</span>
+          <span class="add-file-name" title="${escapeHtml(f.relative_path)}">${escapeHtml(label)}</span>
           <span class="add-file-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
-        </label>`)
+        </label>`;
+      })
       .join("");
+    applyAddFileFilter();
     updateAddPreviewSummary();
   }
 
@@ -1573,6 +2551,7 @@
       }
     });
     document.getElementById("addPreviewSummary").textContent = `${count} ${trEx("files_count")} - ${formatBytes(totalBytes)}`;
+    renderDiskSpaceMeter();
   }
 
   function handleTorrentFileObject(file) {
@@ -1618,6 +2597,7 @@
       nameEl.textContent = `${hashes.length}`;
     }
     document.getElementById("confirmDeleteModal").classList.remove("hidden");
+    restoreModalSize("confirmDeleteModal");
   }
 
   function openActionModal(mode, hash) {
@@ -1627,29 +2607,36 @@
     document.getElementById("renameHash").value = hash;
     const textGrp = document.getElementById("renameTextGroup");
     const selGrp = document.getElementById("renameSelectGroup");
+    const tagGrp = document.getElementById("renameTagGroup");
     const input = document.getElementById("renameInput");
 
     if (mode === "set_category") {
       document.getElementById("renameModalTitle").textContent = trEx("set_category");
       textGrp.classList.add("hidden");
+      tagGrp.classList.add("hidden");
       selGrp.classList.remove("hidden");
       const cats = (appState && appState.categories) || [];
       const sel = document.getElementById("renameCategorySelect");
       sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
         cats.map((c) => `<option value="${escapeHtml(c.name)}" ${t.category === c.name ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("");
+      const dd = dropdownRegistry.get(sel);
+      if (dd) dd.sync();
     } else if (mode === "add_tag") {
-      document.getElementById("renameModalTitle").textContent = trEx("add_tag");
-      document.getElementById("renameFieldLabel").textContent = tr("add_tags");
+      document.getElementById("renameModalTitle").textContent = trEx("edit_tags");
       selGrp.classList.add("hidden");
-      textGrp.classList.remove("hidden");
-      input.value = (t.tags || []).join(", ");
+      textGrp.classList.add("hidden");
+      tagGrp.classList.remove("hidden");
+      editTagInitialTags = (t.tags || []).slice();
+      if (editTagPicker) editTagPicker.setTags(editTagInitialTags);
     } else {
       document.getElementById("renameModalTitle").textContent = trEx("rename");
       document.getElementById("renameFieldLabel").textContent = tr("col_name");
       selGrp.classList.add("hidden");
+      tagGrp.classList.add("hidden");
       textGrp.classList.remove("hidden");
       input.value = t.name || "";
     }
+    restoreModalSize("renameModal");
     document.getElementById("renameModal").classList.remove("hidden");
     if (!textGrp.classList.contains("hidden")) {
       input.focus();
@@ -1664,8 +2651,12 @@
 
   function closeAllModals() {
     closeContextMenu();
+    closeAllCustomPopups();
     document.getElementById("dropOverlay").classList.add("hidden");
-    document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
+    closeAddModal(false);
+    document.querySelectorAll(".modal-backdrop").forEach((m) => {
+      if (m.id !== "addModal") m.classList.add("hidden");
+    });
   }
 
   function renderAll() {
@@ -1716,6 +2707,19 @@
       }
     }
 
+    // Detect newly completed torrent & play gentle Web Audio chime
+    const seq = Number(state && state.completed_event_seq) || 0;
+    if (lastCompletedSeq === null) {
+      lastCompletedSeq = seq;
+    } else if (seq > lastCompletedSeq) {
+      lastCompletedSeq = seq;
+      const doneName = state && state.last_completed_name ? `: ${state.last_completed_name}` : "";
+      window.__stormToast("success", `${tr("toast_download_complete")}${doneName}`);
+      if (state && state.settings && state.settings.sound_on_complete !== false) {
+        playCompletionChime();
+      }
+    }
+
     renderAll();
 
     if (!uiReadySent) {
@@ -1745,6 +2749,10 @@
     if (!path) return;
     if (target === "add_save_path") {
       document.getElementById("addSavePath").value = path;
+      renderRecentPaths();
+      requestDiskSpace(path);
+    } else if (target === "add_inline_cat_path") {
+      document.getElementById("addInlineCatPath").value = path;
     } else if (target === "set_download_dir") {
       document.getElementById("setDownloadDir").value = path;
       updateSettingsPatch({ download_dir: path });
@@ -1755,6 +2763,65 @@
       document.getElementById("catPathInput").value = path;
     } else if (target === "move_location" && selectedHashes.size > 0) {
       sendIpc("set_location", { hashes: Array.from(selectedHashes), location: path });
+    }
+  };
+
+  window.__stormDiskSpace = function (data) {
+    if (!data) return;
+    lastDiskSpace = {
+      free_bytes: Number(data.free_bytes ?? data.free ?? 0),
+      total_bytes: Number(data.total_bytes ?? data.total ?? 0)
+    };
+    renderDiskSpaceMeter();
+  };
+
+  window.__stormSetMaximized = function (flag) {
+    document.body.classList.toggle("is-maximized", !!flag);
+  };
+
+  window.__stormDragOverlay = function (show) {
+    const overlay = document.getElementById("dropOverlay");
+    if (overlay) overlay.classList.toggle("hidden", !show);
+  };
+
+  window.__stormClipboardMagnet = function (magnetUri) {
+    const uri = String(magnetUri || "").trim();
+    if (!uri || !uri.toLowerCase().startsWith("magnet:?")) return;
+    if (appState && appState.settings && appState.settings.clipboard_magnet_watch === false) return;
+    if (uri === lastPromptedMagnet) return;
+    lastPromptedMagnet = uri;
+
+    const banner = document.getElementById("clipboardMagnetBanner");
+    const uriEl = document.getElementById("clipboardMagnetUri");
+    if (!banner || !uriEl) return;
+    const dnMatch = uri.match(/[?&]dn=([^&]+)/i);
+    let preview = uri.slice(0, 48);
+    if (dnMatch && dnMatch[1]) {
+      try {
+        preview = decodeURIComponent(dnMatch[1].replace(/\+/g, " "));
+      } catch (_) {}
+    }
+    uriEl.textContent = preview;
+    uriEl.title = uri;
+    banner.dataset.magnetUri = uri;
+    banner.classList.remove("hidden");
+    clearTimeout(clipboardBannerTimer);
+    clipboardBannerTimer = setTimeout(() => {
+      banner.classList.add("hidden");
+    }, 15000);
+  };
+
+  window.__stormClipboardText = function (text) {
+    const val = String(text || "").trim();
+    if (!val) return;
+    if (/^magnet:\?/i.test(val)) {
+      window.__stormClipboardMagnet(val);
+      return;
+    }
+    const modal = document.getElementById("addModal");
+    const input = document.getElementById("addMagnetInput");
+    if (modal && !modal.classList.contains("hidden") && input) {
+      input.value = val;
     }
   };
 
@@ -1771,7 +2838,10 @@
   };
 
   window.__stormOpenAddFile = function (data) {
-    openAddModal("file");
+    const srcPath = data && typeof data === "object"
+      ? (data.source_path || (data.preview && data.preview.source_path) || "")
+      : "";
+    openAddModal("file", "", srcPath);
     if (!data) return;
     if (typeof data === "string") {
       document.getElementById("addFileNameDisplay").value = data;
@@ -1784,13 +2854,14 @@
     if (data.preview) {
       renderAddPreview(data.preview);
     }
+    updateAddDeleteSourceUi();
   };
 
   // =========================================================================
   // Event Wiring
   // =========================================================================
 
-  // Window drag & caption controls
+  // Window drag, 8-way resize edges, sidebar resizer & popup dismissal
   document.addEventListener("mousedown", (e) => {
     if (e.button === 0 && e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
       sendIpc("window_drag", {});
@@ -1798,7 +2869,45 @@
     if (!e.target.closest("#contextMenu")) {
       closeContextMenu();
     }
+    if (!e.target.closest(".storm-dd") && !e.target.closest(".tag-picker")) {
+      closeAllCustomPopups();
+    }
   });
+
+  document.querySelectorAll(".win-resize-edge[data-resize]").forEach((edge) => {
+    edge.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const direction = edge.getAttribute("data-resize");
+      if (direction) sendIpc("window_drag_resize", { direction });
+    });
+  });
+
+  (() => {
+    const resizer = document.getElementById("sidebarResizer");
+    if (!resizer) return;
+    let currentWidth = 266;
+    resizer.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      sidebarDragging = true;
+      resizer.classList.add("dragging");
+      const sb = document.getElementById("sidebar");
+      currentWidth = sb ? Math.round(sb.getBoundingClientRect().width) : 266;
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!sidebarDragging) return;
+      currentWidth = Math.max(190, Math.min(440, Math.round(e.clientX)));
+      document.documentElement.style.setProperty("--sidebar-width", `${currentWidth}px`);
+    });
+    window.addEventListener("mouseup", () => {
+      if (!sidebarDragging) return;
+      sidebarDragging = false;
+      resizer.classList.remove("dragging");
+      updateSettingsPatch({ sidebar_width: currentWidth });
+    });
+  })();
 
   document.getElementById("btnWinMin").addEventListener("click", () => sendIpc("window_minimize", {}));
   document.getElementById("btnWinMax").addEventListener("click", () => sendIpc("window_toggle_maximize", {}));
@@ -1827,15 +2936,35 @@
   });
 
   document.getElementById("btnCreateCategory").addEventListener("click", () => {
+    document.getElementById("catOldName").value = "";
+    document.getElementById("lblCategoryModalTitle").textContent = trEx("create_category");
     document.getElementById("catNameInput").value = "";
     document.getElementById("catPathInput").value = (appState && appState.settings && appState.settings.download_dir) || "";
+    restoreModalSize("categoryModal");
     document.getElementById("categoryModal").classList.remove("hidden");
     document.getElementById("catNameInput").focus();
   });
 
+  document.getElementById("btnPresetCategories").addEventListener("click", createHomeCategoriesPreset);
+
   document.getElementById("sidebarCategories").addEventListener("click", (e) => {
+    const editBtn = e.target.closest("[data-edit-cat]");
+    if (editBtn) {
+      e.stopPropagation();
+      const name = editBtn.getAttribute("data-edit-cat");
+      const cat = ((appState && appState.categories) || []).find((c) => c.name === name);
+      document.getElementById("catOldName").value = name;
+      document.getElementById("lblCategoryModalTitle").textContent = tr("edit_category");
+      document.getElementById("catNameInput").value = name;
+      document.getElementById("catPathInput").value = (cat && cat.save_path) || "";
+      restoreModalSize("categoryModal");
+      document.getElementById("categoryModal").classList.remove("hidden");
+      document.getElementById("catNameInput").focus();
+      return;
+    }
     const del = e.target.closest("[data-delete-cat]");
     if (del) {
+      e.stopPropagation();
       const name = del.getAttribute("data-delete-cat");
       if (activeCategory === name) activeCategory = "";
       sendIpc("delete_category", { name });
@@ -1850,7 +2979,44 @@
     }
   });
 
+  document.getElementById("btnCreateTag").addEventListener("click", () => {
+    const row = document.getElementById("sidebarNewTagRow");
+    row.classList.toggle("hidden");
+    if (!row.classList.contains("hidden")) {
+      const inp = document.getElementById("inpSidebarNewTag");
+      inp.value = "";
+      inp.focus();
+    }
+  });
+
+  function submitSidebarNewTag() {
+    const inp = document.getElementById("inpSidebarNewTag");
+    const tags = (inp.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (tags.length === 0) return;
+    sendIpc("tag_action", { action: "create", tags });
+    inp.value = "";
+    document.getElementById("sidebarNewTagRow").classList.add("hidden");
+  }
+
+  document.getElementById("btnSaveSidebarNewTag").addEventListener("click", submitSidebarNewTag);
+  document.getElementById("inpSidebarNewTag").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitSidebarNewTag();
+    } else if (e.key === "Escape") {
+      document.getElementById("sidebarNewTagRow").classList.add("hidden");
+    }
+  });
+
   document.getElementById("sidebarTags").addEventListener("click", (e) => {
+    const del = e.target.closest("[data-delete-tag]");
+    if (del) {
+      e.stopPropagation();
+      const tag = del.getAttribute("data-delete-tag");
+      if (activeTag === tag) activeTag = "";
+      sendIpc("tag_action", { action: "delete", tags: [tag] });
+      return;
+    }
     const chip = e.target.closest("[data-select-tag]");
     if (!chip) return;
     const tag = chip.getAttribute("data-select-tag");
@@ -1860,6 +3026,49 @@
   });
 
   document.getElementById("sidebarMinervaPill").addEventListener("click", () => openSettingsModal("minerva"));
+
+  // Home empty quick links & speed profiles & bulk selection bar & clipboard magnet banner
+  document.getElementById("btnQuickOpenDownloads").addEventListener("click", () => {
+    const dir = (appState && appState.settings && appState.settings.download_dir) || "";
+    if (dir) sendIpc("open_folder", { path: dir });
+  });
+  document.getElementById("btnQuickPhoneQr").addEventListener("click", () => openSettingsModal("mobile"));
+  document.getElementById("btnQuickPresetCats").addEventListener("click", createHomeCategoriesPreset);
+  document.getElementById("btnQuickMinerva").addEventListener("click", () => openSettingsModal("minerva"));
+
+  document.querySelectorAll("[data-speed-profile]").forEach((btn) => {
+    btn.addEventListener("click", () => applySpeedProfile(btn.getAttribute("data-speed-profile")));
+  });
+
+  document.getElementById("btnBulkStart").addEventListener("click", () => {
+    if (selectedHashes.size > 0) sendIpc("resume", { hashes: Array.from(selectedHashes) });
+  });
+  document.getElementById("btnBulkPause").addEventListener("click", () => {
+    if (selectedHashes.size > 0) sendIpc("pause", { hashes: Array.from(selectedHashes) });
+  });
+  document.getElementById("btnBulkDelete").addEventListener("click", () => {
+    requestDeleteTorrents(Array.from(selectedHashes));
+  });
+  document.getElementById("btnBulkClear").addEventListener("click", () => {
+    selectedHashes.clear();
+    selectedHash = null;
+    lastClickedHash = null;
+    const drawer = document.getElementById("detailsDrawer");
+    if (drawer) drawer.classList.add("collapsed");
+    renderToolbarState();
+    renderTorrentsList();
+    renderDetailsDrawer();
+  });
+
+  document.getElementById("btnClipboardAddMagnet").addEventListener("click", () => {
+    const banner = document.getElementById("clipboardMagnetBanner");
+    const uri = (banner && banner.dataset.magnetUri) || "";
+    if (banner) banner.classList.add("hidden");
+    if (uri) openAddModal("magnet", uri);
+  });
+  document.getElementById("btnClipboardDismiss").addEventListener("click", () => {
+    document.getElementById("clipboardMagnetBanner").classList.add("hidden");
+  });
 
   // Main toolbar
   document.getElementById("btnToolbarAddFile").addEventListener("click", () => openAddModal("file"));
@@ -1939,12 +3148,28 @@
     const row = e.target.closest("[data-hash]");
     if (!row) return;
     const hash = row.getAttribute("data-hash");
-    if (e.ctrlKey || e.metaKey) {
+    if (e.shiftKey && lastClickedHash) {
+      const list = getFilteredTorrents();
+      const idxA = list.findIndex((x) => x.hash === lastClickedHash);
+      const idxB = list.findIndex((x) => x.hash === hash);
+      if (idxA !== -1 && idxB !== -1) {
+        if (!e.ctrlKey && !e.metaKey) selectedHashes.clear();
+        const lo = Math.min(idxA, idxB);
+        const hi = Math.max(idxA, idxB);
+        for (let i = lo; i <= hi; i += 1) {
+          selectedHashes.add(list[i].hash);
+        }
+      } else {
+        selectedHashes.add(hash);
+      }
+    } else if (e.ctrlKey || e.metaKey) {
       if (selectedHashes.has(hash)) selectedHashes.delete(hash);
       else selectedHashes.add(hash);
+      lastClickedHash = hash;
     } else {
       selectedHashes.clear();
       selectedHashes.add(hash);
+      lastClickedHash = hash;
     }
     selectedHash = selectedHashes.has(hash)
       ? hash
@@ -2086,7 +3311,31 @@
     });
   });
 
-  // Detail Files live priority & stream
+  // Detail Files search, live priority & stream
+  document.getElementById("detailFileFilterInput").addEventListener("input", (e) => {
+    detailFileFilterQuery = e.target.value || "";
+    applyDetailFileFilter();
+  });
+
+  function setDetailFilteredSelection(included) {
+    if (!selectedHash) return;
+    const ids = [];
+    document.querySelectorAll("#detailFilesList .file-row-ext").forEach((row) => {
+      if (row.classList.contains("hidden")) return;
+      const chk = row.querySelector("[data-file-check]");
+      if (chk) {
+        chk.checked = included;
+        ids.push(parseInt(chk.getAttribute("data-file-check"), 10));
+      }
+    });
+    if (ids.length > 0) {
+      sendIpc("set_file_priorities", { hash: selectedHash, ids, priority: included ? 2 : 0 });
+    }
+  }
+
+  document.getElementById("btnDetailSelectFiltered").addEventListener("click", () => setDetailFilteredSelection(true));
+  document.getElementById("btnDetailDeselectFiltered").addEventListener("click", () => setDetailFilteredSelection(false));
+
   document.getElementById("detailFilesList").addEventListener("change", (e) => {
     if (!selectedHash) return;
     const chk = e.target.closest("[data-file-check]");
@@ -2143,13 +3392,75 @@
   document.getElementById("btnBrowseAddPath").addEventListener("click", () => {
     sendIpc("browse_folder", { target: "add_save_path" });
   });
+  document.getElementById("addSavePath").addEventListener("input", (e) => {
+    renderRecentPaths();
+    scheduleDiskSpaceCheck(e.target.value);
+  });
+  document.getElementById("addSavePath").addEventListener("change", (e) => {
+    renderRecentPaths();
+    requestDiskSpace(e.target.value);
+  });
+  document.getElementById("addRecentPathsRow").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-recent-path]");
+    if (!chip) return;
+    const p = chip.getAttribute("data-recent-path") || "";
+    document.getElementById("addSavePath").value = p;
+    renderRecentPaths();
+    requestDiskSpace(p);
+  });
   document.getElementById("addCategory").addEventListener("change", (e) => {
     const name = e.target.value;
     const cat = ((appState && appState.categories) || []).find((c) => c.name === name);
     if (cat && cat.save_path) {
       document.getElementById("addSavePath").value = cat.save_path;
+      renderRecentPaths();
+      requestDiskSpace(cat.save_path);
     }
   });
+  document.getElementById("btnAddInlineCat").addEventListener("click", openInlineCategoryCreator);
+  document.getElementById("btnBrowseInlineCatPath").addEventListener("click", () => {
+    sendIpc("browse_folder", { target: "add_inline_cat_path" });
+  });
+  document.getElementById("btnSaveInlineCat").addEventListener("click", saveInlineCategory);
+  document.getElementById("btnCancelInlineCat").addEventListener("click", () => {
+    document.getElementById("addInlineCatBox").classList.add("hidden");
+  });
+  document.getElementById("addInlineCatName").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveInlineCategory();
+    }
+  });
+  document.getElementById("addInlineCatPath").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveInlineCategory();
+    }
+  });
+
+  document.getElementById("addFileFilterInput").addEventListener("input", (e) => {
+    addFileFilterQuery = e.target.value || "";
+    applyAddFileFilter();
+  });
+  document.getElementById("btnAddSelectFiltered").addEventListener("click", () => {
+    document.querySelectorAll("#addPreviewList .add-file-row").forEach((row) => {
+      if (!row.classList.contains("hidden")) {
+        const chk = row.querySelector("[data-add-file-idx]");
+        if (chk) chk.checked = true;
+      }
+    });
+    updateAddPreviewSummary();
+  });
+  document.getElementById("btnAddDeselectFiltered").addEventListener("click", () => {
+    document.querySelectorAll("#addPreviewList .add-file-row").forEach((row) => {
+      if (!row.classList.contains("hidden")) {
+        const chk = row.querySelector("[data-add-file-idx]");
+        if (chk) chk.checked = false;
+      }
+    });
+    updateAddPreviewSummary();
+  });
+
   document.getElementById("addPreviewList").addEventListener("change", updateAddPreviewSummary);
   document.getElementById("btnAddSelectAll").addEventListener("click", () => {
     document.querySelectorAll("[data-add-file-idx]").forEach((c) => { c.checked = true; });
@@ -2159,18 +3470,18 @@
     document.querySelectorAll("[data-add-file-idx]").forEach((c) => { c.checked = false; });
     updateAddPreviewSummary();
   });
+  document.getElementById("btnAddCancelDeleteTorrent").addEventListener("click", () => closeAddModal(true));
 
   document.getElementById("addTorrentForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const savePath = document.getElementById("addSavePath").value.trim() || null;
     const category = document.getElementById("addCategory").value || null;
-    const tags = document.getElementById("addTags").value
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const customName = document.getElementById("addCustomName").value.trim() || null;
+    const tags = addTagPicker ? addTagPicker.getTags() : [];
     const paused = !document.getElementById("addStartImmediate").checked;
     const sequential = document.getElementById("addSequential").checked;
     const firstLast = document.getElementById("addFirstLast").checked;
+    const deleteSource = addModalSourcePath ? !!document.getElementById("chkAddDeleteSource").checked : false;
 
     if (activeAddTab === "file" && pendingTorrentBase64) {
       let onlyFiles = null;
@@ -2187,13 +3498,16 @@
       sendIpc("add_torrent_bytes", {
         base64: pendingTorrentBase64,
         save_path: savePath,
+        rename: customName,
         paused,
         category,
         tags,
         only_files: onlyFiles,
         sequential,
         first_last_piece: firstLast,
-        skip_checking: false
+        skip_checking: false,
+        source_path: addModalSourcePath || null,
+        delete_source: deleteSource
       });
     } else {
       const urls = document.getElementById("addMagnetInput").value
@@ -2204,6 +3518,7 @@
       sendIpc("add_torrent_url", {
         urls,
         save_path: savePath,
+        rename: customName,
         paused,
         category,
         tags,
@@ -2212,6 +3527,9 @@
         skip_checking: false
       });
     }
+    addModalSourcePath = "";
+    pendingTorrentBase64 = null;
+    pendingInspectPreview = null;
     document.getElementById("addModal").classList.add("hidden");
   });
 
@@ -2237,6 +3555,7 @@
   document.getElementById("setLang").addEventListener("change", (e) => updateSettingsPatch({ language: e.target.value }));
   document.getElementById("setScale").addEventListener("change", (e) => updateSettingsPatch({ ui_scale: e.target.value }));
   document.getElementById("setViewMode").addEventListener("change", (e) => updateSettingsPatch({ view_mode: e.target.value }));
+  document.getElementById("setUiDensity").addEventListener("change", (e) => updateSettingsPatch({ ui_density: e.target.value }));
   document.getElementById("setAlwaysOnTop").addEventListener("change", (e) => updateSettingsPatch({ always_on_top: e.target.checked }));
 
   document.getElementById("btnBrowseDownloadDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_download_dir" }));
@@ -2254,6 +3573,13 @@
     const list = e.target.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
     updateSettingsPatch({ extra_trackers: list });
   });
+  document.getElementById("setDeleteSourceOnAdd").addEventListener("change", (e) => updateSettingsPatch({ delete_source_torrent_on_add: e.target.checked }));
+  document.getElementById("setDeleteSourceOnCancel").addEventListener("change", (e) => updateSettingsPatch({ delete_source_torrent_on_cancel: e.target.checked }));
+  document.getElementById("setSaveTorrentBackup").addEventListener("change", (e) => updateSettingsPatch({ save_torrent_backup_copy: e.target.checked }));
+  document.getElementById("setPreventSleep").addEventListener("change", (e) => updateSettingsPatch({ prevent_sleep_while_active: e.target.checked }));
+  document.getElementById("setClipboardMagnetWatch").addEventListener("change", (e) => updateSettingsPatch({ clipboard_magnet_watch: e.target.checked }));
+  document.getElementById("setSoundOnComplete").addEventListener("change", (e) => updateSettingsPatch({ sound_on_complete: e.target.checked }));
+  document.getElementById("setOnAllComplete").addEventListener("change", (e) => updateSettingsPatch({ on_all_complete_action: e.target.value }));
 
   // Speed & Queue
   const numChange = (id, key, isFloat) => {
@@ -2343,15 +3669,63 @@
   document.getElementById("setNotifyComplete").addEventListener("change", (e) => updateSettingsPatch({ notify_on_complete: e.target.checked }));
   document.getElementById("setCheckUpdates").addEventListener("change", (e) => updateSettingsPatch({ check_updates: e.target.checked }));
   document.getElementById("btnCheckUpdates").addEventListener("click", () => sendIpc("check_updates", {}));
+  document.getElementById("btnSystemPresetCategories").addEventListener("click", createHomeCategoriesPreset);
+
+  document.getElementById("btnExportSettings").addEventListener("click", () => {
+    if (!appState || !appState.settings) return;
+    const payload = JSON.stringify(appState.settings, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "storm-torrent-settings-1.1.0.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.__stormToast("success", tr("toast_settings_exported"));
+  });
+
+  document.getElementById("btnImportSettings").addEventListener("click", () => {
+    document.getElementById("inpImportSettings").click();
+  });
+
+  document.getElementById("inpImportSettings").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          window.__stormToast("error", tr("toast_error"));
+          return;
+        }
+        delete parsed.web_password_set;
+        delete parsed.web_pin_set;
+        updateSettingsPatch(parsed);
+        window.__stormToast("success", tr("toast_settings_imported"));
+      } catch (_) {
+        window.__stormToast("error", tr("toast_error"));
+      }
+    };
+    reader.readAsText(file);
+  });
 
   // Category, Rename/Tag, Delete modals
   document.getElementById("btnBrowseCatPath").addEventListener("click", () => sendIpc("browse_folder", { target: "cat_save_path" }));
   document.getElementById("categoryForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    const oldName = document.getElementById("catOldName").value.trim();
     const name = document.getElementById("catNameInput").value.trim();
     const savePath = document.getElementById("catPathInput").value.trim();
     if (!name) return;
-    sendIpc("create_category", { name, save_path: savePath });
+    if (oldName) {
+      sendIpc("update_category", { old_name: oldName, name, save_path: savePath });
+    } else {
+      sendIpc("create_category", { name, save_path: savePath });
+    }
     document.getElementById("categoryModal").classList.add("hidden");
   });
 
@@ -2363,8 +3737,11 @@
     if (mode === "set_category") {
       sendIpc("set_category", { hashes, category: document.getElementById("renameCategorySelect").value });
     } else if (mode === "add_tag") {
-      const tags = document.getElementById("renameInput").value.split(",").map((s) => s.trim()).filter(Boolean);
-      sendIpc("add_tags", { hashes, tags });
+      const nextTags = editTagPicker ? editTagPicker.getTags() : [];
+      const toAdd = nextTags.filter((x) => !editTagInitialTags.includes(x));
+      const toRemove = editTagInitialTags.filter((x) => !nextTags.includes(x));
+      if (toAdd.length > 0) sendIpc("add_tags", { hashes, tags: toAdd });
+      if (toRemove.length > 0) sendIpc("remove_tags", { hashes, tags: toRemove });
     } else {
       const name = document.getElementById("renameInput").value.trim();
       if (name) sendIpc("rename_torrent", { hash, name });
@@ -2382,13 +3759,20 @@
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.getAttribute("data-close-modal");
-      if (id) document.getElementById(id).classList.add("hidden");
+      if (id === "addModal") {
+        closeAddModal(false);
+      } else if (id) {
+        document.getElementById(id).classList.add("hidden");
+      }
     });
   });
 
   document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
     backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) backdrop.classList.add("hidden");
+      if (e.target === backdrop) {
+        if (backdrop.id === "addModal") closeAddModal(false);
+        else backdrop.classList.add("hidden");
+      }
     });
   });
 
@@ -2434,7 +3818,7 @@
     }
   });
 
-  // Keyboard Shortcuts: Ctrl+O, Space, Delete, ESC
+  // Keyboard Shortcuts: Ctrl+O, Ctrl+A, Space, Delete, ESC
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeAllModals();
@@ -2448,6 +3832,21 @@
     const active = document.activeElement;
     const inInput = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
     if (inInput) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      const list = getFilteredTorrents();
+      if (list.length > 0) {
+        e.preventDefault();
+        selectedHashes.clear();
+        list.forEach((t) => selectedHashes.add(t.hash));
+        selectedHash = list[0].hash;
+        lastClickedHash = list[0].hash;
+        renderToolbarState();
+        renderTorrentsList();
+        renderDetailsDrawer();
+      }
+      return;
+    }
 
     if (e.code === "Space" && selectedHashes.size > 0) {
       e.preventDefault();
@@ -2512,6 +3911,23 @@
       renderDetailsDrawer();
     }
   });
+
+  // Initialize Custom Dropdowns, Tag Pickers, Resizable/Draggable Modals
+  upgradeDropdown(document.getElementById("sortSelect"), { inline: true, compact: true });
+  upgradeDropdown(document.getElementById("addCategory"), {
+    actionLabel: () => tr("create_category_inline"),
+    onAction: openInlineCategoryCreator
+  });
+  upgradeDropdown(document.getElementById("setLang"));
+  upgradeDropdown(document.getElementById("setScale"));
+  upgradeDropdown(document.getElementById("setViewMode"));
+  upgradeDropdown(document.getElementById("setUiDensity"));
+  upgradeDropdown(document.getElementById("setOnAllComplete"));
+  upgradeDropdown(document.getElementById("renameCategorySelect"));
+
+  addTagPicker = createTagPicker("addTagPicker");
+  editTagPicker = createTagPicker("editTagPicker");
+  initResizableDraggableModals();
 
   // Initial mount handshake
   requestAnimationFrame(() => requestAnimationFrame(() => sendIpc("ui_ready", {})));

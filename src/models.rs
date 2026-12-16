@@ -15,6 +15,30 @@ pub fn default_extra_trackers() -> Vec<String> {
     ]
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_on_all_complete_action() -> String {
+    "notify".to_string()
+}
+
+fn default_ui_density() -> String {
+    "comfortable".to_string()
+}
+
+fn default_window_width() -> u32 {
+    1280
+}
+
+fn default_window_height() -> u32 {
+    820
+}
+
+fn default_sidebar_width() -> u32 {
+    266
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -88,6 +112,30 @@ pub struct AppSettings {
     pub confirm_delete: bool,
     pub check_updates: bool,
     pub notify_on_complete: bool,
+    #[serde(default)]
+    pub delete_source_torrent_on_add: bool,
+    #[serde(default)]
+    pub delete_source_torrent_on_cancel: bool,
+    #[serde(default)]
+    pub save_torrent_backup_copy: bool,
+    #[serde(default = "default_true")]
+    pub prevent_sleep_while_active: bool,
+    #[serde(default = "default_true")]
+    pub clipboard_magnet_watch: bool,
+    #[serde(default = "default_true")]
+    pub sound_on_complete: bool,
+    #[serde(default = "default_on_all_complete_action")]
+    pub on_all_complete_action: String,
+    #[serde(default = "default_ui_density")]
+    pub ui_density: String,
+    #[serde(default)]
+    pub recent_save_paths: Vec<String>,
+    #[serde(default = "default_window_width")]
+    pub window_width: u32,
+    #[serde(default = "default_window_height")]
+    pub window_height: u32,
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: u32,
 }
 
 impl Default for AppSettings {
@@ -163,6 +211,18 @@ impl Default for AppSettings {
             confirm_delete: true,
             check_updates: true,
             notify_on_complete: true,
+            delete_source_torrent_on_add: false,
+            delete_source_torrent_on_cancel: false,
+            save_torrent_backup_copy: false,
+            prevent_sleep_while_active: default_true(),
+            clipboard_magnet_watch: default_true(),
+            sound_on_complete: default_true(),
+            on_all_complete_action: default_on_all_complete_action(),
+            ui_density: default_ui_density(),
+            recent_save_paths: Vec::new(),
+            window_width: default_window_width(),
+            window_height: default_window_height(),
+            sidebar_width: default_sidebar_width(),
         }
     }
 }
@@ -338,6 +398,8 @@ pub struct TorrentInspectPreview {
     pub created_by: Option<String>,
     pub private: bool,
     pub source_uri: String,
+    #[serde(default)]
+    pub source_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -444,6 +506,10 @@ pub struct FullAppState {
     pub system: SystemMetrics,
     pub logs: Vec<LogEntry>,
     pub app_icon_data_uri: String,
+    #[serde(default)]
+    pub completed_event_seq: u64,
+    #[serde(default)]
+    pub last_completed_name: Option<String>,
 }
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
@@ -565,6 +631,18 @@ mod tests {
         assert_eq!(parsed.extra_trackers.len(), 8);
         assert!(parsed.close_to_tray);
         assert!(parsed.fastresume);
+        assert!(!parsed.delete_source_torrent_on_add);
+        assert!(!parsed.delete_source_torrent_on_cancel);
+        assert!(!parsed.save_torrent_backup_copy);
+        assert!(parsed.prevent_sleep_while_active);
+        assert!(parsed.clipboard_magnet_watch);
+        assert!(parsed.sound_on_complete);
+        assert_eq!(parsed.on_all_complete_action, "notify");
+        assert_eq!(parsed.ui_density, "comfortable");
+        assert!(parsed.recent_save_paths.is_empty());
+        assert_eq!(parsed.window_width, 1280);
+        assert_eq!(parsed.window_height, 820);
+        assert_eq!(parsed.sidebar_width, 266);
     }
 
     #[test]

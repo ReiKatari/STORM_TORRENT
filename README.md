@@ -10,7 +10,9 @@ Ultra-lightweight, high-speed BitTorrent client for Windows built in **Rust** on
 
 - **Ultra-Lightweight Rust + `librqbit` Core**: Minimal memory footprint and low CPU usage even with dozens of active torrents, high peer counts, and saturated gigabit connections.
 - **Full BitTorrent Protocol Stack**: Supports **DHT**, **PEX** (Peer Exchange), **LSD** (Local Service Discovery), **UPnP** port mapping, **uTP**, and instant **Fastresume** state persistence across restarts.
-- **Selective File Downloads & HTTP Media Streaming**: Pick individual files or priorities inside any torrent and stream video/audio directly over local HTTP while downloading.
+- **Selective File Downloads, File Search & HTTP Media Streaming**: Pick individual files or priorities inside any torrent, filter large file trees with live search, inspect target disk free space before downloading, and stream video/audio directly over local HTTP.
+- **Home Speed Profiles, Sleep Prevention & Permanent Deletion**: Switch between speed-limit profiles for home networks, keep Windows awake automatically while transfers are active, and permanently delete torrents/files bypassing the Recycle Bin.
+- **8-Way Window/Modal Resizing & Custom Themed Controls**: Smooth 8-way resizing on the main window and modal dialogs, custom themed dropdown menus, and chip-based multi-select tag filtering.
 - **9 STORM Themes, 13 Accents, 10 Fonts & 11 Languages**: Live switching across `MIDNIGHT`, `NIGHT (OLED)`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, and `STORM`, paired with 13 accent palettes, 10 UI fonts, and 11 interface languages (`ru`, `en`, `de`, `fr`, `zh`, `ko`, `ja`, `es`, `it`, `pt`, `hi`).
 - **Phone / Mobile Web Remote UI with Live QR Code**: Control downloads, inspect speeds, add magnets, and manage files from any phone on your LAN by scanning the live QR code generated inside the desktop app.
 - **100% qBittorrent WebUI v2 API + Native `STORM MINERVA` Integration**: Drop-in compatibility with `/api/v2/*` automation tools, indexers, and download managers, alongside built-in status and sync integration for **`STORM MINERVA`**.

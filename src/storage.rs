@@ -26,6 +26,9 @@ use windows_sys::Win32::Security::Cryptography::{
 use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
+use windows_sys::Win32::System::Power::{
+    SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+};
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
@@ -712,10 +715,14 @@ pub fn generate_qr_svg(content: &str) -> String {
 }
 
 pub fn disk_space_info(path: &str) -> (u64, u64) {
-    let mut candidate = PathBuf::from(path.trim());
-    if candidate.as_os_str().is_empty() {
-        candidate = default_download_dir();
-    }
+    let trimmed = path.trim();
+    let mut candidate = if trimmed.is_empty() {
+        default_download_dir()
+    } else if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+        PathBuf::from(format!("{trimmed}\\"))
+    } else {
+        PathBuf::from(trimmed)
+    };
     while !candidate.exists() {
         if !candidate.pop() {
             break;
@@ -741,6 +748,101 @@ pub fn disk_space_info(path: &str) -> (u64, u64) {
     } else {
         (0, 0)
     }
+}
+
+pub fn disk_free_for_target_path(path: &str) -> (u64, u64) {
+    disk_space_info(path)
+}
+
+pub fn delete_torrent_file_permanently(path: &str) -> anyhow::Result<bool> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let p = Path::new(trimmed);
+    let is_torrent = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+    if !is_torrent {
+        anyhow::bail!("Refusing to delete non-torrent file: {trimmed}");
+    }
+    let target = to_long_path(p);
+    if !target.exists() {
+        return Ok(false);
+    }
+    if !target.is_file() {
+        anyhow::bail!("Target path is not a file: {trimmed}");
+    }
+    fs::remove_file(&target)
+        .map_err(|e| anyhow::anyhow!("Failed to delete {}: {e}", target.display()))?;
+    Ok(true)
+}
+
+pub fn set_prevent_sleep(prevent: bool) {
+    static SLEEP_TX: OnceLock<std::sync::mpsc::Sender<bool>> = OnceLock::new();
+    let tx = SLEEP_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        std::thread::Builder::new()
+            .name("storm-power-state".to_string())
+            .spawn(move || {
+                let mut current: Option<bool> = None;
+                while let Ok(next) = rx.recv() {
+                    if current == Some(next) {
+                        continue;
+                    }
+                    current = Some(next);
+                    let flags = if next {
+                        ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+                    } else {
+                        ES_CONTINUOUS
+                    };
+                    unsafe {
+                        SetThreadExecutionState(flags);
+                    }
+                }
+            })
+            .ok();
+        tx
+    });
+    let _ = tx.send(prevent);
+}
+
+pub fn trigger_power_action(action: &str) -> anyhow::Result<()> {
+    match action.trim().to_ascii_lowercase().as_str() {
+        "sleep" => {
+            Command::new("rundll32.exe")
+                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()?;
+            Ok(())
+        }
+        "shutdown" => {
+            Command::new("shutdown.exe")
+                .args(["/s", "/t", "30", "/c", "STORM TORRENT"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()?;
+            Ok(())
+        }
+        other => anyhow::bail!("Unsupported power action: {other}"),
+    }
+}
+
+pub fn export_settings_to_file(path: &Path, settings: &AppSettings) -> anyhow::Result<()> {
+    let safe = settings.redacted_for_ui();
+    let target = to_long_path(path);
+    write_json_atomic(&target, &safe).map_err(|e| anyhow::anyhow!(e))
+}
+
+pub fn import_settings_from_file(path: &Path) -> anyhow::Result<AppSettings> {
+    let target = to_long_path(path);
+    let mut parsed = read_and_parse_json::<AppSettings>(&target).map_err(|e| anyhow::anyhow!(e))?;
+    parsed.web_password_set = !parsed.web_password.is_empty();
+    parsed.web_pin_set = !parsed.web_pin.is_empty();
+    if parsed.download_dir.trim().is_empty() {
+        parsed.download_dir = default_download_dir().to_string_lossy().to_string();
+    }
+    Ok(parsed)
 }
 
 #[allow(dead_code)]
@@ -1017,5 +1119,51 @@ mod tests {
         let converted = to_long_path(&deep);
         let s = converted.to_string_lossy();
         assert!(s.starts_with(r"\\?\C:\Downloads\"));
+    }
+
+    #[test]
+    fn delete_torrent_file_permanently_guards_non_torrent_and_deletes_torrent() {
+        let dir = TempTestDir::new("delete_torrent");
+        let txt_path = dir.path.join("notes.txt");
+        fs::write(&txt_path, b"keep").expect("write txt");
+        assert!(delete_torrent_file_permanently(&txt_path.to_string_lossy()).is_err());
+        assert!(txt_path.exists());
+
+        let missing_torrent = dir.path.join("missing.torrent");
+        assert!(!delete_torrent_file_permanently(&missing_torrent.to_string_lossy()).unwrap());
+
+        let torrent_path = dir.path.join("Test.TORRENT");
+        fs::write(&torrent_path, b"dummy").expect("write torrent");
+        assert!(delete_torrent_file_permanently(&torrent_path.to_string_lossy()).unwrap());
+        assert!(!torrent_path.exists());
+    }
+
+    #[test]
+    fn disk_free_for_target_path_walks_up_nonexistent_subdirs() {
+        let (free, total) = disk_free_for_target_path(r"C:\nonexistent_storm_parent\eXoWin9X\2.0");
+        assert!(free > 0);
+        assert!(total >= free);
+    }
+
+    #[test]
+    fn export_and_import_settings_round_trip_redacts_secrets() {
+        let dir = TempTestDir::new("export_import");
+        let file = dir.path.join("exported.json");
+        let mut s = AppSettings::default();
+        s.theme = "storm".to_string();
+        s.web_password = "secret-password".to_string();
+        s.web_pin = "9999".to_string();
+        s.recent_save_paths = vec![r"D:\Games".to_string()];
+
+        export_settings_to_file(&file, &s).expect("export");
+        let raw = fs::read_to_string(&file).expect("read exported");
+        assert!(!raw.contains("secret-password"));
+        assert!(!raw.contains("9999"));
+
+        let imported = import_settings_from_file(&file).expect("import");
+        assert_eq!(imported.theme, "storm");
+        assert!(imported.web_password.is_empty());
+        assert!(!imported.web_password_set);
+        assert_eq!(imported.recent_save_paths, vec![r"D:\Games".to_string()]);
     }
 }

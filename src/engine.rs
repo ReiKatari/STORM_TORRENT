@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -57,6 +57,10 @@ pub struct TorrentEngine {
     active_listen_port: AtomicU16,
     http_client: reqwest::Client,
     notified_completed: Mutex<HashSet<String>>,
+    completed_event_seq: AtomicU64,
+    last_completed_name: RwLock<Option<String>>,
+    prev_active_dl_count: AtomicU64,
+    prev_torrent_finished: Mutex<HashMap<String, bool>>,
 }
 
 impl TorrentEngine {
@@ -100,14 +104,17 @@ impl TorrentEngine {
         // Ensure every restored torrent has a meta entry.
         let now_ts = Utc::now().timestamp();
         let initial_handles = collect_session_handles(&session);
+        let mut initial_notified = HashSet::new();
+        let mut initial_finished_map = HashMap::new();
         for handle in initial_handles {
             let hash = handle.info_hash().as_string().to_lowercase();
             let folder = handle.output_folder().to_string_lossy().to_string();
+            let is_finished = handle.stats().finished;
             let entry = meta
                 .torrents
                 .entry(hash.clone())
                 .or_insert_with(|| TorrentMeta {
-                    hash,
+                    hash: hash.clone(),
                     added_on: now_ts,
                     save_path: folder.clone(),
                     ..Default::default()
@@ -117,6 +124,11 @@ impl TorrentEngine {
             }
             if entry.save_path.is_empty() {
                 entry.save_path = folder;
+            }
+            let already_done = is_finished || entry.completed_on > 0;
+            initial_finished_map.insert(hash.clone(), already_done);
+            if already_done {
+                initial_notified.insert(hash);
             }
         }
 
@@ -162,7 +174,11 @@ impl TorrentEngine {
             cached_metrics: RwLock::new(initial_metrics),
             active_listen_port: AtomicU16::new(bound_port),
             http_client,
-            notified_completed: Mutex::new(HashSet::new()),
+            notified_completed: Mutex::new(initial_notified),
+            completed_event_seq: AtomicU64::new(0),
+            last_completed_name: RwLock::new(None),
+            prev_active_dl_count: AtomicU64::new(0),
+            prev_torrent_finished: Mutex::new(initial_finished_map),
         });
 
         if let Some(msg) = fallback_warn {
@@ -278,6 +294,7 @@ impl TorrentEngine {
             created_by,
             private,
             source_uri: String::new(),
+            source_path: None,
         })
     }
 
@@ -329,6 +346,12 @@ impl TorrentEngine {
         req: AddTorrentRequest,
         source_uri: &str,
     ) -> anyhow::Result<String> {
+        let save_backup = self
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .save_torrent_backup_copy;
+        let backup_bytes = if save_backup { Some(bytes.clone()) } else { None };
         let (opts, save_path, merged_trackers, seq, flp) = self.prepare_add_options(&req)?;
         let resp = self
             .session
@@ -338,7 +361,7 @@ impl TorrentEngine {
         let handle = resp
             .into_handle()
             .context("Torrent added in list-only mode unexpectedly")?;
-        self.finalize_added_torrent(
+        let hash = self.finalize_added_torrent(
             &handle,
             req,
             save_path,
@@ -346,7 +369,15 @@ impl TorrentEngine {
             seq,
             flp,
             source_uri,
-        )
+        )?;
+        if let Some(raw) = backup_bytes {
+            let torrents_dir = storage::app_data_dir().join("torrents");
+            if storage::ensure_dir_long_path(&torrents_dir).is_ok() {
+                let dst = storage::to_long_path(&torrents_dir.join(format!("{hash}.torrent")));
+                let _ = std::fs::write(dst, raw);
+            }
+        }
+        Ok(hash)
     }
 
     fn prepare_add_options(
@@ -430,6 +461,11 @@ impl TorrentEngine {
         let hash = handle.info_hash().as_string().to_lowercase();
         let now = Utc::now().timestamp();
         let display_name = handle.name().unwrap_or_else(|| hash.clone());
+        let has_custom_save_path = req
+            .save_path
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let recorded_save_path = save_path.clone();
 
         {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
@@ -488,6 +524,10 @@ impl TorrentEngine {
                 }
             }
             let _ = storage::save_meta_store(&meta);
+        }
+
+        if has_custom_save_path {
+            self.record_recent_save_path(&recorded_save_path);
         }
 
         self.log("info", format!("Added torrent: {display_name} ({hash})"));
@@ -591,6 +631,11 @@ impl TorrentEngine {
         if let Ok(mut notified) = self.notified_completed.lock() {
             for (hash, _) in &targets {
                 notified.remove(hash);
+            }
+        }
+        if let Ok(mut prev_fin) = self.prev_torrent_finished.lock() {
+            for (hash, _) in &targets {
+                prev_fin.remove(hash);
             }
         }
         self.log(
@@ -919,6 +964,83 @@ impl TorrentEngine {
         );
         let _ = storage::save_meta_store(&meta);
         let _ = self.notify_tx.send(());
+    }
+
+    pub fn record_recent_save_path(&self, path: &str) {
+        let clean = path.trim();
+        if clean.is_empty() {
+            return;
+        }
+        let updated = {
+            let mut settings = self.settings.write().unwrap_or_else(|e| e.into_inner());
+            settings
+                .recent_save_paths
+                .retain(|p| !p.eq_ignore_ascii_case(clean));
+            settings.recent_save_paths.insert(0, clean.to_string());
+            settings.recent_save_paths.truncate(6);
+            settings.clone()
+        };
+        let _ = storage::save_settings(&updated);
+        let _ = self.notify_tx.send(());
+    }
+
+    pub fn update_category(&self, old_name: &str, new_name: &str, save_path: &str) {
+        let old_clean = old_name.trim();
+        let new_clean = new_name.trim();
+        if new_clean.is_empty() {
+            return;
+        }
+        if old_clean.is_empty() {
+            self.create_category(new_clean, save_path);
+            return;
+        }
+        let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+        if old_clean != new_clean {
+            meta.categories.remove(old_clean);
+            for t in meta.torrents.values_mut() {
+                if t.category == old_clean {
+                    t.category = new_clean.to_string();
+                }
+            }
+        }
+        meta.categories.insert(
+            new_clean.to_string(),
+            CategoryInfo {
+                name: new_clean.to_string(),
+                save_path: save_path.trim().to_string(),
+            },
+        );
+        let _ = storage::save_meta_store(&meta);
+        let _ = self.notify_tx.send(());
+    }
+
+    pub fn create_preset_categories(&self, presets: &[(String, String)]) {
+        if presets.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        {
+            let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+            for (name, save_path) in presets {
+                let clean = name.trim();
+                if !clean.is_empty() && !meta.categories.contains_key(clean) {
+                    meta.categories.insert(
+                        clean.to_string(),
+                        CategoryInfo {
+                            name: clean.to_string(),
+                            save_path: save_path.trim().to_string(),
+                        },
+                    );
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = storage::save_meta_store(&meta);
+            }
+        }
+        if changed {
+            let _ = self.notify_tx.send(());
+        }
     }
 
     pub fn delete_category(&self, name: &str) {
@@ -1566,6 +1688,12 @@ impl TorrentEngine {
             system,
             logs,
             app_icon_data_uri,
+            completed_event_seq: self.completed_event_seq.load(Ordering::Relaxed),
+            last_completed_name: self
+                .last_completed_name
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
         }
     }
 
@@ -1963,10 +2091,14 @@ impl TorrentEngine {
         let mut items = Vec::new();
         let now = Utc::now().timestamp();
         let mut meta_dirty = false;
+        let mut newly_completed: Vec<(String, String, String)> = Vec::new();
 
         {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-            let mut newly_completed = Vec::new();
+            let mut prev_fin = self
+                .prev_torrent_finished
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
 
             for handle in collect_session_handles(&self.session) {
                 let hash = handle.info_hash().as_string().to_lowercase();
@@ -1989,17 +2121,28 @@ impl TorrentEngine {
                         ..Default::default()
                     });
 
-                if stats.finished && entry.completed_on == 0 {
-                    entry.completed_on = now;
-                    meta_dirty = true;
-                    newly_completed.push((
-                        hash.clone(),
-                        entry
-                            .custom_name
-                            .clone()
-                            .or_else(|| handle.name())
-                            .unwrap_or_else(|| hash.clone()),
-                    ));
+                let was_finished = prev_fin
+                    .get(&hash)
+                    .copied()
+                    .unwrap_or(entry.completed_on > 0);
+                prev_fin.insert(hash.clone(), stats.finished);
+
+                if stats.finished && (!was_finished || entry.completed_on == 0) {
+                    if entry.completed_on == 0 {
+                        entry.completed_on = now;
+                        meta_dirty = true;
+                    }
+                    let disp_name = entry
+                        .custom_name
+                        .clone()
+                        .or_else(|| handle.name())
+                        .unwrap_or_else(|| hash.clone());
+                    let save_dir = if !entry.save_path.trim().is_empty() {
+                        entry.save_path.clone()
+                    } else {
+                        handle.output_folder().to_string_lossy().to_string()
+                    };
+                    newly_completed.push((hash.clone(), disp_name, save_dir));
                 }
 
                 if stats.finished && is_live {
@@ -2022,8 +2165,13 @@ impl TorrentEngine {
 
             if !newly_completed.is_empty() {
                 if let Ok(mut set) = self.notified_completed.lock() {
-                    for (h, name) in newly_completed {
-                        if set.insert(h) {
+                    for (h, name, _) in &newly_completed {
+                        if set.insert(h.clone()) {
+                            self.completed_event_seq.fetch_add(1, Ordering::Relaxed);
+                            *self
+                                .last_completed_name
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner()) = Some(name.clone());
                             self.log("info", format!("Completed: {name}"));
                         }
                     }
@@ -2031,6 +2179,43 @@ impl TorrentEngine {
             }
             if meta_dirty {
                 let _ = storage::save_meta_store(&meta);
+            }
+        }
+
+        let active_dl_count = items.iter().filter(|i| i.is_live && !i.finished).count();
+        storage::set_prevent_sleep(settings.prevent_sleep_while_active && active_dl_count > 0);
+        let prev_active = self
+            .prev_active_dl_count
+            .swap(active_dl_count as u64, Ordering::Relaxed);
+        if prev_active > 0 && active_dl_count == 0 && !newly_completed.is_empty() {
+            match settings.on_all_complete_action.trim().to_ascii_lowercase().as_str() {
+                "open_folder" => {
+                    let target_folder = newly_completed
+                        .last()
+                        .map(|(_, _, p)| p.as_str())
+                        .filter(|p| !p.trim().is_empty())
+                        .unwrap_or(settings.download_dir.as_str());
+                    if !target_folder.trim().is_empty() {
+                        let _ = open::that(target_folder);
+                    }
+                    self.log("info", "All downloads completed: opened target folder");
+                }
+                "sleep" => {
+                    self.log("info", "All downloads completed: putting system to sleep");
+                    if let Err(err) = storage::trigger_power_action("sleep") {
+                        self.log("warn", format!("Failed to trigger sleep: {err:#}"));
+                    }
+                }
+                "shutdown" => {
+                    self.log(
+                        "info",
+                        "All downloads completed: scheduling system shutdown in 30s",
+                    );
+                    if let Err(err) = storage::trigger_power_action("shutdown") {
+                        self.log("warn", format!("Failed to trigger shutdown: {err:#}"));
+                    }
+                }
+                _ => {}
             }
         }
 

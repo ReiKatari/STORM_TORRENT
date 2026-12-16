@@ -11,7 +11,7 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,16 +23,18 @@ use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
-use tao::window::{Icon, Window, WindowBuilder};
+use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -43,7 +45,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ShowWindow, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW,
 };
 use wry::http::{header::CONTENT_TYPE, Response};
-use wry::{WebContext, WebView, WebViewBuilder};
+use wry::{DragDropEvent, WebContext, WebView, WebViewBuilder};
 
 use crate::engine::TorrentEngine;
 use crate::models::{AddTorrentRequest, AppSettings};
@@ -70,6 +72,8 @@ enum UserEvent {
     MinimizeWindow,
     ToggleMaximizeWindow,
     DragWindow,
+    DragResizeWindow(ResizeDirection),
+    DragOverlay(bool),
     ApplyWindowMode {
         compact: bool,
         always_on_top: bool,
@@ -111,6 +115,7 @@ struct AppController {
     tray: Arc<TrayHandle>,
     web: Arc<WebServerHandle>,
     ui_ready: Arc<AtomicBool>,
+    resize_save_gen: Arc<AtomicU64>,
 }
 
 struct SingleInstanceGuard {
@@ -274,7 +279,13 @@ fn enable_uipi_drag_and_drop(hwnd: isize) {
     }
 }
 
-fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<LogicalPosition<f64>>) {
+fn compute_normal_geometry(
+    window: &Window,
+    desired_width: u32,
+    desired_height: u32,
+) -> (LogicalSize<f64>, Option<LogicalPosition<f64>>) {
+    let target_w = desired_width.clamp(760, 3840) as f64;
+    let target_h = desired_height.clamp(540, 2160) as f64;
     let monitor = window
         .current_monitor()
         .or_else(|| window.primary_monitor());
@@ -283,32 +294,66 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
         let phys = m.size();
         let lw = phys.width as f64 / scale;
         let lh = phys.height as f64 / scale;
-        let w = (lw * 0.86).clamp(1140.0, 1360.0);
-        let h = (lh * 0.86).clamp(680.0, 860.0);
+        let w = target_w.min(lw.max(760.0)).max(760.0);
+        let h = target_h.min(lh.max(540.0)).max(540.0);
         let pos = m.position();
-        let x = (pos.x as f64 / scale) + (lw - w) / 2.0;
-        let y = (pos.y as f64 / scale) + (lh - h) / 2.0;
+        let x = (pos.x as f64 / scale) + ((lw - w) / 2.0).max(0.0);
+        let y = (pos.y as f64 / scale) + ((lh - h) / 2.0).max(0.0);
         return (
             LogicalSize::new(w, h),
             Some(LogicalPosition::new(x.max(0.0), y.max(0.0))),
         );
     }
-    (LogicalSize::new(1280.0, 820.0), None)
+    (LogicalSize::new(target_w, target_h), None)
 }
 
-fn apply_window_mode(window: &Window, compact: bool, always_on_top: bool) {
+fn apply_window_mode(
+    window: &Window,
+    compact: bool,
+    always_on_top: bool,
+    saved_width: u32,
+    saved_height: u32,
+) {
     window.set_always_on_top(always_on_top || compact);
     if compact {
         let _ = window.set_maximized(false);
-        window.set_min_inner_size(Some(LogicalSize::new(440.0, 660.0)));
-        window.set_inner_size(LogicalSize::new(440.0, 660.0));
+        window.set_min_inner_size(Some(LogicalSize::new(420.0, 560.0)));
+        window.set_inner_size(LogicalSize::new(420.0, 560.0));
     } else {
-        window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
-        let (sz, pos) = compute_normal_geometry(window);
+        window.set_min_inner_size(Some(LogicalSize::new(760.0, 540.0)));
+        let (sz, pos) = compute_normal_geometry(window, saved_width, saved_height);
         window.set_inner_size(sz);
         if let Some(p) = pos {
             window.set_outer_position(p);
         }
+    }
+}
+
+fn read_text_from_clipboard() -> Option<String> {
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return None;
+        }
+        let result = (|| {
+            let hdata = GetClipboardData(CF_UNICODETEXT);
+            if hdata.is_null() {
+                return None;
+            }
+            let ptr = GlobalLock(hdata) as *const u16;
+            if ptr.is_null() {
+                return None;
+            }
+            let size_bytes = GlobalSize(hdata);
+            let max_u16 = size_bytes / std::mem::size_of::<u16>();
+            let slice = std::slice::from_raw_parts(ptr, max_u16);
+            let len = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+            let text = String::from_utf16_lossy(&slice[..len]);
+            GlobalUnlock(hdata);
+            Some(text)
+        })();
+        CloseClipboard();
+        result
     }
 }
 
@@ -391,32 +436,7 @@ impl AppController {
 
         let path = Path::new(arg);
         if path.exists() && path.is_file() {
-            match std::fs::read(path) {
-                Ok(bytes) => {
-                    let file_name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "torrent.torrent".to_string());
-                    let b64 = B64.encode(&bytes);
-                    let preview = TorrentEngine::inspect_torrent_bytes(&bytes)
-                        .ok()
-                        .map(|mut p| {
-                            p.source_uri = file_name.clone();
-                            p
-                        });
-                    let payload = json!({
-                        "base64": b64,
-                        "file_name": file_name,
-                        "preview": preview,
-                    });
-                    self.eval_js(format!(
-                        "window.__stormOpenAddFile && window.__stormOpenAddFile({payload});"
-                    ));
-                }
-                Err(err) => {
-                    self.send_toast("error", format!("Failed to read torrent file: {err}"));
-                }
-            }
+            dispatch_torrent_file_preview(self, path);
         } else {
             if let Ok(json_url) = serde_json::to_string(arg) {
                 self.eval_js(format!(
@@ -425,6 +445,121 @@ impl AppController {
             }
         }
     }
+}
+
+fn dispatch_torrent_file_preview(ctrl: &AppController, path: &Path) {
+    let long_path = storage::to_long_path(path);
+    match std::fs::read(&long_path) {
+        Ok(bytes) => {
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "torrent.torrent".to_string());
+            let path_str = path.to_string_lossy().to_string();
+            let b64 = B64.encode(&bytes);
+            let preview = TorrentEngine::inspect_torrent_bytes(&bytes)
+                .ok()
+                .map(|mut p| {
+                    p.source_uri = file_name.clone();
+                    p.source_path = Some(path_str.clone());
+                    p
+                });
+            let payload = json!({
+                "base64": b64,
+                "file_name": file_name,
+                "source_path": path_str,
+                "preview": preview,
+            });
+            ctrl.eval_js(format!(
+                "window.__stormOpenAddFile && window.__stormOpenAddFile({payload});"
+            ));
+        }
+        Err(err) => {
+            ctrl.send_toast("error", format!("Failed to read torrent file: {err}"));
+        }
+    }
+}
+
+fn parse_resize_direction(dir: &str) -> Option<ResizeDirection> {
+    match dir.trim().to_ascii_lowercase().as_str() {
+        "n" => Some(ResizeDirection::North),
+        "s" => Some(ResizeDirection::South),
+        "e" => Some(ResizeDirection::East),
+        "w" => Some(ResizeDirection::West),
+        "ne" => Some(ResizeDirection::NorthEast),
+        "nw" => Some(ResizeDirection::NorthWest),
+        "se" => Some(ResizeDirection::SouthEast),
+        "sw" => Some(ResizeDirection::SouthWest),
+        _ => None,
+    }
+}
+
+fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> anyhow::Result<()> {
+    let (
+        prev_web_enabled,
+        prev_web_port,
+        prev_web_allow_lan,
+        prev_theme,
+        prev_accent,
+        prev_lang,
+        prev_compact,
+        prev_top,
+        prev_alt,
+    ) = {
+        let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        (
+            s.web_enabled,
+            s.web_port,
+            s.web_allow_lan,
+            s.theme.clone(),
+            s.accent.clone(),
+            s.language.clone(),
+            s.compact_mode,
+            s.always_on_top,
+            s.alt_speed_enabled,
+        )
+    };
+
+    let web_changed = new_settings.web_enabled != prev_web_enabled
+        || new_settings.web_port != prev_web_port
+        || new_settings.web_allow_lan != prev_web_allow_lan;
+    let appearance_changed =
+        new_settings.theme != prev_theme || new_settings.accent != prev_accent;
+    let lang_changed = new_settings.language != prev_lang;
+    let mode_changed =
+        new_settings.compact_mode != prev_compact || new_settings.always_on_top != prev_top;
+    let alt_changed = new_settings.alt_speed_enabled != prev_alt;
+
+    let theme = new_settings.theme.clone();
+    let accent = new_settings.accent.clone();
+    let lang = new_settings.language.clone();
+    let compact = new_settings.compact_mode;
+    let top = new_settings.always_on_top;
+    let alt_active = new_settings.alt_speed_enabled;
+
+    ctrl.engine.update_settings(new_settings)?;
+
+    if web_changed {
+        ctrl.web.restart();
+    }
+    if appearance_changed {
+        ctrl.tray.update_theme(&theme, &accent);
+        let _ = ctrl.proxy.send_event(UserEvent::ApplyAppearance { theme, accent });
+    }
+    if lang_changed {
+        ctrl.tray.update_language(&lang);
+    }
+    if alt_changed {
+        ctrl.tray.update_alt_speed_active(alt_active);
+    }
+    if mode_changed {
+        let _ = ctrl.proxy.send_event(UserEvent::ApplyWindowMode {
+            compact,
+            always_on_top: top,
+        });
+    }
+    ctrl.push_state();
+    Ok(())
 }
 
 fn extract_hashes(payload: &Value) -> Vec<String> {
@@ -544,6 +679,16 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "window_drag" => {
             let _ = ctrl.proxy.send_event(UserEvent::DragWindow);
         }
+        "window_drag_resize" => {
+            if let Some(dir) = msg
+                .payload
+                .get("direction")
+                .and_then(|v| v.as_str())
+                .and_then(parse_resize_direction)
+            {
+                let _ = ctrl.proxy.send_event(UserEvent::DragResizeWindow(dir));
+            }
+        }
         "window_minimize" => {
             let _ = ctrl.proxy.send_event(UserEvent::MinimizeWindow);
         }
@@ -658,6 +803,93 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 })
                 .ok();
         }
+        "pick_torrent_file" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-torrent-picker".to_string())
+                .spawn(move || {
+                    if let Some(file) = rfd::FileDialog::new()
+                        .add_filter("Torrent", &["torrent"])
+                        .pick_file()
+                    {
+                        dispatch_torrent_file_preview(&c, &file);
+                    }
+                })
+                .ok();
+        }
+        "delete_source_torrent" => {
+            let path = msg
+                .payload
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if !path.is_empty() {
+                let c = ctrl.clone();
+                ctrl.rt.spawn_blocking(move || match storage::delete_torrent_file_permanently(&path) {
+                    Ok(true) => {
+                        let txt = if c.lang() == "ru" {
+                            "Исходный файл .torrent удалён"
+                        } else {
+                            "Source .torrent file deleted"
+                        };
+                        c.send_toast("success", txt);
+                    }
+                    Ok(false) => {}
+                    Err(err) => {
+                        c.send_toast("error", format!("{err:#}"));
+                    }
+                });
+            }
+        }
+        "get_disk_space" => {
+            let path = msg
+                .payload
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let c = ctrl.clone();
+            ctrl.rt.spawn_blocking(move || {
+                let (free_bytes, total_bytes) = storage::disk_free_for_target_path(&path);
+                let payload = json!({
+                    "path": path,
+                    "free_bytes": free_bytes,
+                    "total_bytes": total_bytes,
+                });
+                c.eval_js(format!(
+                    "window.__stormDiskSpace && window.__stormDiskSpace({payload});"
+                ));
+            });
+        }
+        "read_clipboard" => {
+            let text = read_text_from_clipboard().unwrap_or_default();
+            if let Ok(json_txt) = serde_json::to_string(&text) {
+                ctrl.eval_js(format!(
+                    "window.__stormClipboardText && window.__stormClipboardText({json_txt});"
+                ));
+            }
+        }
+        "save_sidebar_width" => {
+            if let Some(w) = msg.payload.get("width").and_then(|v| v.as_u64()) {
+                let clamped = (w as u32).clamp(180, 480);
+                let updated = {
+                    let mut s = ctrl.engine.settings.write().unwrap_or_else(|e| e.into_inner());
+                    if s.sidebar_width == clamped {
+                        None
+                    } else {
+                        s.sidebar_width = clamped;
+                        Some(s.clone())
+                    }
+                };
+                if let Some(settings_snapshot) = updated {
+                    ctrl.rt.spawn_blocking(move || {
+                        let _ = storage::save_settings(&settings_snapshot);
+                    });
+                }
+            }
+        }
         "inspect_torrent_bytes" => {
             let b64 = msg
                 .payload
@@ -696,12 +928,42 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let source_path = msg
+                .payload
+                .get("source_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let delete_source = msg.payload.get("delete_source").and_then(|v| v.as_bool());
             let req = parse_add_request(&msg.payload);
             let c = ctrl.clone();
             ctrl.rt.spawn(async move {
                 match B64.decode(b64.trim()) {
                     Ok(bytes) => match c.engine.add_torrent_bytes(bytes, req).await {
                         Ok(_) => {
+                            let should_delete = delete_source.unwrap_or_else(|| {
+                                c.engine
+                                    .settings
+                                    .read()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .delete_source_torrent_on_add
+                            });
+                            if should_delete {
+                                if let Some(src) = source_path {
+                                    let eng = Arc::clone(&c.engine);
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        if let Err(err) =
+                                            storage::delete_torrent_file_permanently(&src)
+                                        {
+                                            eng.log(
+                                                "warn",
+                                                format!("Failed to delete source .torrent: {err:#}"),
+                                            );
+                                        }
+                                    })
+                                    .await;
+                                }
+                            }
                             let msg_txt = if c.lang() == "ru" {
                                 "Торрент добавлен"
                             } else {
@@ -955,6 +1217,59 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 ctrl.push_state();
             }
         }
+        "update_category" => {
+            let old_name = msg
+                .payload
+                .get("old_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let name = msg
+                .payload
+                .get("name")
+                .or_else(|| msg.payload.get("new_name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let save_path = msg
+                .payload
+                .get("save_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if !name.is_empty() {
+                ctrl.engine.update_category(old_name, name, save_path);
+                ctrl.push_state();
+            }
+        }
+        "create_preset_categories" => {
+            let presets: Vec<(String, String)> = msg
+                .payload
+                .get("presets")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let name = item.get("name").and_then(|v| v.as_str())?.trim().to_string();
+                            if name.is_empty() {
+                                return None;
+                            }
+                            let save_path = item
+                                .get("save_path")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_string();
+                            Some((name, save_path))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !presets.is_empty() {
+                ctrl.engine.create_preset_categories(&presets);
+                ctrl.push_state();
+            }
+        }
         "delete_category" => {
             let name = msg
                 .payload
@@ -965,6 +1280,37 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !name.is_empty() {
                 ctrl.engine.delete_category(name);
                 ctrl.push_state();
+            }
+        }
+        "tag_action" => {
+            let action = msg
+                .payload
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let mut tags = parse_string_vec(msg.payload.get("tags"));
+            if tags.is_empty() {
+                if let Some(single) = msg.payload.get("tag").and_then(|v| v.as_str()) {
+                    let t = single.trim();
+                    if !t.is_empty() {
+                        tags.push(t.to_string());
+                    }
+                }
+            }
+            if !tags.is_empty() {
+                match action.as_str() {
+                    "create" => {
+                        ctrl.engine.create_tags(&tags);
+                        ctrl.push_state();
+                    }
+                    "delete" => {
+                        ctrl.engine.delete_tags(&tags);
+                        ctrl.push_state();
+                    }
+                    _ => {}
+                }
             }
         }
         "add_tags" => {
@@ -1005,79 +1351,67 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "update_settings" => {
             if let Ok(new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
-                let (
-                    prev_web_enabled,
-                    prev_web_port,
-                    prev_web_allow_lan,
-                    prev_theme,
-                    prev_accent,
-                    prev_lang,
-                    prev_compact,
-                    prev_top,
-                    prev_alt,
-                ) = {
-                    let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
-                    (
-                        s.web_enabled,
-                        s.web_port,
-                        s.web_allow_lan,
-                        s.theme.clone(),
-                        s.accent.clone(),
-                        s.language.clone(),
-                        s.compact_mode,
-                        s.always_on_top,
-                        s.alt_speed_enabled,
-                    )
-                };
-
-                let web_changed = new_settings.web_enabled != prev_web_enabled
-                    || new_settings.web_port != prev_web_port
-                    || new_settings.web_allow_lan != prev_web_allow_lan;
-                let appearance_changed =
-                    new_settings.theme != prev_theme || new_settings.accent != prev_accent;
-                let lang_changed = new_settings.language != prev_lang;
-                let mode_changed = new_settings.compact_mode != prev_compact
-                    || new_settings.always_on_top != prev_top;
-                let alt_changed = new_settings.alt_speed_enabled != prev_alt;
-
-                let theme = new_settings.theme.clone();
-                let accent = new_settings.accent.clone();
-                let lang = new_settings.language.clone();
-                let compact = new_settings.compact_mode;
-                let top = new_settings.always_on_top;
-                let alt_active = new_settings.alt_speed_enabled;
-
-                match ctrl.engine.update_settings(new_settings) {
-                    Ok(()) => {
-                        if web_changed {
-                            ctrl.web.restart();
-                        }
-                        if appearance_changed {
-                            ctrl.tray.update_theme(&theme, &accent);
-                            let _ = ctrl.proxy.send_event(UserEvent::ApplyAppearance {
-                                theme,
-                                accent,
-                            });
-                        }
-                        if lang_changed {
-                            ctrl.tray.update_language(&lang);
-                        }
-                        if alt_changed {
-                            ctrl.tray.update_alt_speed_active(alt_active);
-                        }
-                        if mode_changed {
-                            let _ = ctrl.proxy.send_event(UserEvent::ApplyWindowMode {
-                                compact,
-                                always_on_top: top,
-                            });
-                        }
-                        ctrl.push_state();
-                    }
-                    Err(err) => {
-                        ctrl.send_toast("error", format!("{err:#}"));
-                    }
+                if let Err(err) = apply_settings_update(ctrl, new_settings) {
+                    ctrl.send_toast("error", format!("{err:#}"));
                 }
             }
+        }
+        "export_settings" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-export-settings".to_string())
+                .spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("storm_torrent_settings.json")
+                        .add_filter("JSON", &["json"])
+                        .save_file()
+                    {
+                        let snapshot = c
+                            .engine
+                            .settings
+                            .read()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        match storage::export_settings_to_file(&path, &snapshot) {
+                            Ok(()) => {
+                                let txt = if c.lang() == "ru" {
+                                    "Настройки экспортированы"
+                                } else {
+                                    "Settings exported"
+                                };
+                                c.send_toast("success", txt);
+                            }
+                            Err(err) => c.send_toast("error", format!("{err:#}")),
+                        }
+                    }
+                })
+                .ok();
+        }
+        "import_settings" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-import-settings".to_string())
+                .spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .pick_file()
+                    {
+                        match storage::import_settings_from_file(&path)
+                            .and_then(|imported| apply_settings_update(&c, imported))
+                        {
+                            Ok(()) => {
+                                let txt = if c.lang() == "ru" {
+                                    "Настройки импортированы"
+                                } else {
+                                    "Settings imported"
+                                };
+                                c.send_toast("success", txt);
+                            }
+                            Err(err) => c.send_toast("error", format!("{err:#}")),
+                        }
+                    }
+                })
+                .ok();
         }
         "minerva_sync" | "sync_minerva" => {
             let c = ctrl.clone();
@@ -1309,9 +1643,14 @@ fn main() {
 
     let version_title = format!("STORM TORRENT {}", env!("CARGO_PKG_VERSION"));
     let (init_w, init_h, min_w, min_h) = if settings.compact_mode {
-        (440.0, 660.0, 440.0, 660.0)
+        (420.0, 560.0, 420.0, 560.0)
     } else {
-        (1280.0, 820.0, 1140.0, 680.0)
+        (
+            settings.window_width.clamp(760, 3840) as f64,
+            settings.window_height.clamp(540, 2160) as f64,
+            760.0,
+            540.0,
+        )
     };
 
     let mut wb = WindowBuilder::new()
@@ -1331,7 +1670,8 @@ fn main() {
     apply_dwm_attributes(win_hwnd, &settings.theme, &settings.accent);
     enable_uipi_drag_and_drop(win_hwnd);
     if !settings.compact_mode {
-        let (sz, pos) = compute_normal_geometry(&window);
+        let (sz, pos) =
+            compute_normal_geometry(&window, settings.window_width, settings.window_height);
         window.set_inner_size(sz);
         if let Some(p) = pos {
             window.set_outer_position(p);
@@ -1340,6 +1680,7 @@ fn main() {
 
     let taskbar = taskbar::TaskbarProgress::new(win_hwnd);
     let ui_ready = Arc::new(AtomicBool::new(false));
+    let resize_save_gen = Arc::new(AtomicU64::new(0));
     let ctrl = AppController {
         engine: Arc::clone(&engine),
         rt: Arc::clone(&rt),
@@ -1347,9 +1688,11 @@ fn main() {
         tray: Arc::clone(&tray),
         web: Arc::clone(&web),
         ui_ready: Arc::clone(&ui_ready),
+        resize_save_gen: Arc::clone(&resize_save_gen),
     };
 
     let ipc_ctrl = ctrl.clone();
+    let dnd_ctrl = ctrl.clone();
     let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color(models::theme_bg_rgba(&settings.theme))
@@ -1375,6 +1718,33 @@ fn main() {
                 .unwrap()
         })
         .with_url("http://storm.localhost/index.html")
+        .with_drag_drop_handler(move |event| match event {
+            DragDropEvent::Enter { .. } => {
+                let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(true));
+                true
+            }
+            DragDropEvent::Over { .. } => true,
+            DragDropEvent::Leave => {
+                let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
+                true
+            }
+            DragDropEvent::Drop { paths, .. } => {
+                let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
+                if let Some(torrent_path) = paths.into_iter().find(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+                }) {
+                    let c = dnd_ctrl.clone();
+                    dnd_ctrl.rt.spawn_blocking(move || {
+                        dispatch_torrent_file_preview(&c, &torrent_path);
+                    });
+                }
+                true
+            }
+            _ => true,
+        })
         .with_ipc_handler(move |req| {
             let body = req.body();
             let Ok(msg) = serde_json::from_str::<IpcMessage>(body) else {
@@ -1427,6 +1797,7 @@ fn main() {
     let mut shown_once = false;
     let mut is_quitting_from_tray = false;
     let mut pending_initial_arg = initial_cli_arg;
+    let mut last_offered_magnet: Option<String> = None;
     let last_push = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
 
     event_loop.run(move |event, _, control_flow| {
@@ -1443,6 +1814,88 @@ fn main() {
                     is_visible = true;
                     push_full_state_to_webview(&webview, &ctrl.engine);
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                }
+                let watch_clipboard = ctrl
+                    .engine
+                    .settings
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clipboard_magnet_watch;
+                if watch_clipboard {
+                    if let Some(clip) = read_text_from_clipboard() {
+                        let trimmed = clip.trim();
+                        if trimmed.len() >= 11
+                            && trimmed[..11].eq_ignore_ascii_case("magnet:?xt=")
+                            && last_offered_magnet.as_deref() != Some(trimmed)
+                        {
+                            last_offered_magnet = Some(trimmed.to_string());
+                            if let Ok(json_magnet) = serde_json::to_string(trimmed) {
+                                let _ = webview.evaluate_script(&format!(
+                                    "window.__stormClipboardMagnet && window.__stormClipboardMagnet({json_magnet});"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(new_size),
+                ..
+            } => {
+                let is_maximized = window.is_maximized();
+                let _ = webview.evaluate_script(&format!(
+                    "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
+                ));
+                let is_compact = ctrl
+                    .engine
+                    .settings
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .compact_mode;
+                if !is_maximized && !is_compact && !window.is_minimized() {
+                    let logical = new_size.to_logical::<f64>(window.scale_factor());
+                    let lw = logical.width.round() as u32;
+                    let lh = logical.height.round() as u32;
+                    if lw >= 760 && lh >= 540 {
+                        let clamped_w = lw.clamp(760, 3840);
+                        let clamped_h = lh.clamp(540, 2160);
+                        let changed = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.window_width != clamped_w || s.window_height != clamped_h {
+                                s.window_width = clamped_w;
+                                s.window_height = clamped_h;
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if changed {
+                            let my_gen = ctrl
+                                .resize_save_gen
+                                .fetch_add(1, Ordering::SeqCst)
+                                .wrapping_add(1);
+                            let gen_ref = Arc::clone(&ctrl.resize_save_gen);
+                            let eng = Arc::clone(&ctrl.engine);
+                            ctrl.rt.spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(1500)).await;
+                                if gen_ref.load(Ordering::SeqCst) == my_gen {
+                                    let snapshot = eng
+                                        .settings
+                                        .read()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .clone();
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        let _ = storage::save_settings(&snapshot);
+                                    })
+                                    .await;
+                                }
+                            });
+                        }
+                    }
                 }
             }
             Event::WindowEvent {
@@ -1484,6 +1937,10 @@ fn main() {
                             is_visible = true;
                         }
                     }
+                    let is_maximized = window.is_maximized();
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
+                    ));
                     if is_visible {
                         let _ = webview.evaluate_script(
                             "window.__stormSetHidden && window.__stormSetHidden(false);",
@@ -1505,6 +1962,10 @@ fn main() {
                     window.set_minimized(false);
                     window.set_focus();
                     is_visible = true;
+                    let is_maximized = window.is_maximized();
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
+                    ));
                     let _ = webview.evaluate_script(
                         "window.__stormSetHidden && window.__stormSetHidden(false);",
                     );
@@ -1522,16 +1983,32 @@ fn main() {
                     window.set_minimized(true);
                 }
                 UserEvent::ToggleMaximizeWindow => {
-                    window.set_maximized(!window.is_maximized());
+                    let next = !window.is_maximized();
+                    window.set_maximized(next);
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormSetMaximized && window.__stormSetMaximized({next});"
+                    ));
                 }
                 UserEvent::DragWindow => {
                     let _ = window.drag_window();
+                }
+                UserEvent::DragResizeWindow(dir) => {
+                    let _ = window.drag_resize_window(dir);
+                }
+                UserEvent::DragOverlay(active) => {
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormDragOverlay && window.__stormDragOverlay({active});"
+                    ));
                 }
                 UserEvent::ApplyWindowMode {
                     compact,
                     always_on_top,
                 } => {
-                    apply_window_mode(&window, compact, always_on_top);
+                    let (saved_w, saved_h) = {
+                        let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+                        (s.window_width, s.window_height)
+                    };
+                    apply_window_mode(&window, compact, always_on_top, saved_w, saved_h);
                 }
                 UserEvent::ApplyAppearance { theme, accent } => {
                     apply_dwm_attributes(win_hwnd, &theme, &accent);
