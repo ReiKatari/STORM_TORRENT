@@ -1599,7 +1599,6 @@ impl TorrentEngine {
         match self.http_client.get(&endpoint).send().await {
             Ok(resp) => {
                 if resp.status().is_success() {
-                    status.connected = true;
                     if let Ok(val) = resp.json::<serde_json::Value>().await {
                         status.version = extract_minerva_version(&val)
                             .or_else(|| Some("STORM MINERVA".to_string()));
@@ -1611,6 +1610,38 @@ impl TorrentEngine {
                             .unwrap_or(0);
                     } else {
                         status.version = Some("STORM MINERVA".to_string());
+                    }
+
+                    let torrent_status_url = format!("{base_url}/api/torrent/status");
+                    match self.http_client.get(&torrent_status_url).send().await {
+                        Ok(ts_resp) => {
+                            if ts_resp.status().is_success() {
+                                if let Ok(ts_val) = ts_resp.json::<serde_json::Value>().await {
+                                    let (connected, err_msg) =
+                                        evaluate_minerva_torrent_status(&ts_val);
+                                    status.connected = connected;
+                                    status.error = err_msg;
+                                } else {
+                                    status.connected = false;
+                                    status.error = Some(
+                                        "STORM MINERVA /api/torrent/status returned invalid JSON"
+                                            .to_string(),
+                                    );
+                                }
+                            } else {
+                                status.connected = false;
+                                status.error = Some(format!(
+                                    "STORM MINERVA reachable, /api/torrent/status HTTP {}",
+                                    ts_resp.status()
+                                ));
+                            }
+                        }
+                        Err(err) => {
+                            status.connected = false;
+                            status.error = Some(format!(
+                                "STORM MINERVA reachable, /api/torrent/status error: {err}"
+                            ));
+                        }
                     }
                 } else {
                     status.error = Some(format!("HTTP {}", resp.status()));
@@ -1702,9 +1733,7 @@ impl TorrentEngine {
         }
 
         let mut status = self.check_minerva_status().await;
-        status.connected = true;
         status.last_sync = Some(Utc::now().timestamp());
-        status.error = None;
         if let Some(ver) = token_version {
             if status.version.as_deref().unwrap_or("STORM MINERVA") == "STORM MINERVA" {
                 status.version = Some(ver);
@@ -1713,7 +1742,18 @@ impl TorrentEngine {
             status.version = Some("STORM MINERVA".to_string());
         }
         *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
-        self.log("info", format!("Synced Web Remote settings to Minerva ({base_url})"));
+        if status.connected {
+            self.log("info", format!("Synced Web Remote settings to Minerva ({base_url})"));
+        } else {
+            let reason = status
+                .error
+                .as_deref()
+                .unwrap_or("STORM MINERVA reachable, waiting for sync");
+            self.log(
+                "warn",
+                format!("Sent Web Remote settings to Minerva ({base_url}), status not connected: {reason}"),
+            );
+        }
         let _ = self.notify_tx.send(());
         Ok(status)
     }
@@ -2667,6 +2707,48 @@ fn extract_minerva_version(val: &serde_json::Value) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+fn evaluate_minerva_torrent_status(val: &serde_json::Value) -> (bool, Option<String>) {
+    let connected = val
+        .get("connected")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let client_type = val
+        .get("clientType")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let remote_error = val
+        .get("error")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if connected && client_type == "storm_torrent" {
+        return (true, None);
+    }
+
+    if client_type != "storm_torrent" {
+        if client_type.is_empty() {
+            return (
+                false,
+                Some("STORM MINERVA reachable, waiting for sync".to_string()),
+            );
+        }
+        return (
+            false,
+            Some(format!(
+                "STORM MINERVA reachable, active client is {client_type} (connected={connected})"
+            )),
+        );
+    }
+
+    let msg = match remote_error {
+        Some(err) => format!("STORM MINERVA reachable, waiting for sync ({err})"),
+        None => "STORM MINERVA reachable, waiting for sync".to_string(),
+    };
+    (false, Some(msg))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2706,5 +2788,41 @@ mod tests {
         assert_eq!(extract_minerva_version(&with_srv).as_deref(), Some("1.1.9"));
         let no_ver = serde_json::json!({ "status": "ok", "service": "STORM MINERVA" });
         assert_eq!(extract_minerva_version(&no_ver), None);
+    }
+
+    #[test]
+    fn evaluate_minerva_torrent_status_enforces_two_way_truth() {
+        let ok = serde_json::json!({
+            "connected": true,
+            "clientType": "storm_torrent"
+        });
+        assert_eq!(evaluate_minerva_torrent_status(&ok), (true, None));
+
+        let wrong_client = serde_json::json!({
+            "connected": true,
+            "clientType": "qbittorrent"
+        });
+        let (conn, err) = evaluate_minerva_torrent_status(&wrong_client);
+        assert!(!conn);
+        assert!(err.unwrap().contains("qbittorrent"));
+
+        let disconnected = serde_json::json!({
+            "connected": false,
+            "clientType": "storm_torrent",
+            "error": "auth failed"
+        });
+        let (conn2, err2) = evaluate_minerva_torrent_status(&disconnected);
+        assert!(!conn2);
+        let msg2 = err2.unwrap();
+        assert!(msg2.contains("waiting for sync"));
+        assert!(msg2.contains("auth failed"));
+
+        let empty = serde_json::json!({});
+        let (conn3, err3) = evaluate_minerva_torrent_status(&empty);
+        assert!(!conn3);
+        assert_eq!(
+            err3.as_deref(),
+            Some("STORM MINERVA reachable, waiting for sync")
+        );
     }
 }

@@ -12,7 +12,7 @@
       health_ram: "Память процесса",
       kpi_traffic: "Трафик сессии",
       detail_first_last: "Сначала первый и последний фрагмент",
-      detail_limits: "Лимиты (KiB/s):",
+      detail_limits: "Лимиты (КБ/с):",
       boost_trackers: "Ускорить трекерами",
       reannounce: "Переанонс",
       copy_hash: "Копировать хеш",
@@ -766,14 +766,14 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "1.0.0";
+    const ver = appState.version || "1.0.1";
     document.getElementById("titleText").textContent = `STORM TORRENT ${ver}`;
 
     const dl = appState.total_dl_bps || 0;
     const ul = appState.total_up_bps || 0;
     const dht = appState.dht_nodes || 0;
     document.getElementById("titleLiveStats").textContent =
-      `DL ${formatSpeed(dl)} | UL ${formatSpeed(ul)} | DHT ${dht}`;
+      `↓ ${formatSpeed(dl)} | ↑ ${formatSpeed(ul)} | DHT ${dht}`;
 
     const iconSrc = appState.app_icon_data_uri || "/icon.png";
     const tIcon = document.getElementById("titleIcon");
@@ -813,8 +813,8 @@
     const s = appState.settings || {};
     const effDlLim = s.alt_speed_enabled ? s.alt_dl_limit_kib : s.dl_limit_kib;
     const effUlLim = s.alt_speed_enabled ? s.alt_up_limit_kib : s.up_limit_kib;
-    document.getElementById("kpiDlSub").textContent = effDlLim > 0 ? `${trEx("dl_limit_label")}: ${effDlLim} KiB/s` : tr("unlimited_hint");
-    document.getElementById("kpiUlSub").textContent = effUlLim > 0 ? `${trEx("ul_limit_label")}: ${effUlLim} KiB/s` : tr("unlimited_hint");
+    document.getElementById("kpiDlSub").textContent = effDlLim > 0 ? `${trEx("dl_limit_label")}: ${effDlLim} ${tr("unit_kbps")}` : tr("unlimited_hint");
+    document.getElementById("kpiUlSub").textContent = effUlLim > 0 ? `${trEx("ul_limit_label")}: ${effUlLim} ${tr("unit_kbps")}` : tr("unlimited_hint");
 
     document.getElementById("kpiActiveTorrents").textContent = `${activeCount} / ${torrents.length}`;
     document.getElementById("kpiPeersSub").textContent = `${tr("kpi_peers_connected")}: ${peersSum}`;
@@ -925,8 +925,7 @@
 
     // Engine Health & MINERVA footer
     const sys = appState.system || {};
-    const ramMb = ((sys.process_memory_bytes || 0) / (1024 * 1024)).toFixed(1);
-    document.getElementById("healthRam").textContent = `${ramMb} MB`;
+    document.getElementById("healthRam").textContent = formatBytes(sys.process_memory_bytes || 0);
     document.getElementById("healthDht").textContent = String(appState.dht_nodes || 0);
     let activePeers = 0;
     for (let i = 0; i < torrents.length; i += 1) {
@@ -1473,7 +1472,7 @@
     document.getElementById("setNotifyComplete").checked = s.notify_on_complete !== false;
     document.getElementById("setCheckUpdates").checked = s.check_updates !== false;
 
-    const ver = appState.version || "1.0.0";
+    const ver = appState.version || "1.0.1";
     document.getElementById("badgeSystemVersion").textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
     document.getElementById("lblUpdateStatusText").textContent = upd.update_available && upd.latest_version
@@ -1711,6 +1710,10 @@
     if (selectedHash && !valid.has(selectedHash)) {
       selectedHash = selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null;
       currentDetail = null;
+      if (!selectedHash) {
+        const drawer = document.getElementById("detailsDrawer");
+        if (drawer) drawer.classList.add("collapsed");
+      }
     }
 
     renderAll();
@@ -1943,10 +1946,16 @@
       selectedHashes.clear();
       selectedHashes.add(hash);
     }
-    selectedHash = hash;
+    selectedHash = selectedHashes.has(hash)
+      ? hash
+      : (selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null);
+    const drawer = document.getElementById("detailsDrawer");
+    if (drawer) {
+      drawer.classList.toggle("collapsed", !selectedHash);
+    }
     renderToolbarState();
     renderTorrentsList();
-    sendIpc("get_torrent_detail", { hash });
+    if (selectedHash) sendIpc("get_torrent_detail", { hash: selectedHash });
     renderDetailsDrawer();
   }
 

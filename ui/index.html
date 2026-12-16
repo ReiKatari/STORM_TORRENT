@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 1.0.0</title>
+  <title>STORM TORRENT 1.0.1</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -275,7 +275,7 @@
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 1.0.0</span>
+        <span class="title-text" id="titleText">STORM TORRENT 1.0.1</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -291,7 +291,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">1.0.0</span>
+          <span id="updatePillText">1.0.1</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -440,7 +440,7 @@
           <div class="sidebar-status-card">
             <div class="sidebar-status-row">
               <span id="lblHealthRam">Память процесса</span>
-              <strong id="healthRam" class="tabular">0 MB</strong>
+              <strong id="healthRam" class="tabular">0 МБ</strong>
             </div>
             <div class="sidebar-status-row">
               <span data-i18n="session_dht_nodes">Узлы DHT</span>
@@ -452,7 +452,7 @@
             </div>
             <div class="sidebar-status-row">
               <span data-i18n="session_free_space">Свободно на диске</span>
-              <strong id="healthDiskFree" class="tabular">0 GB</strong>
+              <strong id="healthDiskFree" class="tabular">0 ГБ</strong>
             </div>
             <button class="minerva-footer-pill" id="sidebarMinervaPill" type="button">
               <span class="minerva-footer-left">
@@ -595,8 +595,8 @@
               </div>
               <div class="stat-body">
                 <div class="stat-label" data-i18n="kpi_download_speed">Скорость загрузки</div>
-                <div class="stat-value" id="kpiDlSpeed">0 B/s</div>
-                <div class="stat-sub" id="kpiDlSub">0 B</div>
+                <div class="stat-value" id="kpiDlSpeed">0 Б/с</div>
+                <div class="stat-sub" id="kpiDlSub">0 Б</div>
               </div>
             </div>
 
@@ -610,8 +610,8 @@
               </div>
               <div class="stat-body">
                 <div class="stat-label" data-i18n="kpi_upload_speed">Скорость отдачи</div>
-                <div class="stat-value" id="kpiUlSpeed">0 B/s</div>
-                <div class="stat-sub" id="kpiUlSub">0 B</div>
+                <div class="stat-value" id="kpiUlSpeed">0 Б/с</div>
+                <div class="stat-sub" id="kpiUlSub">0 Б</div>
               </div>
             </div>
 
@@ -638,7 +638,7 @@
               </div>
               <div class="stat-body">
                 <div class="stat-label" id="lblKpiTraffic">Трафик сессии</div>
-                <div class="stat-value" id="kpiSessionTraffic">0 B / 0 B</div>
+                <div class="stat-value" id="kpiSessionTraffic">0 Б / 0 Б</div>
                 <div class="stat-sub" id="kpiSessionRatio">0.00</div>
               </div>
             </div>
@@ -654,12 +654,12 @@
                 <span class="legend-item">
                   <span class="legend-dot dl"></span>
                   <span data-i18n="chart_download">Загрузка</span>:
-                  <strong id="chartDlLive">0 B/s</strong>
+                  <strong id="chartDlLive">0 Б/с</strong>
                 </span>
                 <span class="legend-item">
                   <span class="legend-dot ul"></span>
                   <span data-i18n="chart_upload">Отдача</span>:
-                  <strong id="chartUlLive">0 B/s</strong>
+                  <strong id="chartUlLive">0 Б/с</strong>
                 </span>
                 <button class="btn-icon-sm" id="btnCollapseChart" type="button" title="Collapse Graph">
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -727,7 +727,7 @@
         </main>
 
         <!-- Resizable & Collapsible Bottom Details Drawer -->
-        <section class="details-drawer" id="detailsDrawer">
+        <section class="details-drawer collapsed" id="detailsDrawer">
           <div class="details-resizer" id="detailsResizer"></div>
           <div class="details-header">
             <div class="details-tabs" id="detailsTabs">
@@ -786,9 +786,9 @@
                     </label>
                   </div>
                   <div class="detail-actions-group">
-                    <span class="form-label" id="lblDetailLimits">Лимиты (KiB/s):</span>
-                    <input class="storm-input detail-limit-input" id="inpDetailDlLimit" type="number" min="0" placeholder="DL 0"/>
-                    <input class="storm-input detail-limit-input" id="inpDetailUlLimit" type="number" min="0" placeholder="UL 0"/>
+                    <span class="form-label" id="lblDetailLimits">Лимиты (КБ/с):</span>
+                    <input class="storm-input detail-limit-input" id="inpDetailDlLimit" type="number" min="0" placeholder="↓ 0"/>
+                    <input class="storm-input detail-limit-input" id="inpDetailUlLimit" type="number" min="0" placeholder="↑ 0"/>
                     <button class="btn-3d btn-primary btn-sm" id="btnApplyDetailLimits" type="button" data-i18n="btn_save">Сохранить</button>
                   </div>
                 </div>
@@ -1176,19 +1176,19 @@
         <div class="settings-panel" id="stabSpeed">
           <div class="settings-grid">
             <div class="form-row">
-              <label class="form-label" data-i18n="setting_dl_limit">Глобальный лимит загрузки (KiB/s)</label>
+              <label class="form-label" data-i18n="setting_dl_limit">Глобальный лимит загрузки (КБ/с)</label>
               <input class="storm-input" id="setDlLimit" type="number" min="0"/>
             </div>
             <div class="form-row">
-              <label class="form-label" data-i18n="setting_ul_limit">Глобальный лимит отдачи (KiB/s)</label>
+              <label class="form-label" data-i18n="setting_ul_limit">Глобальный лимит отдачи (КБ/с)</label>
               <input class="storm-input" id="setUlLimit" type="number" min="0"/>
             </div>
             <div class="form-row">
-              <label class="form-label" data-i18n="setting_alt_dl_limit">Альтернативный лимит загрузки (KiB/s)</label>
+              <label class="form-label" data-i18n="setting_alt_dl_limit">Альтернативный лимит загрузки (КБ/с)</label>
               <input class="storm-input" id="setAltDlLimit" type="number" min="0"/>
             </div>
             <div class="form-row">
-              <label class="form-label" data-i18n="setting_alt_ul_limit">Альтернативный лимит отдачи (KiB/s)</label>
+              <label class="form-label" data-i18n="setting_alt_ul_limit">Альтернативный лимит отдачи (КБ/с)</label>
               <input class="storm-input" id="setAltUlLimit" type="number" min="0"/>
             </div>
           </div>
@@ -1484,7 +1484,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 1.0.0</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 1.0.1</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <button class="btn-3d btn-ghost btn-sm" id="btnCheckUpdates" type="button">Проверить обновления</button>

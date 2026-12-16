@@ -1083,13 +1083,20 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let c = ctrl.clone();
             ctrl.rt.spawn(async move {
                 match c.engine.sync_to_minerva().await {
-                    Ok(_) => {
-                        let txt = if c.lang() == "ru" {
-                            "Настройки синхронизированы с STORM MINERVA"
+                    Ok(status) => {
+                        if status.connected {
+                            let txt = if c.lang() == "ru" {
+                                "Настройки синхронизированы с STORM MINERVA"
+                            } else {
+                                "Synced with STORM MINERVA"
+                            };
+                            c.send_toast("success", txt);
                         } else {
-                            "Synced with STORM MINERVA"
-                        };
-                        c.send_toast("success", txt);
+                            let err_txt = status
+                                .error
+                                .unwrap_or_else(|| "STORM MINERVA reachable, waiting for sync".to_string());
+                            c.send_toast("error", err_txt);
+                        }
                     }
                     Err(err) => c.send_toast("error", format!("{err:#}")),
                 }
