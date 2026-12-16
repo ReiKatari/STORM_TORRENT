@@ -1,0 +1,1021 @@
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::io::Write;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::ptr;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use chrono::Local;
+use qrcode::render::svg;
+use qrcode::QrCode;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use windows_sys::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, LocalFree,
+};
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::Security::Cryptography::{
+    CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
+    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+};
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::UI::Shell::{
+    SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellExecuteW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+use crate::models::{AppSettings, EngineMetaStore};
+
+static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn io_lock() -> &'static Mutex<()> {
+    STORAGE_IO_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn portable_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let parent = exe.parent()?;
+    if parent.join(".portable").exists() {
+        Some(parent.join("data"))
+    } else {
+        None
+    }
+}
+
+pub fn app_data_dir() -> PathBuf {
+    let dir = if let Some(portable) = portable_data_dir() {
+        portable
+    } else {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("STORM TORRENT")
+    };
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn webview_data_dir() -> PathBuf {
+    let dir = if let Some(portable) = portable_data_dir() {
+        portable.join("WebView2")
+    } else {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("STORM TORRENT").join("WebView2"))
+            .unwrap_or_else(|| app_data_dir().join("WebView2"))
+    };
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn default_download_dir() -> PathBuf {
+    let base = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let drive = std::env::var_os("HOMEDRIVE")?;
+            let path = std::env::var_os("HOMEPATH")?;
+            let mut full = PathBuf::from(drive);
+            full.push(path);
+            Some(full)
+        })
+        .unwrap_or_else(|| app_data_dir());
+    let dir = base.join("Downloads").join("STORM TORRENT");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn detect_os_language() -> String {
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    let primary = lang_id & 0x03FF;
+    match primary {
+        0x19 => "ru",
+        0x07 => "de",
+        0x0C => "fr",
+        0x04 => "zh",
+        0x12 => "ko",
+        0x11 => "ja",
+        0x0A => "es",
+        0x10 => "it",
+        0x16 => "pt",
+        0x39 => "hi",
+        _ => "en",
+    }
+    .to_string()
+}
+
+fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn path_to_wide(path: &Path) -> Vec<u16> {
+    path.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+fn str_to_wide(s: &str) -> Vec<u16> {
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+pub fn load_settings() -> AppSettings {
+    load_settings_in_dir(&app_data_dir())
+}
+
+pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+    save_settings_in_dir(&app_data_dir(), settings)
+}
+
+pub fn load_meta_store() -> EngineMetaStore {
+    load_meta_store_in_dir(&app_data_dir())
+}
+
+pub fn save_meta_store(meta: &EngineMetaStore) -> Result<(), String> {
+    save_meta_store_in_dir(&app_data_dir(), meta)
+}
+
+fn decrypt_settings_secrets(settings: &mut AppSettings) {
+    if !settings.web_password.is_empty() {
+        settings.web_password = dpapi_decrypt(&settings.web_password).unwrap_or_default();
+    }
+    if !settings.web_pin.is_empty() {
+        settings.web_pin = dpapi_decrypt(&settings.web_pin).unwrap_or_default();
+    }
+    settings.web_password_set = !settings.web_password.is_empty();
+    settings.web_pin_set = !settings.web_pin.is_empty();
+}
+
+fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, String> {
+    let mut persisted = settings.clone();
+    if !persisted.web_password.is_empty() {
+        persisted.web_password = dpapi_encrypt(&persisted.web_password)?;
+    }
+    if !persisted.web_pin.is_empty() {
+        persisted.web_pin = dpapi_encrypt(&persisted.web_pin)?;
+    }
+    persisted.web_password_set = !settings.web_password.is_empty();
+    persisted.web_pin_set = !settings.web_pin.is_empty();
+    Ok(persisted)
+}
+
+fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
+    decrypt_settings_secrets(&mut settings);
+    if settings.download_dir.trim().is_empty() {
+        settings.download_dir = default_download_dir().to_string_lossy().to_string();
+    }
+    settings
+}
+
+fn load_settings_in_dir(dir: &Path) -> AppSettings {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("settings.json");
+    let tmp = append_suffix(&path, ".tmp");
+    let bak = append_suffix(&path, ".bak");
+
+    if let Ok(parsed) = read_and_parse_json::<AppSettings>(&path) {
+        if !bak.exists() {
+            let _ = write_json_atomic(&bak, &parsed);
+        }
+        return normalize_loaded_settings(parsed);
+    }
+
+    let existed_corrupt = path.exists();
+    if existed_corrupt {
+        let _ = quarantine_corrupt_file(&path, "settings");
+    }
+
+    for candidate in [&tmp, &bak] {
+        if let Ok(parsed) = read_and_parse_json::<AppSettings>(candidate) {
+            let _ = write_json_atomic(&path, &parsed);
+            return normalize_loaded_settings(parsed);
+        }
+    }
+
+    let mut def = AppSettings::default();
+    def.language = detect_os_language();
+    def.download_dir = default_download_dir().to_string_lossy().to_string();
+    if !existed_corrupt {
+        let _ = write_json_atomic(&path, &def);
+        let _ = write_json_atomic(&bak, &def);
+    }
+    def
+}
+
+fn save_settings_in_dir(dir: &Path, settings: &AppSettings) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let persisted = encrypt_settings_secrets(settings)?;
+    let path = dir.join("settings.json");
+    let bak = append_suffix(&path, ".bak");
+
+    if let Ok(existing_bytes) = read_bytes_with_retry(&path) {
+        if serde_json::from_slice::<AppSettings>(&existing_bytes).is_ok() {
+            let _ = write_bytes_atomic(&bak, &existing_bytes);
+        }
+    }
+    write_json_atomic(&path, &persisted)?;
+    if !bak.exists() {
+        let _ = write_json_atomic(&bak, &persisted);
+    }
+    Ok(())
+}
+
+fn load_meta_store_in_dir(dir: &Path) -> EngineMetaStore {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("meta.json");
+    let tmp = append_suffix(&path, ".tmp");
+    let bak1 = append_suffix(&path, ".bak");
+    let bak2 = append_suffix(&path, ".bak2");
+
+    if path.exists() {
+        match read_and_parse_json::<EngineMetaStore>(&path) {
+            Ok(meta) => {
+                if !meta.torrents.is_empty() && !bak1.exists() {
+                    let _ = write_json_atomic(&bak1, &meta);
+                }
+                return meta;
+            }
+            Err(_) => {
+                let _ = quarantine_corrupt_file(&path, "meta");
+            }
+        }
+    }
+
+    for candidate in [&tmp, &bak1, &bak2] {
+        if let Ok(meta) = read_and_parse_json::<EngineMetaStore>(candidate) {
+            let _ = write_json_atomic(&path, &meta);
+            if !bak1.exists() || candidate == &tmp {
+                let _ = write_json_atomic(&bak1, &meta);
+            }
+            return meta;
+        }
+    }
+
+    EngineMetaStore::default()
+}
+
+fn save_meta_store_in_dir(dir: &Path, meta: &EngineMetaStore) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("meta.json");
+    let bak1 = append_suffix(&path, ".bak");
+    let bak2 = append_suffix(&path, ".bak2");
+
+    if let Ok(existing_bytes) = read_bytes_with_retry(&path) {
+        if serde_json::from_slice::<EngineMetaStore>(&existing_bytes).is_ok() {
+            if let Ok(bak1_bytes) = read_bytes_with_retry(&bak1) {
+                if serde_json::from_slice::<EngineMetaStore>(&bak1_bytes).is_ok() {
+                    let _ = write_bytes_atomic(&bak2, &bak1_bytes);
+                }
+            }
+            let _ = write_bytes_atomic(&bak1, &existing_bytes);
+        }
+    }
+
+    write_json_atomic(&path, meta)?;
+    if !bak1.exists() {
+        let _ = write_json_atomic(&bak1, meta);
+    }
+    Ok(())
+}
+
+fn quarantine_corrupt_file(path: &Path, prefix: &str) -> Option<PathBuf> {
+    let bytes = read_bytes_with_retry(path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let parent = path.parent()?;
+    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    let dst = parent.join(format!("{prefix}.corrupt.{stamp}.json"));
+    if write_bytes_atomic(&dst, &bytes).is_ok() {
+        Some(dst)
+    } else {
+        None
+    }
+}
+
+fn read_bytes_with_retry(path: &Path) -> Result<Vec<u8>, String> {
+    let delays_ms = [0u64, 25, 60, 140];
+    let mut last_err = String::new();
+    for delay in delays_ms {
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+        match fs::read(path) {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) => {
+                last_err = format!("Failed to read {}: {e}", path.display());
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
+fn read_string_with_retry(path: &Path) -> Result<String, String> {
+    let bytes = read_bytes_with_retry(path)?;
+    String::from_utf8(bytes).map_err(|e| format!("Invalid UTF-8 in {}: {e}", path.display()))
+}
+
+fn read_and_parse_json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let raw = read_string_with_retry(path)?;
+    if raw.trim().is_empty() {
+        return Err(format!("JSON file {} is empty", path.display()));
+    }
+    serde_json::from_str::<T>(&raw)
+        .map_err(|e| format!("Failed to parse JSON {}: {e}", path.display()))
+}
+
+fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(value)
+        .map_err(|e| format!("Failed to serialize JSON: {e}"))?;
+    write_bytes_atomic(path, json.as_bytes())
+}
+
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
+    }
+    let tmp = append_suffix(path, ".tmp");
+    {
+        let mut file =
+            File::create(&tmp).map_err(|e| format!("Failed to create temp file: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("Failed to write temp file: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("Failed to flush temp file to disk: {e}"))?;
+    }
+    replace_file_atomic(&tmp, path)
+}
+
+fn replace_file_atomic(tmp: &Path, dst: &Path) -> Result<(), String> {
+    let src_w = path_to_wide(tmp);
+    let dst_w = path_to_wide(dst);
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    let delays_ms = [0u64, 30, 60, 120, 240, 480];
+    let mut last_err = 0u32;
+
+    for delay in delays_ms {
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+        if ok != 0 {
+            return Ok(());
+        }
+        last_err = unsafe { GetLastError() };
+        if last_err != 5 && last_err != 32 && last_err != 33 {
+            break;
+        }
+    }
+    Err(format!(
+        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+        tmp.display(),
+        dst.display()
+    ))
+}
+
+pub fn dpapi_encrypt(plaintext: &str) -> Result<String, String> {
+    if plaintext.is_empty() {
+        return Ok(String::new());
+    }
+    let mut bytes = plaintext.as_bytes().to_vec();
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len() as u32,
+        pbData: bytes.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            ptr::null(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+
+    if ok == 0 {
+        return Err("DPAPI CryptProtectData failed".to_string());
+    }
+
+    let encrypted = unsafe {
+        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let encoded = B64.encode(slice);
+        LocalFree(out_blob.pbData as _);
+        encoded
+    };
+    Ok(encrypted)
+}
+
+pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
+    if encoded.is_empty() {
+        return Ok(String::new());
+    }
+    let mut cipher = B64
+        .decode(encoded.trim())
+        .map_err(|e| format!("Base64 decode failed: {e}"))?;
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: cipher.len() as u32,
+        pbData: cipher.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+
+    if ok == 0 {
+        return Err("DPAPI CryptUnprotectData failed".to_string());
+    }
+
+    let decrypted = unsafe {
+        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let res = String::from_utf8(slice.to_vec())
+            .map_err(|e| format!("UTF-8 decode failed: {e}"));
+        LocalFree(out_blob.pbData as _);
+        res
+    };
+    decrypted
+}
+
+fn reg_set_sz(subkey: &str, value_name: Option<&str>, data: &str) -> anyhow::Result<()> {
+    let subkey_w = str_to_wide(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey_w.as_ptr(),
+            0,
+            ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            ptr::null(),
+            &mut hkey,
+            ptr::null_mut(),
+        )
+    };
+    if status != ERROR_SUCCESS && status != 0 {
+        anyhow::bail!("RegCreateKeyExW failed for {subkey}: win32 {status}");
+    }
+
+    let name_w = value_name.map(str_to_wide);
+    let name_ptr = name_w.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null());
+    let data_w = str_to_wide(data);
+    let byte_len = (data_w.len() * std::mem::size_of::<u16>()) as u32;
+
+    let set_status = unsafe {
+        RegSetValueExW(
+            hkey,
+            name_ptr,
+            0,
+            REG_SZ,
+            data_w.as_ptr() as *const u8,
+            byte_len,
+        )
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+
+    if set_status != ERROR_SUCCESS && set_status != 0 {
+        anyhow::bail!("RegSetValueExW failed for {subkey}: win32 {set_status}");
+    }
+    Ok(())
+}
+
+fn reg_query_sz(subkey: &str, value_name: Option<&str>) -> Option<String> {
+    let subkey_w = str_to_wide(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey_w.as_ptr(),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+    };
+    if status != ERROR_SUCCESS && status != 0 {
+        return None;
+    }
+
+    let name_w = value_name.map(str_to_wide);
+    let name_ptr = name_w.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null());
+    let mut buf_bytes = 0u32;
+    let mut reg_type = 0u32;
+
+    let q1 = unsafe {
+        RegQueryValueExW(
+            hkey,
+            name_ptr,
+            ptr::null_mut(),
+            &mut reg_type,
+            ptr::null_mut(),
+            &mut buf_bytes,
+        )
+    };
+    if (q1 != ERROR_SUCCESS && q1 != 0) || buf_bytes < 2 {
+        unsafe {
+            RegCloseKey(hkey);
+        }
+        return None;
+    }
+
+    let mut buf = vec![0u16; (buf_bytes as usize + 1) / 2];
+    let q2 = unsafe {
+        RegQueryValueExW(
+            hkey,
+            name_ptr,
+            ptr::null_mut(),
+            &mut reg_type,
+            buf.as_mut_ptr() as *mut u8,
+            &mut buf_bytes,
+        )
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+
+    if q2 != ERROR_SUCCESS && q2 != 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..len]))
+}
+
+fn reg_delete_value(subkey: &str, value_name: &str) -> anyhow::Result<()> {
+    let subkey_w = str_to_wide(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey_w.as_ptr(),
+            0,
+            KEY_WRITE,
+            &mut hkey,
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
+    if status != ERROR_SUCCESS && status != 0 {
+        anyhow::bail!("RegOpenKeyExW failed for {subkey}: win32 {status}");
+    }
+
+    let name_w = str_to_wide(value_name);
+    let del_status = unsafe { RegDeleteValueW(hkey, name_w.as_ptr()) };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    if del_status != ERROR_SUCCESS
+        && del_status != 0
+        && del_status != ERROR_FILE_NOT_FOUND
+    {
+        anyhow::bail!("RegDeleteValueW failed for {subkey}\\{value_name}: win32 {del_status}");
+    }
+    Ok(())
+}
+
+pub fn register_file_associations() -> anyhow::Result<()> {
+    let exe = std::env::current_exe()?;
+    let exe_str = exe.to_string_lossy();
+    let icon_value = format!("{exe_str},0");
+    let cmd_value = format!("\"{exe_str}\" \"%1\"");
+
+    // Register magnet: URI scheme in HKCU\Software\Classes\magnet
+    reg_set_sz(r"Software\Classes\magnet", None, "URL:Magnet Protocol")?;
+    reg_set_sz(r"Software\Classes\magnet", Some("URL Protocol"), "")?;
+    reg_set_sz(r"Software\Classes\magnet\DefaultIcon", None, &icon_value)?;
+    reg_set_sz(r"Software\Classes\magnet\shell\open\command", None, &cmd_value)?;
+
+    // Register .torrent file association in HKCU\Software\Classes
+    let prog_id = "STORMTORRENT.Torrent";
+    reg_set_sz(r"Software\Classes\.torrent", None, prog_id)?;
+    reg_set_sz(
+        &format!(r"Software\Classes\{prog_id}"),
+        None,
+        "STORM TORRENT File",
+    )?;
+    reg_set_sz(
+        &format!(r"Software\Classes\{prog_id}\DefaultIcon"),
+        None,
+        &icon_value,
+    )?;
+    reg_set_sz(
+        &format!(r"Software\Classes\{prog_id}\shell\open\command"),
+        None,
+        &cmd_value,
+    )?;
+
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
+    }
+    Ok(())
+}
+
+pub fn check_file_associations() -> (bool, bool) {
+    let exe_lower = std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().to_lowercase())
+        .unwrap_or_else(|| "storm torrent.exe".to_string());
+
+    let matches_exe = |cmd: Option<String>| -> bool {
+        let Some(c) = cmd else {
+            return false;
+        };
+        let lower = c.to_lowercase();
+        lower.contains(&exe_lower) || lower.contains("storm torrent.exe")
+    };
+
+    let magnet_ok = matches_exe(reg_query_sz(
+        r"Software\Classes\magnet\shell\open\command",
+        None,
+    ));
+
+    let torrent_ok = match reg_query_sz(r"Software\Classes\.torrent", None) {
+        Some(prog_id) if !prog_id.trim().is_empty() => matches_exe(reg_query_sz(
+            &format!(r"Software\Classes\{}\shell\open\command", prog_id.trim()),
+            None,
+        )),
+        _ => false,
+    };
+
+    (magnet_ok, torrent_ok)
+}
+
+pub fn set_autostart(enabled: bool, minimized: bool) -> anyhow::Result<()> {
+    let run_key = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    let value_name = "STORM TORRENT";
+    if enabled {
+        let exe = std::env::current_exe()?;
+        let cmd = if minimized {
+            format!("\"{}\" --minimized", exe.to_string_lossy())
+        } else {
+            format!("\"{}\"", exe.to_string_lossy())
+        };
+        reg_set_sz(run_key, Some(value_name), &cmd)?;
+    } else {
+        reg_delete_value(run_key, value_name)?;
+    }
+    Ok(())
+}
+
+pub fn get_lan_ip() -> Option<String> {
+    local_ip_address::local_ip().ok().map(|ip| ip.to_string())
+}
+
+pub fn generate_qr_svg(content: &str) -> String {
+    let Ok(code) = QrCode::new(content.as_bytes()) else {
+        return String::new();
+    };
+    code.render::<svg::Color>()
+        .min_dimensions(180, 180)
+        .dark_color(svg::Color("#111827"))
+        .light_color(svg::Color("#FFFFFF"))
+        .build()
+}
+
+pub fn disk_space_info(path: &str) -> (u64, u64) {
+    let mut candidate = PathBuf::from(path.trim());
+    if candidate.as_os_str().is_empty() {
+        candidate = default_download_dir();
+    }
+    while !candidate.exists() {
+        if !candidate.pop() {
+            break;
+        }
+    }
+    if candidate.as_os_str().is_empty() {
+        return (0, 0);
+    }
+
+    let wide = path_to_wide(&candidate);
+    let mut free_bytes_available = 0u64;
+    let mut total_bytes = 0u64;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free_bytes_available,
+            &mut total_bytes,
+            ptr::null_mut(),
+        )
+    };
+    if ok != 0 {
+        (free_bytes_available, total_bytes)
+    } else {
+        (0, 0)
+    }
+}
+
+#[allow(dead_code)]
+pub fn free_disk_space(path: &str) -> u64 {
+    disk_space_info(path).0
+}
+
+fn run_elevated(file: &str, params: &str) -> anyhow::Result<()> {
+    let op_w = str_to_wide("runas");
+    let file_w = str_to_wide(file);
+    let params_w = str_to_wide(params);
+    let res = unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            op_w.as_ptr(),
+            file_w.as_ptr(),
+            params_w.as_ptr(),
+            ptr::null(),
+            SW_HIDE,
+        )
+    };
+    let code = res as isize;
+    if code <= 32 {
+        anyhow::bail!("ShellExecuteW runas failed for {file}: code {code}");
+    }
+    Ok(())
+}
+
+pub fn is_long_paths_enabled() -> bool {
+    let subkey_w = str_to_wide(r"SYSTEM\CurrentControlSet\Control\FileSystem");
+    let mut hkey: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            subkey_w.as_ptr(),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+    };
+    if status != ERROR_SUCCESS && status != 0 {
+        return false;
+    }
+
+    let name_w = str_to_wide("LongPathsEnabled");
+    let mut reg_type = 0u32;
+    let mut data: u32 = 0;
+    let mut data_len = std::mem::size_of::<u32>() as u32;
+    let q = unsafe {
+        RegQueryValueExW(
+            hkey,
+            name_w.as_ptr(),
+            ptr::null_mut(),
+            &mut reg_type,
+            (&mut data as *mut u32) as *mut u8,
+            &mut data_len,
+        )
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    (q == ERROR_SUCCESS || q == 0) && reg_type == REG_DWORD && data == 1
+}
+
+pub fn enable_windows_long_paths() -> anyhow::Result<()> {
+    let subkey = r"SYSTEM\CurrentControlSet\Control\FileSystem";
+    let subkey_w = str_to_wide(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            subkey_w.as_ptr(),
+            0,
+            KEY_WRITE,
+            &mut hkey,
+        )
+    };
+    if status == ERROR_SUCCESS || status == 0 {
+        let name_w = str_to_wide("LongPathsEnabled");
+        let val: u32 = 1;
+        let bytes = val.to_le_bytes();
+        let set_status = unsafe {
+            RegSetValueExW(
+                hkey,
+                name_w.as_ptr(),
+                0,
+                REG_DWORD,
+                bytes.as_ptr(),
+                bytes.len() as u32,
+            )
+        };
+        unsafe {
+            RegCloseKey(hkey);
+        }
+        if set_status == ERROR_SUCCESS || set_status == 0 {
+            return Ok(());
+        }
+        if set_status != ERROR_ACCESS_DENIED {
+            anyhow::bail!("RegSetValueExW failed for LongPathsEnabled: win32 {set_status}");
+        }
+    } else if status != ERROR_ACCESS_DENIED {
+        anyhow::bail!("RegOpenKeyExW failed for {subkey}: win32 {status}");
+    }
+
+    run_elevated(
+        "reg.exe",
+        r#"add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f"#,
+    )
+}
+
+pub fn check_firewall_exclusions() -> bool {
+    let output = Command::new("netsh")
+        .args(["advfirewall", "firewall", "show", "rule", "name=STORM TORRENT"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    match output {
+        Ok(out) => out.status.success(),
+        Err(_) => false,
+    }
+}
+
+pub fn add_firewall_exclusions(listen_port: u16, web_port: u16) -> anyhow::Result<()> {
+    let exe = std::env::current_exe()?;
+    let exe_str = exe.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        concat!(
+            "netsh advfirewall firewall delete rule name='STORM TORRENT' | Out-Null; ",
+            "netsh advfirewall firewall delete rule name='STORM TORRENT BitTorrent TCP/UDP' | Out-Null; ",
+            "netsh advfirewall firewall delete rule name='STORM TORRENT Web Remote' | Out-Null; ",
+            "netsh advfirewall firewall add rule name='STORM TORRENT' dir=in action=allow program='{exe}' enable=yes | Out-Null; ",
+            "netsh advfirewall firewall add rule name='STORM TORRENT' dir=out action=allow program='{exe}' enable=yes | Out-Null; ",
+            "netsh advfirewall firewall add rule name='STORM TORRENT BitTorrent TCP/UDP' dir=in action=allow protocol=TCP localport={lp} enable=yes | Out-Null; ",
+            "netsh advfirewall firewall add rule name='STORM TORRENT BitTorrent TCP/UDP' dir=in action=allow protocol=UDP localport={lp} enable=yes | Out-Null; ",
+            "netsh advfirewall firewall add rule name='STORM TORRENT Web Remote' dir=in action=allow protocol=TCP localport={wp} enable=yes | Out-Null"
+        ),
+        exe = exe_str,
+        lp = listen_port,
+        wp = web_port
+    );
+    let params = format!("-NoProfile -WindowStyle Hidden -Command \"{script}\"");
+    run_elevated("powershell.exe", &params)
+}
+
+pub fn to_long_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let raw = path.to_string_lossy();
+        if raw.starts_with(r"\\?\") {
+            return path.to_path_buf();
+        }
+        let abs = if path.is_absolute() {
+            path.to_path_buf()
+        } else if let Ok(cwd) = std::env::current_dir() {
+            cwd.join(path)
+        } else {
+            path.to_path_buf()
+        };
+        let norm = abs.to_string_lossy().replace('/', "\\");
+        if norm.len() > 240 && !norm.starts_with(r"\\?\") {
+            if let Some(rest) = norm.strip_prefix(r"\\") {
+                return PathBuf::from(format!(r"\\?\UNC\{rest}"));
+            }
+            return PathBuf::from(format!(r"\\?\{norm}"));
+        }
+        abs
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_path_buf()
+    }
+}
+
+pub fn ensure_dir_long_path(path: &Path) -> std::io::Result<()> {
+    let target = to_long_path(path);
+    fs::create_dir_all(target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempTestDir {
+        path: PathBuf,
+    }
+
+    impl TempTestDir {
+        fn new(label: &str) -> Self {
+            let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let pid = std::process::id();
+            let path = std::env::temp_dir().join(format!(
+                "storm_torrent_storage_test_{label}_{pid}_{seq}"
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create test temp dir");
+            Self { path }
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn dpapi_round_trip_works() {
+        let secret = "s3cr3t-passw0rd-!";
+        let encrypted = dpapi_encrypt(secret).expect("dpapi encrypt");
+        assert_ne!(encrypted, secret);
+        assert!(!encrypted.is_empty());
+        let decrypted = dpapi_decrypt(&encrypted).expect("dpapi decrypt");
+        assert_eq!(decrypted, secret);
+    }
+
+    #[test]
+    fn settings_encrypts_secrets_on_disk_and_recovers_from_bak() {
+        let dir = TempTestDir::new("settings_secrets");
+        let mut s = AppSettings::default();
+        s.theme = "cyberpunk".to_string();
+        s.web_password = "my-web-password".to_string();
+        s.web_pin = "4242".to_string();
+        save_settings_in_dir(&dir.path, &s).expect("save settings");
+
+        let raw_on_disk = fs::read_to_string(dir.path.join("settings.json")).expect("read raw");
+        assert!(!raw_on_disk.contains("my-web-password"));
+        assert!(!raw_on_disk.contains("4242"));
+
+        let loaded = load_settings_in_dir(&dir.path);
+        assert_eq!(loaded.theme, "cyberpunk");
+        assert_eq!(loaded.web_password, "my-web-password");
+        assert_eq!(loaded.web_pin, "4242");
+        assert!(loaded.web_password_set);
+        assert!(loaded.web_pin_set);
+
+        // Corrupt primary and ensure recovery from .bak
+        fs::write(dir.path.join("settings.json"), vec![0u8; 256]).expect("corrupt");
+        let recovered = load_settings_in_dir(&dir.path);
+        assert_eq!(recovered.web_password, "my-web-password");
+        assert_eq!(recovered.web_pin, "4242");
+    }
+
+    #[test]
+    fn meta_store_saves_and_recovers() {
+        let dir = TempTestDir::new("meta_store");
+        let mut meta = EngineMetaStore::default();
+        meta.tags.push("linux".to_string());
+        save_meta_store_in_dir(&dir.path, &meta).expect("save meta");
+
+        fs::write(dir.path.join("meta.json"), "{broken").expect("corrupt meta");
+        let loaded = load_meta_store_in_dir(&dir.path);
+        assert_eq!(loaded.tags, vec!["linux".to_string()]);
+    }
+
+    #[test]
+    fn qr_svg_and_free_space_return_valid_values() {
+        let svg = generate_qr_svg("http://192.168.1.10:18090");
+        assert!(svg.contains("<svg"));
+        let free = free_disk_space("C:\\");
+        assert!(free > 0);
+    }
+
+    #[test]
+    fn to_long_path_adds_extended_prefix_over_240_chars() {
+        let short = PathBuf::from(r"C:\Downloads\short");
+        assert_eq!(to_long_path(&short), short);
+
+        let segment = "a".repeat(60);
+        let deep = PathBuf::from(format!(
+            r"C:\Downloads\{segment}\{segment}\{segment}\{segment}\{segment}"
+        ));
+        let converted = to_long_path(&deep);
+        let s = converted.to_string_lossy();
+        assert!(s.starts_with(r"\\?\C:\Downloads\"));
+    }
+}

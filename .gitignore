@@ -1,0 +1,11 @@
+target/
+Files/
+installer/bin/
+installer/obj/
+installer/Payload.zip
+WORK/
+*.log
+*.pfx
+*.cer
+.portable
+data/

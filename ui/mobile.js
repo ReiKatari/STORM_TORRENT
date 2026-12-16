@@ -1,0 +1,1434 @@
+(() => {
+  "use strict";
+
+  const MOBILE_I18N = {
+    ru: {
+      login_subtitle: "Удалённое управление",
+      login_mode_pass: "Пароль",
+      login_mode_pin: "Быстрый PIN",
+      login_pin_label: "PIN-код доступа",
+      login_btn: "Войти",
+      login_failed: "Неверный логин, пароль или PIN",
+      logout_btn: "Выйти",
+      tab_torrents: "Торренты",
+      tab_stats: "Статистика",
+      stat_ram: "Память процесса",
+      choose_torrent_file: "Выбрать .torrent файл",
+      clear_file: "Очистить",
+      empty_mobile_desc: "Откройте вкладку «Добавить» для Magnet-ссылки или файла .torrent.",
+      stream_btn: "Смотреть",
+      download_btn: "Скачать",
+      no_files: "Метаданные ещё не получены",
+      no_trackers: "Трекеры отсутствуют",
+      no_peers: "Нет подключённых пиров",
+      conn_offline: "ОФФЛАЙН"
+    },
+    en: {
+      login_subtitle: "Remote Control Access",
+      login_mode_pass: "Password",
+      login_mode_pin: "Quick PIN",
+      login_pin_label: "Access PIN",
+      login_btn: "Sign In",
+      login_failed: "Invalid username, password, or PIN",
+      logout_btn: "Sign Out",
+      tab_torrents: "Torrents",
+      tab_stats: "Stats",
+      stat_ram: "Process RAM",
+      choose_torrent_file: "Choose .torrent file",
+      clear_file: "Clear",
+      empty_mobile_desc: "Tap Add below to paste a magnet link or upload a .torrent file.",
+      stream_btn: "Stream",
+      download_btn: "Download",
+      no_files: "Metadata is not resolved yet",
+      no_trackers: "No trackers",
+      no_peers: "No connected peers",
+      conn_offline: "OFFLINE"
+    },
+    de: {
+      login_subtitle: "Fernzugriff",
+      login_mode_pass: "Passwort",
+      login_mode_pin: "Schnell-PIN",
+      login_pin_label: "Zugangs-PIN",
+      login_btn: "Anmelden",
+      login_failed: "Ungültige Zugangsdaten",
+      logout_btn: "Abmelden",
+      tab_torrents: "Torrents",
+      tab_stats: "Statistik",
+      stat_ram: "Prozess-RAM",
+      choose_torrent_file: ".torrent-Datei wählen",
+      clear_file: "Leeren",
+      empty_mobile_desc: "Tippen Sie unten auf Hinzufügen für Magnet-Links oder .torrent-Dateien.",
+      stream_btn: "Stream",
+      download_btn: "Laden",
+      no_files: "Metadaten werden noch geladen",
+      no_trackers: "Keine Tracker",
+      no_peers: "Keine verbundenen Peers",
+      conn_offline: "OFFLINE"
+    },
+    fr: {
+      login_subtitle: "Contrôle à distance",
+      login_mode_pass: "Mot de passe",
+      login_mode_pin: "Code PIN",
+      login_pin_label: "Code PIN",
+      login_btn: "Connexion",
+      login_failed: "Identifiants invalides",
+      logout_btn: "Déconnexion",
+      tab_torrents: "Torrents",
+      tab_stats: "Stats",
+      stat_ram: "RAM du processus",
+      choose_torrent_file: "Choisir un fichier .torrent",
+      clear_file: "Effacer",
+      empty_mobile_desc: "Appuyez sur Ajouter pour coller un lien magnet ou un fichier .torrent.",
+      stream_btn: "Lire",
+      download_btn: "Télécharger",
+      no_files: "Métadonnées en attente",
+      no_trackers: "Aucun tracker",
+      no_peers: "Aucun pair connecté",
+      conn_offline: "HORS LIGNE"
+    },
+    es: {
+      login_subtitle: "Control Remoto",
+      login_mode_pass: "Contraseña",
+      login_mode_pin: "PIN rápido",
+      login_pin_label: "PIN de acceso",
+      login_btn: "Iniciar sesión",
+      login_failed: "Credenciales incorrectas",
+      logout_btn: "Cerrar sesión",
+      tab_torrents: "Torrents",
+      tab_stats: "Estadísticas",
+      stat_ram: "RAM del proceso",
+      choose_torrent_file: "Elegir archivo .torrent",
+      clear_file: "Limpiar",
+      empty_mobile_desc: "Pulsa Añadir para pegar un enlace magnet o subir un .torrent.",
+      stream_btn: "Reproducir",
+      download_btn: "Descargar",
+      no_files: "Metadatos aún no resueltos",
+      no_trackers: "Sin rastreadores",
+      no_peers: "Sin pares conectados",
+      conn_offline: "DESCONECTADO"
+    },
+    it: {
+      login_subtitle: "Controllo Remoto",
+      login_mode_pass: "Password",
+      login_mode_pin: "PIN rapido",
+      login_pin_label: "PIN di accesso",
+      login_btn: "Accedi",
+      login_failed: "Credenziali non valide",
+      logout_btn: "Esci",
+      tab_torrents: "Torrent",
+      tab_stats: "Statistiche",
+      stat_ram: "RAM processo",
+      choose_torrent_file: "Scegli file .torrent",
+      clear_file: "Pulisci",
+      empty_mobile_desc: "Tocca Aggiungi per incollare un link magnet o caricare un .torrent.",
+      stream_btn: "Riproduci",
+      download_btn: "Scarica",
+      no_files: "Metadati non ancora pronti",
+      no_trackers: "Nessun tracker",
+      no_peers: "Nessun peer connesso",
+      conn_offline: "OFFLINE"
+    },
+    pt: {
+      login_subtitle: "Controle Remoto",
+      login_mode_pass: "Senha",
+      login_mode_pin: "PIN rápido",
+      login_pin_label: "PIN de acesso",
+      login_btn: "Entrar",
+      login_failed: "Credenciais inválidas",
+      logout_btn: "Sair",
+      tab_torrents: "Torrents",
+      tab_stats: "Estatísticas",
+      stat_ram: "RAM do processo",
+      choose_torrent_file: "Escolher arquivo .torrent",
+      clear_file: "Limpar",
+      empty_mobile_desc: "Toque em Adicionar para colar um link magnet ou enviar um .torrent.",
+      stream_btn: "Transmitir",
+      download_btn: "Baixar",
+      no_files: "Metadados ainda não resolvidos",
+      no_trackers: "Sem rastreadores",
+      no_peers: "Sem pares conectados",
+      conn_offline: "OFFLINE"
+    },
+    zh: {
+      login_subtitle: "远程控制访问",
+      login_mode_pass: "密码",
+      login_mode_pin: "快捷 PIN",
+      login_pin_label: "访问 PIN",
+      login_btn: "登录",
+      login_failed: "用户名、密码或 PIN 错误",
+      logout_btn: "退出登录",
+      tab_torrents: "种子",
+      tab_stats: "统计",
+      stat_ram: "进程内存",
+      choose_torrent_file: "选择 .torrent 文件",
+      clear_file: "清除",
+      empty_mobile_desc: "点击下方添加按钮粘贴磁力链接或上传 .torrent 文件。",
+      stream_btn: "播放",
+      download_btn: "下载",
+      no_files: "元数据尚未解析",
+      no_trackers: "无 Tracker",
+      no_peers: "无已连接节点",
+      conn_offline: "离线"
+    },
+    ja: {
+      login_subtitle: "リモート操作",
+      login_mode_pass: "パスワード",
+      login_mode_pin: "クイック PIN",
+      login_pin_label: "アクセス PIN",
+      login_btn: "ログイン",
+      login_failed: "認証に失敗しました",
+      logout_btn: "ログアウト",
+      tab_torrents: "トレント",
+      tab_stats: "統計",
+      stat_ram: "プロセス RAM",
+      choose_torrent_file: ".torrent ファイルを選択",
+      clear_file: "クリア",
+      empty_mobile_desc: "下の追加タブからマグネットリンクまたは .torrent ファイルを追加できます。",
+      stream_btn: "再生",
+      download_btn: "保存",
+      no_files: "メタデータ取得中",
+      no_trackers: "トラッカーなし",
+      no_peers: "接続ピアなし",
+      conn_offline: "オフライン"
+    },
+    ko: {
+      login_subtitle: "원격 제어 접속",
+      login_mode_pass: "비밀번호",
+      login_mode_pin: "빠른 PIN",
+      login_pin_label: "접속 PIN",
+      login_btn: "로그인",
+      login_failed: "잘못된 로그인 정보입니다",
+      logout_btn: "로그아웃",
+      tab_torrents: "토렌트",
+      tab_stats: "통계",
+      stat_ram: "프로세스 RAM",
+      choose_torrent_file: ".torrent 파일 선택",
+      clear_file: "지우기",
+      empty_mobile_desc: "아래 추가 탭에서 마그넷 링크나 .torrent 파일을 추가하세요.",
+      stream_btn: "스트림",
+      download_btn: "다운로드",
+      no_files: "메타데이터 확인 중",
+      no_trackers: "트래커 없음",
+      no_peers: "연결된 피어 없음",
+      conn_offline: "오프라인"
+    },
+    hi: {
+      login_subtitle: "रिमोट कंट्रोल एक्सेस",
+      login_mode_pass: "पासवर्ड",
+      login_mode_pin: "त्वरित PIN",
+      login_pin_label: "एक्सेस PIN",
+      login_btn: "साइन इन",
+      login_failed: "अमान्य उपयोगकर्ता नाम, पासवर्ड या PIN",
+      logout_btn: "साइन आउट",
+      tab_torrents: "टोरेंट",
+      tab_stats: "आँकड़े",
+      stat_ram: "प्रोसेस RAM",
+      choose_torrent_file: ".torrent फ़ाइल चुनें",
+      clear_file: "साफ़ करें",
+      empty_mobile_desc: "मैग्नेट लिंक या .torrent फ़ाइल जोड़ने के लिए नीचे जोड़ें पर टैप करें।",
+      stream_btn: "स्ट्रीम",
+      download_btn: "डाउनलोड",
+      no_files: "मेटाडेटा अभी उपलब्ध नहीं है",
+      no_trackers: "कोई ट्रैकर नहीं",
+      no_peers: "कोई पीयर कनेक्ट नहीं है",
+      conn_offline: "ऑफ़लाइन"
+    }
+  };
+
+  const state = {
+    appState: null,
+    activeTab: "torrents",
+    filter: "all",
+    search: "",
+    selectedHash: null,
+    detailTab: "files",
+    detailData: null,
+    eventSource: null,
+    pollTimer: null,
+    detailTimer: null,
+    authEnabled: false,
+    loginMode: "password",
+    pendingFile: null,
+    inspectPreview: null,
+    stormAnimId: null,
+    settingsDirty: false
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function tr(key) {
+    const lang = window.STORM_CURRENT_LANG || "en";
+    if (typeof window.STORM_TR === "function") {
+      const val = window.STORM_TR(key, lang);
+      if (val && val !== key) return val;
+    }
+    const m = MOBILE_I18N[lang] || MOBILE_I18N.en;
+    return m[key] || MOBILE_I18N.en[key] || key;
+  }
+
+  function mtr(key) {
+    const lang = window.STORM_CURRENT_LANG || "en";
+    const m = MOBILE_I18N[lang] || MOBILE_I18N.en;
+    return m[key] || MOBILE_I18N.en[key] || key;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function hexToRgb(hex) {
+    const clean = String(hex || "#8B5CF6").replace("#", "");
+    if (clean.length !== 6) return "139, 92, 246";
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return "139, 92, 246";
+    return `${r}, ${g}, ${b}`;
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} ${tr("unit_bytes")}`;
+    const units = ["unit_kb", "unit_mb", "unit_gb", "unit_tb"];
+    let val = n;
+    let idx = -1;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx += 1;
+    }
+    return `${val >= 100 ? val.toFixed(0) : val >= 10 ? val.toFixed(1) : val.toFixed(2)} ${tr(units[idx])}`;
+  }
+
+  function formatSpeed(bps) {
+    return `${formatBytes(bps)}/s`;
+  }
+
+  function formatEta(secs) {
+    if (secs === null || secs === undefined || secs >= 8640000) return "-";
+    const s = Math.max(0, Math.floor(Number(secs)));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${s % 60}s`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h ${m % 60}m`;
+    const d = Math.floor(h / 24);
+    return `${d}d ${h % 24}h`;
+  }
+
+  function showToast(msg, isError = false) {
+    const box = $("toast-container");
+    if (!box) return;
+    const el = document.createElement("div");
+    el.className = `toast${isError ? " error" : ""}`;
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 2800);
+  }
+
+  function applyThemeAndAccent(theme, accent) {
+    const body = document.body;
+    const validThemes = (window.STORM_THEMES || []).map((t) => t.id);
+    const t = validThemes.includes(theme) ? theme : "midnight";
+    body.className = `theme-${t}`;
+
+    const acc = accent || "#8B5CF6";
+    document.documentElement.style.setProperty("--accent", acc);
+    document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", acc);
+
+    if (t === "storm") {
+      startStormCanvas();
+    } else {
+      stopStormCanvas();
+    }
+
+    renderSettingsPickers();
+  }
+
+  function applyLanguage(lang) {
+    window.STORM_CURRENT_LANG = lang || "en";
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = tr(el.getAttribute("data-i18n"));
+    });
+    document.querySelectorAll("[data-m]").forEach((el) => {
+      el.textContent = mtr(el.getAttribute("data-m"));
+    });
+    const searchEl = $("torrent-search");
+    if (searchEl) searchEl.placeholder = tr("search_placeholder");
+    const urlsEl = $("add-urls");
+    if (urlsEl) urlsEl.placeholder = tr("add_magnet_placeholder");
+    const saveEl = $("add-save-path");
+    if (saveEl) saveEl.placeholder = tr("add_save_path");
+    updateConnectionBadge(Boolean(state.appState));
+  }
+
+  function updateConnectionBadge(online) {
+    const dot = $("conn-dot");
+    const lbl = $("conn-label");
+    if (dot) dot.classList.toggle("offline", !online);
+    if (lbl) lbl.textContent = online ? tr("live_status") : mtr("conn_offline");
+  }
+
+  // Storm Canvas animation (for theme-storm)
+  function startStormCanvas() {
+    if (state.stormAnimId) return;
+    const canvas = $("storm-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const drops = Array.from({ length: 48 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      len: 12 + Math.random() * 18,
+      spd: 0.008 + Math.random() * 0.012
+    }));
+
+    function frame() {
+      const w = (canvas.width = window.innerWidth);
+      const h = (canvas.height = window.innerHeight);
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = "rgba(148, 197, 255, 0.22)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (const d of drops) {
+        const px = d.x * w;
+        const py = d.y * h;
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - 3, py + d.len);
+        d.y += d.spd;
+        if (d.y > 1.05) {
+          d.y = -0.05;
+          d.x = Math.random();
+        }
+      }
+      ctx.stroke();
+      state.stormAnimId = requestAnimationFrame(frame);
+    }
+    state.stormAnimId = requestAnimationFrame(frame);
+  }
+
+  function stopStormCanvas() {
+    if (state.stormAnimId) {
+      cancelAnimationFrame(state.stormAnimId);
+      state.stormAnimId = null;
+    }
+  }
+
+  // ============================================================================
+  // Auth & Connection Lifecycle
+  // ============================================================================
+
+  function showLoginOverlay(show) {
+    $("login-overlay").classList.toggle("hidden", !show);
+    if (show) {
+      stopStreams();
+      updateConnectionBadge(false);
+    }
+  }
+
+  async function apiFetch(url, opts = {}) {
+    const res = await fetch(url, { credentials: "same-origin", ...opts });
+    if (res.status === 403) {
+      state.authEnabled = true;
+      $("btn-logout").classList.remove("hidden");
+      showLoginOverlay(true);
+      throw new Error("AUTH_REQUIRED");
+    }
+    return res;
+  }
+
+  async function bootstrap() {
+    initStaticPickers();
+    bindEvents();
+    applyLanguage(navigator.language?.slice(0, 2) || "en");
+
+    try {
+      const infoRes = await fetch("/api/storm/info", { credentials: "same-origin" });
+      if (infoRes.ok) {
+        const info = await infoRes.json();
+        if (info.auth_required) {
+          state.authEnabled = true;
+          $("btn-logout").classList.remove("hidden");
+          showLoginOverlay(true);
+          return;
+        }
+      }
+    } catch (_) {
+      // Proceed to state fetch
+    }
+
+    const ok = await fetchFullState();
+    if (ok) {
+      connectSse();
+    }
+  }
+
+  async function fetchFullState() {
+    try {
+      const res = await apiFetch("/api/storm/state");
+      if (!res.ok) return false;
+      const data = await res.json();
+      onStateUpdate(data);
+      return true;
+    } catch (e) {
+      if (e.message !== "AUTH_REQUIRED") {
+        updateConnectionBadge(false);
+      }
+      return false;
+    }
+  }
+
+  function connectSse() {
+    stopStreams();
+    if (typeof EventSource === "undefined") {
+      startPollingFallback();
+      return;
+    }
+
+    const es = new EventSource("/api/storm/stream");
+    state.eventSource = es;
+
+    es.onopen = () => {
+      updateConnectionBadge(true);
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+      }
+    };
+
+    es.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        onStateUpdate(data);
+      } catch (_) {}
+    };
+
+    es.onerror = () => {
+      updateConnectionBadge(false);
+      es.close();
+      state.eventSource = null;
+      startPollingFallback();
+    };
+  }
+
+  function startPollingFallback() {
+    if (state.pollTimer) return;
+    let ticks = 0;
+    state.pollTimer = setInterval(async () => {
+      ticks += 1;
+      const ok = await fetchFullState();
+      if (ok && ticks % 5 === 0 && typeof EventSource !== "undefined") {
+        connectSse();
+      }
+    }, 2000);
+  }
+
+  function stopStreams() {
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function onStateUpdate(data) {
+    const prevSettings = state.appState?.settings;
+    state.appState = data;
+    updateConnectionBadge(true);
+
+    if (data.settings) {
+      const themeChanged = !prevSettings || prevSettings.theme !== data.settings.theme;
+      const accentChanged = !prevSettings || prevSettings.accent !== data.settings.accent;
+      const langChanged = !prevSettings || prevSettings.language !== data.settings.language;
+
+      if (themeChanged || accentChanged) {
+        applyThemeAndAccent(data.settings.theme, data.settings.accent);
+      }
+      if (langChanged) {
+        applyLanguage(data.settings.language);
+      }
+      if (!state.settingsDirty) {
+        syncSettingsInputs(data.settings);
+      }
+      if (data.settings.web_password_set || data.settings.web_pin_set) {
+        state.authEnabled = true;
+        $("btn-logout").classList.remove("hidden");
+      }
+    }
+
+    $("hdr-dl").textContent = formatSpeed(data.total_dl_bps || 0);
+    $("hdr-ul").textContent = formatSpeed(data.total_up_bps || 0);
+    $("btn-alt-speed").classList.toggle("active", Boolean(data.settings?.alt_speed_enabled));
+
+    populateCategories(data.categories || []);
+    renderTorrents();
+    renderStats(data);
+    renderMinervaStatus(data.minerva);
+  }
+
+  // ============================================================================
+  // Torrents List
+  // ============================================================================
+
+  function mapStateBucket(st) {
+    switch (st) {
+      case "downloading":
+      case "stalledDL":
+      case "metaDL":
+      case "queuedDL":
+        return "downloading";
+      case "uploading":
+      case "stalledUP":
+        return "seeding";
+      case "checking":
+        return "checking";
+      case "error":
+        return "error";
+      default:
+        return "paused";
+    }
+  }
+
+  function localizeTorrentState(st) {
+    switch (st) {
+      case "downloading":
+      case "stalledDL":
+        return tr("state_downloading");
+      case "metaDL":
+        return tr("state_metadata");
+      case "queuedDL":
+        return tr("state_queued");
+      case "uploading":
+      case "stalledUP":
+        return tr("state_seeding");
+      case "checking":
+        return tr("state_checking");
+      case "error":
+        return tr("state_error");
+      default:
+        return tr("state_paused");
+    }
+  }
+
+  function matchesFilter(t) {
+    const q = state.search.trim().toLowerCase();
+    if (q) {
+      const hay = `${t.name} ${t.category} ${(t.tags || []).join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    const bucket = mapStateBucket(t.state);
+    switch (state.filter) {
+      case "downloading":
+        return bucket === "downloading" || bucket === "checking";
+      case "seeding":
+        return bucket === "seeding";
+      case "completed":
+        return (t.progress || 0) >= 0.9999 || (t.completed_on || 0) > 0;
+      case "paused":
+        return bucket === "paused";
+      default:
+        return true;
+    }
+  }
+
+  function renderTorrents() {
+    const listEl = $("torrent-list");
+    const emptyEl = $("empty-torrents");
+    const all = state.appState?.torrents || [];
+    const items = all.filter(matchesFilter);
+
+    if (items.length === 0) {
+      listEl.innerHTML = "";
+      emptyEl.classList.remove("hidden");
+      $("empty-title").textContent = all.length === 0 ? tr("empty_title") : tr("empty_filter_title");
+      $("empty-desc").textContent = all.length === 0 ? mtr("empty_mobile_desc") : tr("empty_filter_desc");
+      return;
+    }
+
+    emptyEl.classList.add("hidden");
+    listEl.innerHTML = items
+      .map((t) => {
+        const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
+        const bucket = mapStateBucket(t.state);
+        const fillCls = bucket === "error" ? " err" : Number(pct) >= 100 ? " done" : "";
+        return `
+          <article class="torrent-card" data-hash="${escapeHtml(t.hash)}">
+            <div class="tc-top">
+              <div class="tc-name">${escapeHtml(t.name)}</div>
+              <span class="state-badge st-${bucket}">${escapeHtml(localizeTorrentState(t.state))}</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill${fillCls}" style="width:${pct}%"></div>
+            </div>
+            <div class="tc-meta tabular">
+              <span>${pct}% - ${formatBytes(t.size_bytes)} - R ${Number(t.ratio || 0).toFixed(2)}</span>
+              <span class="tc-speeds">
+                <span class="dl">D ${formatSpeed(t.dl_speed_bps)}</span>
+                <span class="ul">U ${formatSpeed(t.up_speed_bps)}</span>
+              </span>
+            </div>
+            <div class="tc-meta tabular">
+              <span>${tr("col_eta")}: ${formatEta(t.eta_secs)}</span>
+              <span>${tr("col_seeds")}: ${t.seeds_connected} | ${tr("col_peers")}: ${t.peers_connected}</span>
+            </div>
+          </article>`;
+      })
+      .join("");
+  }
+
+  // ============================================================================
+  // Detail Bottom Sheet
+  // ============================================================================
+
+  function openDetailSheet(hash) {
+    state.selectedHash = hash;
+    state.detailTab = "files";
+    $("delete-confirm-box").classList.add("hidden");
+    stopMediaPlayer();
+    document.querySelectorAll(".sheet-tab").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-stab") === "files");
+    });
+    $("detail-backdrop").classList.remove("hidden");
+    fetchDetail();
+    if (state.detailTimer) clearInterval(state.detailTimer);
+    state.detailTimer = setInterval(fetchDetail, 2000);
+  }
+
+  function closeDetailSheet() {
+    state.selectedHash = null;
+    state.detailData = null;
+    stopMediaPlayer();
+    $("detail-backdrop").classList.add("hidden");
+    if (state.detailTimer) {
+      clearInterval(state.detailTimer);
+      state.detailTimer = null;
+    }
+  }
+
+  async function fetchDetail() {
+    if (!state.selectedHash) return;
+    try {
+      const res = await apiFetch(`/api/storm/detail/${encodeURIComponent(state.selectedHash)}`);
+      if (!res.ok) {
+        if (res.status === 404) closeDetailSheet();
+        return;
+      }
+      state.detailData = await res.json();
+      renderDetailSheet();
+    } catch (_) {}
+  }
+
+  function isStreamableMedia(name) {
+    const ext = String(name || "").split(".").pop()?.toLowerCase() || "";
+    if (["mp4", "m4v", "webm", "mov", "mkv"].includes(ext)) return "video";
+    if (["mp3", "ogg", "oga", "opus", "wav", "m4a", "aac", "flac"].includes(ext)) return "audio";
+    return null;
+  }
+
+  function stopMediaPlayer() {
+    const box = $("media-player-box");
+    const vid = $("media-video");
+    const aud = $("media-audio");
+    vid.pause();
+    vid.removeAttribute("src");
+    vid.classList.add("hidden");
+    aud.pause();
+    aud.removeAttribute("src");
+    aud.classList.add("hidden");
+    box.classList.add("hidden");
+  }
+
+  function playMediaStream(hash, idx, name, kind) {
+    const url = `/api/storm/stream-file/${encodeURIComponent(hash)}/${idx}`;
+    const box = $("media-player-box");
+    const vid = $("media-video");
+    const aud = $("media-audio");
+    $("media-player-title").textContent = name;
+    box.classList.remove("hidden");
+    if (kind === "video") {
+      aud.pause();
+      aud.classList.add("hidden");
+      vid.classList.remove("hidden");
+      vid.src = url;
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+      vid.classList.add("hidden");
+      aud.classList.remove("hidden");
+      aud.src = url;
+      aud.play().catch(() => {});
+    }
+  }
+
+  function renderDetailSheet() {
+    const d = state.detailData;
+    if (!d || !d.torrent) return;
+    const t = d.torrent;
+    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
+
+    $("sheet-name").textContent = t.name;
+    $("sheet-sub").textContent = `${localizeTorrentState(t.state)} - ${pct}% - ${formatBytes(t.size_bytes)} - D ${formatSpeed(t.dl_speed_bps)} | U ${formatSpeed(t.up_speed_bps)}`;
+
+    const body = $("sheet-body");
+    if (state.detailTab === "files") {
+      const files = d.files || [];
+      if (files.length === 0) {
+        body.innerHTML = `<div class="muted-note">${escapeHtml(mtr("no_files"))}</div>`;
+        return;
+      }
+      body.innerHTML = files
+        .map((f) => {
+          const fpct = Math.min(100, Math.max(0, (f.progress || 0) * 100)).toFixed(0);
+          const streamUrl = `/api/storm/stream-file/${encodeURIComponent(t.hash)}/${f.index}`;
+          const mediaKind = isStreamableMedia(f.name);
+          const mediaBtn = mediaKind
+            ? `<button type="button" class="stream-btn js-stream-play" data-idx="${f.index}" data-name="${escapeHtml(f.name)}" data-kind="${mediaKind}">${escapeHtml(mtr("stream_btn"))}</button>`
+            : "";
+          return `
+            <div class="detail-file-row">
+              <input type="checkbox" class="js-file-prio" data-idx="${f.index}" ${f.included ? "checked" : ""} />
+              <div class="detail-file-info">
+                <div class="detail-file-name">${escapeHtml(f.relative_path || f.name)}</div>
+                <div class="detail-file-sub tabular">${formatBytes(f.size_bytes)} - ${fpct}%</div>
+              </div>
+              <div class="detail-file-btns">
+                ${mediaBtn}
+                <a class="stream-btn" href="${streamUrl}" target="_blank" rel="noopener">${escapeHtml(mtr("download_btn"))}</a>
+              </div>
+            </div>`;
+        })
+        .join("");
+    } else if (state.detailTab === "trackers") {
+      const trackers = d.trackers || [];
+      if (trackers.length === 0) {
+        body.innerHTML = `<div class="muted-note">${escapeHtml(mtr("no_trackers"))}</div>`;
+        return;
+      }
+      body.innerHTML = trackers
+        .map(
+          (trItem) => `
+          <div class="kv-row">
+            <span class="kv-k">#${trItem.tier} (${escapeHtml(trItem.status)})</span>
+            <span class="kv-v mono">${escapeHtml(trItem.url)}</span>
+          </div>`
+        )
+        .join("");
+    } else if (state.detailTab === "peers") {
+      const peers = d.peers || [];
+      if (peers.length === 0) {
+        body.innerHTML = `<div class="muted-note">${escapeHtml(mtr("no_peers"))}</div>`;
+        return;
+      }
+      body.innerHTML = peers
+        .map(
+          (p) => `
+          <div class="kv-row tabular">
+            <span class="kv-k mono">${escapeHtml(p.address)}</span>
+            <span class="kv-v">${escapeHtml(p.client || p.state)} - D ${formatBytes(p.downloaded_bytes)}</span>
+          </div>`
+        )
+        .join("");
+    } else {
+      const rows = [
+        [tr("detail_info_hash"), t.hash],
+        [tr("detail_save_path"), t.save_path],
+        [tr("detail_total_size"), formatBytes(t.size_bytes)],
+        [tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
+        [tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
+        [tr("meta_ratio"), Number(t.ratio || 0).toFixed(2)],
+        [tr("detail_pieces"), `${t.pieces_completed} / ${t.pieces_count} (${formatBytes(t.piece_length)})`],
+        [tr("detail_created_by"), d.created_by || "-"],
+        [tr("detail_comment"), d.comment || "-"]
+      ];
+      body.innerHTML = rows
+        .map(
+          ([k, v]) => `
+          <div class="kv-row">
+            <span class="kv-k">${escapeHtml(k)}</span>
+            <span class="kv-v">${escapeHtml(v)}</span>
+          </div>`
+        )
+        .join("");
+    }
+  }
+
+  async function sendStormAction(payload) {
+    try {
+      const res = await apiFetch("/api/storm/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || tr("toast_error"), true);
+        return null;
+      }
+      const data = await res.json();
+      await fetchFullState();
+      if (state.selectedHash) await fetchDetail();
+      return data;
+    } catch (e) {
+      if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_error"), true);
+      return null;
+    }
+  }
+
+  // ============================================================================
+  // Add Torrent + File Checklist Inspect
+  // ============================================================================
+
+  function populateCategories(categories) {
+    const sel = $("add-category");
+    if (!sel) return;
+    const prev = sel.value;
+    const opts = [`<option value="">${escapeHtml(tr("cat_none"))}</option>`];
+    for (const c of categories) {
+      opts.push(`<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`);
+    }
+    sel.innerHTML = opts.join("");
+    if (prev) sel.value = prev;
+  }
+
+  async function handlePickedFile(file) {
+    state.pendingFile = file || null;
+    state.inspectPreview = null;
+    $("inspect-box").classList.add("hidden");
+    if (!file) {
+      $("add-file-name").classList.add("hidden");
+      $("add-file-clear").classList.add("hidden");
+      return;
+    }
+
+    $("add-file-name").textContent = `${file.name} (${formatBytes(file.size)})`;
+    $("add-file-name").classList.remove("hidden");
+    $("add-file-clear").classList.remove("hidden");
+
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await apiFetch("/api/storm/inspect", { method: "POST", body: fd });
+      if (!res.ok) return;
+      const preview = await res.json();
+      state.inspectPreview = preview;
+      renderInspectPreview(preview);
+    } catch (_) {}
+  }
+
+  function renderInspectPreview(preview) {
+    if (!preview || !Array.isArray(preview.files)) return;
+    $("inspect-name").textContent = preview.name;
+    $("inspect-meta").textContent = `${preview.files.length} files - ${formatBytes(preview.total_size_bytes)}`;
+    $("inspect-files").innerHTML = preview.files
+      .map(
+        (f) => `
+        <label class="inspect-file-row">
+          <input type="checkbox" class="js-inspect-check" value="${f.index}" checked />
+          <span class="inspect-file-name">${escapeHtml(f.relative_path || f.name)}</span>
+          <span class="inspect-file-size tabular">${formatBytes(f.size_bytes)}</span>
+        </label>`
+      )
+      .join("");
+    $("inspect-box").classList.remove("hidden");
+  }
+
+  async function submitAddTorrent() {
+    const urlsRaw = $("add-urls").value.trim();
+    const file = state.pendingFile;
+    if (!urlsRaw && !file) {
+      showToast(tr("toast_error"), true);
+      return;
+    }
+
+    const savePath = $("add-save-path").value.trim();
+    const category = $("add-category").value;
+    const startNow = $("add-start-now").checked;
+    const sequential = $("add-sequential").checked;
+
+    const btn = $("btn-submit-add");
+    btn.disabled = true;
+
+    try {
+      let res;
+      if (file) {
+        const fd = new FormData();
+        fd.append("file", file);
+        if (urlsRaw) fd.append("urls", urlsRaw);
+        if (savePath) fd.append("save_path", savePath);
+        if (category) fd.append("category", category);
+        fd.append("paused", String(!startNow));
+        fd.append("sequential", String(sequential));
+
+        if (state.inspectPreview) {
+          const checked = Array.from(document.querySelectorAll(".js-inspect-check:checked")).map((c) =>
+            Number(c.value)
+          );
+          fd.append("only_files", JSON.stringify(checked));
+        }
+        res = await apiFetch("/api/storm/add", { method: "POST", body: fd });
+      } else {
+        const urls = urlsRaw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        res = await apiFetch("/api/storm/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            urls,
+            save_path: savePath || null,
+            category: category || null,
+            paused: !startNow,
+            sequential
+          })
+        });
+      }
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || tr("toast_error"), true);
+        return;
+      }
+
+      $("add-urls").value = "";
+      $("add-file-input").value = "";
+      await handlePickedFile(null);
+      showToast(tr("toast_added"));
+      switchTab("torrents");
+      await fetchFullState();
+    } catch (e) {
+      if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_error"), true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ============================================================================
+  // Stats & Live Speed Chart
+  // ============================================================================
+
+  function renderStats(data) {
+    $("st-dl-speed").textContent = formatSpeed(data.total_dl_bps || 0);
+    $("st-ul-speed").textContent = formatSpeed(data.total_up_bps || 0);
+    $("st-dl-data").textContent = formatBytes(data.session_downloaded_bytes || 0);
+    $("st-ul-data").textContent = formatBytes(data.session_uploaded_bytes || 0);
+    $("st-dht").textContent = String(data.dht_nodes || 0);
+    $("st-port").textContent = String(data.listen_port || 0);
+    $("st-ram").textContent = formatBytes(data.system?.process_memory_bytes || 0);
+    $("st-disk").textContent = formatBytes(data.system?.disk_free_bytes || 0);
+
+    if (state.activeTab === "stats") {
+      drawSpeedChart(data.speed_history || []);
+    }
+  }
+
+  function drawSpeedChart(history) {
+    const canvas = $("speed-chart");
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    const w = rect.width;
+    const h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Grid lines
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 3; i += 1) {
+      const y = (h / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    if (!history || history.length < 2) return;
+    const points = history.slice(-60);
+    let maxBps = 1024;
+    for (const p of points) {
+      if (p.dl_bps > maxBps) maxBps = p.dl_bps;
+      if (p.up_bps > maxBps) maxBps = p.up_bps;
+    }
+    maxBps *= 1.12;
+
+    const drawSeries = (key, color, fill) => {
+      ctx.beginPath();
+      points.forEach((p, i) => {
+        const x = (i / (points.length - 1)) * w;
+        const y = h - (Number(p[key] || 0) / maxBps) * (h - 16) - 4;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+
+    drawSeries("up_bps", "#38bdf8", "rgba(56, 189, 248, 0.12)");
+    drawSeries("dl_bps", "#10b981", "rgba(16, 185, 129, 0.16)");
+  }
+
+  // ============================================================================
+  // Settings & STORM MINERVA
+  // ============================================================================
+
+  function initStaticPickers() {
+    const langSel = $("set-language");
+    if (langSel && window.STORM_LANGS) {
+      langSel.innerHTML = window.STORM_LANGS.map(
+        (l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName)} (${escapeHtml(l.name)})</option>`
+      ).join("");
+    }
+    renderSettingsPickers();
+  }
+
+  function renderSettingsPickers() {
+    const activeTheme = (document.body.className.match(/theme-([a-z0-9-]+)/) || [])[1] || "midnight";
+    const activeAccent = (
+      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6"
+    ).toUpperCase();
+
+    const tGrid = $("theme-grid");
+    if (tGrid && window.STORM_THEMES) {
+      tGrid.innerHTML = window.STORM_THEMES.map(
+        (t) => `
+        <button type="button" class="theme-btn${t.id === activeTheme ? " active" : ""}" data-theme="${escapeHtml(t.id)}">
+          <i class="theme-swatch" style="background:${escapeHtml(t.swatch)}"></i>
+          <span>${escapeHtml(t.name)}</span>
+        </button>`
+      ).join("");
+    }
+
+    const aGrid = $("accent-grid");
+    if (aGrid && window.STORM_ACCENTS) {
+      aGrid.innerHTML = window.STORM_ACCENTS.map(
+        (a) => `
+        <button type="button" class="accent-btn${a.hex.toUpperCase() === activeAccent ? " active" : ""}"
+          data-accent="${escapeHtml(a.hex)}" title="${escapeHtml(a.name)}"
+          style="background:${escapeHtml(a.hex)}"></button>`
+      ).join("");
+    }
+  }
+
+  function syncSettingsInputs(s) {
+    if (!s) return;
+    $("set-language").value = s.language || "en";
+    $("set-dl-limit").value = s.dl_limit_kib ?? 0;
+    $("set-ul-limit").value = s.up_limit_kib ?? 0;
+    $("set-alt-dl-limit").value = s.alt_dl_limit_kib ?? 1024;
+    $("set-alt-ul-limit").value = s.alt_up_limit_kib ?? 256;
+    $("set-alt-enabled").checked = Boolean(s.alt_speed_enabled);
+  }
+
+  async function saveSettingsPatch(patch) {
+    if (!state.appState?.settings) return;
+    const merged = { ...state.appState.settings, ...patch };
+    try {
+      const res = await apiFetch("/api/storm/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(merged)
+      });
+      if (!res.ok) {
+        showToast(tr("toast_error"), true);
+        return;
+      }
+      const data = await res.json();
+      if (data.settings) {
+        state.appState.settings = data.settings;
+      }
+      state.settingsDirty = false;
+      showToast(tr("toast_saved"));
+    } catch (e) {
+      if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_error"), true);
+    }
+  }
+
+  function renderMinervaStatus(minerva) {
+    const badge = $("minerva-badge");
+    const urlEl = $("minerva-url-text");
+    if (!badge || !minerva) return;
+    const online = Boolean(minerva.connected);
+    badge.className = `status-pill ${online ? "online" : "offline"}`;
+    badge.textContent = online ? tr("minerva_status_online") : tr("minerva_status_offline");
+    urlEl.textContent = minerva.url || "";
+  }
+
+  // ============================================================================
+  // Navigation & Event Wiring
+  // ============================================================================
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll(".tab-view").forEach((v) => {
+      v.classList.toggle("active", v.id === `view-${tab}`);
+    });
+    document.querySelectorAll(".nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+    });
+    if (tab === "stats" && state.appState) {
+      requestAnimationFrame(() => drawSpeedChart(state.appState.speed_history || []));
+    }
+  }
+
+  function bindEvents() {
+    // Bottom nav
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+    });
+
+    // Header alt-speed toggle
+    $("btn-alt-speed").addEventListener("click", () => {
+      sendStormAction({ action: "toggle_alt_speed" });
+    });
+
+    // Search & filter chips
+    $("torrent-search").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderTorrents();
+    });
+
+    $("filter-strip").addEventListener("click", (e) => {
+      const chip = e.target.closest(".filter-chip");
+      if (!chip) return;
+      state.filter = chip.getAttribute("data-filter") || "all";
+      document.querySelectorAll(".filter-chip").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      renderTorrents();
+    });
+
+    // Tap torrent card
+    $("torrent-list").addEventListener("click", (e) => {
+      const card = e.target.closest(".torrent-card");
+      if (!card) return;
+      const hash = card.getAttribute("data-hash");
+      if (hash) openDetailSheet(hash);
+    });
+
+    // Sheet close & tabs
+    $("sheet-close").addEventListener("click", closeDetailSheet);
+    $("detail-backdrop").addEventListener("click", (e) => {
+      if (e.target === $("detail-backdrop")) closeDetailSheet();
+    });
+
+    document.querySelectorAll(".sheet-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.detailTab = tab.getAttribute("data-stab");
+        document.querySelectorAll(".sheet-tab").forEach((b) => b.classList.remove("active"));
+        tab.classList.add("active");
+        renderDetailSheet();
+      });
+    });
+
+    // Sheet action buttons
+    $("act-resume").addEventListener("click", () => {
+      if (state.selectedHash) sendStormAction({ action: "resume", hashes: [state.selectedHash] });
+    });
+    $("act-pause").addEventListener("click", () => {
+      if (state.selectedHash) sendStormAction({ action: "pause", hashes: [state.selectedHash] });
+    });
+    $("act-recheck").addEventListener("click", () => {
+      if (state.selectedHash) sendStormAction({ action: "recheck", hashes: [state.selectedHash] });
+    });
+    $("act-delete").addEventListener("click", () => {
+      $("delete-with-files").checked = false;
+      $("delete-confirm-box").classList.remove("hidden");
+    });
+    $("delete-cancel").addEventListener("click", () => {
+      $("delete-confirm-box").classList.add("hidden");
+    });
+    $("delete-confirm").addEventListener("click", async () => {
+      if (!state.selectedHash) return;
+      const delFiles = $("delete-with-files").checked;
+      await sendStormAction({
+        action: "delete",
+        hashes: [state.selectedHash],
+        delete_files: delFiles
+      });
+      closeDetailSheet();
+      showToast(tr("toast_removed"));
+    });
+
+    $("media-player-close").addEventListener("click", stopMediaPlayer);
+
+    // Sheet body delegated events (file priority checkbox & stream player)
+    $("sheet-body").addEventListener("change", (e) => {
+      const cb = e.target.closest(".js-file-prio");
+      if (!cb || !state.selectedHash) return;
+      const idx = Number(cb.getAttribute("data-idx"));
+      const prio = cb.checked ? 1 : 0;
+      sendStormAction({
+        action: "file_prio",
+        hash: state.selectedHash,
+        file_ids: [idx],
+        priority: prio
+      });
+    });
+
+    $("sheet-body").addEventListener("click", (e) => {
+      const btn = e.target.closest(".js-stream-play");
+      if (!btn || !state.selectedHash) return;
+      playMediaStream(
+        state.selectedHash,
+        Number(btn.getAttribute("data-idx")),
+        btn.getAttribute("data-name") || "Media",
+        btn.getAttribute("data-kind") || "video"
+      );
+    });
+
+    // Add Torrent view
+    $("add-file-input").addEventListener("change", (e) => {
+      handlePickedFile(e.target.files?.[0] || null);
+    });
+    $("add-file-clear").addEventListener("click", () => {
+      $("add-file-input").value = "";
+      handlePickedFile(null);
+    });
+    $("inspect-all").addEventListener("click", () => {
+      document.querySelectorAll(".js-inspect-check").forEach((c) => {
+        c.checked = true;
+      });
+    });
+    $("inspect-none").addEventListener("click", () => {
+      document.querySelectorAll(".js-inspect-check").forEach((c) => {
+        c.checked = false;
+      });
+    });
+    $("btn-submit-add").addEventListener("click", submitAddTorrent);
+
+    // Settings view
+    $("set-language").addEventListener("change", (e) => {
+      const lang = e.target.value;
+      applyLanguage(lang);
+      saveSettingsPatch({ language: lang });
+    });
+
+    $("theme-grid").addEventListener("click", (e) => {
+      const btn = e.target.closest(".theme-btn");
+      if (!btn) return;
+      const theme = btn.getAttribute("data-theme");
+      const accent = state.appState?.settings?.accent || "#8B5CF6";
+      applyThemeAndAccent(theme, accent);
+      saveSettingsPatch({ theme });
+    });
+
+    $("accent-grid").addEventListener("click", (e) => {
+      const btn = e.target.closest(".accent-btn");
+      if (!btn) return;
+      const accent = btn.getAttribute("data-accent");
+      const theme = state.appState?.settings?.theme || "midnight";
+      applyThemeAndAccent(theme, accent);
+      saveSettingsPatch({ accent });
+    });
+
+    ["set-dl-limit", "set-ul-limit", "set-alt-dl-limit", "set-alt-ul-limit", "set-alt-enabled"].forEach(
+      (id) => {
+        $(id).addEventListener("input", () => {
+          state.settingsDirty = true;
+        });
+      }
+    );
+
+    $("btn-save-settings").addEventListener("click", () => {
+      saveSettingsPatch({
+        dl_limit_kib: Math.max(0, Number($("set-dl-limit").value) || 0),
+        up_limit_kib: Math.max(0, Number($("set-ul-limit").value) || 0),
+        alt_dl_limit_kib: Math.max(0, Number($("set-alt-dl-limit").value) || 0),
+        alt_up_limit_kib: Math.max(0, Number($("set-alt-ul-limit").value) || 0),
+        alt_speed_enabled: $("set-alt-enabled").checked
+      });
+    });
+
+    $("btn-minerva-sync").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/storm/minerva/sync", { method: "POST" });
+        if (!res.ok) {
+          showToast(tr("toast_minerva_fail"), true);
+          return;
+        }
+        const status = await res.json();
+        renderMinervaStatus(status);
+        showToast(tr("toast_minerva_ok"));
+      } catch (e) {
+        if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_minerva_fail"), true);
+      }
+    });
+
+    // Login form
+    document.querySelectorAll(".mode-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.loginMode = tab.getAttribute("data-mode");
+        document.querySelectorAll(".mode-tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        $("login-pass-fields").classList.toggle("hidden", state.loginMode !== "password");
+        $("login-pin-fields").classList.toggle("hidden", state.loginMode !== "pin");
+        $("login-error").classList.add("hidden");
+      });
+    });
+
+    $("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const params = new URLSearchParams();
+      if (state.loginMode === "pin") {
+        params.set("pin", $("login-pin").value);
+      } else {
+        params.set("username", $("login-username").value);
+        params.set("password", $("login-password").value);
+      }
+
+      try {
+        const res = await fetch("/api/v2/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString()
+        });
+        const text = (await res.text()).trim();
+        if (res.ok && text === "Ok.") {
+          $("login-error").classList.add("hidden");
+          $("login-password").value = "";
+          $("login-pin").value = "";
+          showLoginOverlay(false);
+          const ok = await fetchFullState();
+          if (ok) connectSse();
+        } else {
+          $("login-error").textContent = mtr("login_failed");
+          $("login-error").classList.remove("hidden");
+        }
+      } catch (_) {
+        $("login-error").textContent = tr("toast_error");
+        $("login-error").classList.remove("hidden");
+      }
+    });
+
+    $("btn-logout").addEventListener("click", async () => {
+      await fetch("/api/v2/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+      showLoginOverlay(true);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", bootstrap);
+})();

@@ -1,0 +1,2727 @@
+use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
+use std::io::SeekFrom;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as AxumPath, Query, State};
+use axum::http::header::{
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE,
+    RANGE, SET_COOKIE,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use bytes::Bytes;
+use futures_util::stream;
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::sync::watch;
+use tower_http::cors::CorsLayer;
+
+use crate::engine::TorrentEngine;
+use crate::models::{AddTorrentRequest, AppSettings, FullAppState, TorrentView};
+
+const MOBILE_HTML: &str = include_str!("../ui/mobile.html");
+const MOBILE_CSS: &str = include_str!("../ui/mobile.css");
+const MOBILE_JS: &str = include_str!("../ui/mobile.js");
+const I18N_JS: &str = include_str!("../ui/i18n.js");
+const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
+
+const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const MAX_UPLOAD_BODY_BYTES: usize = 64 * 1024 * 1024;
+const STREAM_CHUNK_BYTES: usize = 64 * 1024;
+
+#[derive(Clone)]
+pub struct WebServerHandle {
+    restart_tx: watch::Sender<u64>,
+}
+
+impl WebServerHandle {
+    pub fn spawn(
+        engine: Arc<TorrentEngine>,
+        on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    ) -> Self {
+        let (restart_tx, mut restart_rx) = watch::channel(0u64);
+        let state = Arc::new(WebState {
+            engine: engine.clone(),
+            sessions: RwLock::new(HashMap::new()),
+            on_external_arg,
+            restart_tx: restart_tx.clone(),
+        });
+
+        let run_loop = async move {
+            loop {
+                let (web_enabled, web_port, web_allow_lan) = {
+                    let s = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+                    (s.web_enabled, s.web_port, s.web_allow_lan)
+                };
+
+                if !web_enabled {
+                    state.engine.log("info", "Web/Mobile HTTP server is disabled");
+                    if restart_rx.changed().await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+
+                let bind_ip = if web_allow_lan {
+                    [0, 0, 0, 0]
+                } else {
+                    [127, 0, 0, 1]
+                };
+                let addr = SocketAddr::from((bind_ip, web_port));
+
+                match tokio::net::TcpListener::bind(addr).await {
+                    Ok(listener) => {
+                        state
+                            .engine
+                            .log("info", format!("Web/Mobile HTTP server listening on http://{addr}"));
+                        let app = build_router(state.clone());
+                        let mut shutdown_rx = restart_rx.clone();
+                        let server = axum::serve(
+                            listener,
+                            app.into_make_service_with_connect_info::<SocketAddr>(),
+                        )
+                        .with_graceful_shutdown(async move {
+                            let _ = shutdown_rx.changed().await;
+                        });
+
+                        if let Err(err) = server.await {
+                            state
+                                .engine
+                                .log("error", format!("Web server error on {addr}: {err}"));
+                        }
+                        if restart_rx.has_changed().unwrap_or(false) {
+                            let _ = restart_rx.borrow_and_update();
+                            continue;
+                        }
+                        // Channel closed or unexpected server exit
+                        if restart_rx.changed().await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        state.engine.log(
+                            "error",
+                            format!("Failed to bind Web/Mobile HTTP server on {addr}: {err}"),
+                        );
+                        tokio::select! {
+                            res = restart_rx.changed() => {
+                                if res.is_err() {
+                                    break;
+                                }
+                            }
+                            _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                        }
+                    }
+                }
+            }
+        };
+
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(run_loop);
+        } else {
+            std::thread::Builder::new()
+                .name("storm-web-server".to_string())
+                .spawn(move || {
+                    if let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
+                        .worker_threads(2)
+                        .enable_all()
+                        .build()
+                    {
+                        rt.block_on(run_loop);
+                    }
+                })
+                .ok();
+        }
+
+        Self { restart_tx }
+    }
+
+    pub fn restart(&self) {
+        let next = self.restart_tx.borrow().wrapping_add(1);
+        let _ = self.restart_tx.send(next);
+    }
+}
+
+struct WebState {
+    engine: Arc<TorrentEngine>,
+    sessions: RwLock<HashMap<String, Instant>>,
+    on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    restart_tx: watch::Sender<u64>,
+}
+
+impl WebState {
+    fn trigger_restart(&self) {
+        let next = self.restart_tx.borrow().wrapping_add(1);
+        let _ = self.restart_tx.send(next);
+    }
+
+    fn auth_required_for(&self, peer_ip: SocketAddr) -> bool {
+        let settings = self.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        if settings.web_bypass_localhost && peer_ip.ip().is_loopback() {
+            return false;
+        }
+        !settings.web_password.is_empty() || !settings.web_pin.is_empty()
+    }
+
+    fn is_authorized(
+        &self,
+        peer_ip: SocketAddr,
+        headers: &HeaderMap,
+        query: Option<&HashMap<String, String>>,
+    ) -> bool {
+        let settings = self.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        if settings.web_bypass_localhost && peer_ip.ip().is_loopback() {
+            return true;
+        }
+        if settings.web_password.is_empty() && settings.web_pin.is_empty() {
+            return true;
+        }
+
+        if let Some(sid) = extract_cookie(headers, "SID") {
+            let now = Instant::now();
+            let mut valid = false;
+            let mut expired = false;
+            if let Ok(map) = self.sessions.read() {
+                if let Some(created) = map.get(&sid) {
+                    if now.duration_since(*created) < SESSION_TTL {
+                        valid = true;
+                    } else {
+                        expired = true;
+                    }
+                }
+            }
+            if expired {
+                if let Ok(mut map) = self.sessions.write() {
+                    map.retain(|_, t| now.duration_since(*t) < SESSION_TTL);
+                }
+            }
+            if valid {
+                return true;
+            }
+        }
+
+        if !settings.web_pin.is_empty() {
+            if let Some(pin_hdr) = headers.get("x-storm-pin").and_then(|v| v.to_str().ok()) {
+                if pin_hdr == settings.web_pin {
+                    return true;
+                }
+            }
+            if let Some(q) = query {
+                if let Some(pin_q) = q.get("pin") {
+                    if pin_q == &settings.web_pin {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if !settings.web_password.is_empty() {
+            if let Some(q) = query {
+                if let Some(pass_q) = q.get("password") {
+                    let user_ok = q
+                        .get("username")
+                        .map(|u| u == &settings.web_username || settings.web_username.is_empty())
+                        .unwrap_or(settings.web_username.is_empty());
+                    if user_ok && pass_q == &settings.web_password {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
+    fn verify_login(&self, username: &str, password: &str, pin: &str) -> bool {
+        let settings = self.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        if settings.web_password.is_empty() && settings.web_pin.is_empty() {
+            return true;
+        }
+        if !pin.is_empty() && !settings.web_pin.is_empty() && pin == settings.web_pin {
+            return true;
+        }
+        if !settings.web_password.is_empty() && !password.is_empty() {
+            let user_ok = settings.web_username.is_empty() || username == settings.web_username;
+            if user_ok && password == settings.web_password {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn create_session(&self) -> String {
+        let mut bytes = [0u8; 16];
+        rand::rng().fill(&mut bytes);
+        let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let now = Instant::now();
+        if let Ok(mut map) = self.sessions.write() {
+            map.retain(|_, t| now.duration_since(*t) < SESSION_TTL);
+            map.insert(token.clone(), now);
+        }
+        token
+    }
+
+    fn remove_session(&self, sid: &str) {
+        if let Ok(mut map) = self.sessions.write() {
+            map.remove(sid);
+        }
+    }
+}
+
+fn build_router(state: Arc<WebState>) -> Router {
+    Router::new()
+        // Public static assets & PWA
+        .route("/", get(serve_index))
+        .route("/mobile.css", get(serve_css))
+        .route("/mobile.js", get(serve_js))
+        .route("/i18n.js", get(serve_i18n))
+        .route("/icon.png", get(serve_icon))
+        .route("/manifest.json", get(serve_manifest))
+        // Public STORM info & auth & local CLI argument bridge
+        .route("/api/storm/info", get(storm_info))
+        .route("/api/storm/open-arg", post(storm_open_arg))
+        .route("/api/v2/auth/login", post(qbit_auth_login))
+        .route("/api/v2/auth/logout", post(qbit_auth_logout))
+        // qBittorrent WebUI v2 API
+        .route("/api/v2/app/version", get(qbit_app_version))
+        .route("/api/v2/app/webapiVersion", get(qbit_webapi_version))
+        .route("/api/v2/app/defaultSavePath", get(qbit_default_save_path))
+        .route("/api/v2/app/preferences", get(qbit_app_preferences))
+        .route("/api/v2/app/setPreferences", post(qbit_set_preferences))
+        .route("/api/v2/transfer/info", get(qbit_transfer_info))
+        .route(
+            "/api/v2/transfer/speedLimitsMode",
+            get(qbit_speed_limits_mode),
+        )
+        .route(
+            "/api/v2/transfer/toggleSpeedLimitsMode",
+            post(qbit_toggle_speed_limits_mode),
+        )
+        .route(
+            "/api/v2/transfer/setDownloadLimit",
+            post(qbit_set_global_dl_limit),
+        )
+        .route(
+            "/api/v2/transfer/setUploadLimit",
+            post(qbit_set_global_ul_limit),
+        )
+        .route("/api/v2/torrents/info", get(qbit_torrents_info))
+        .route("/api/v2/torrents/properties", get(qbit_torrents_properties))
+        .route("/api/v2/torrents/files", get(qbit_torrents_files))
+        .route("/api/v2/torrents/trackers", get(qbit_torrents_trackers))
+        .route("/api/v2/torrents/peers", get(qbit_torrents_peers))
+        .route(
+            "/api/v2/torrents/pieceStates",
+            get(qbit_torrents_piece_states),
+        )
+        .route("/api/v2/torrents/categories", get(qbit_torrents_categories))
+        .route("/api/v2/torrents/tags", get(qbit_torrents_tags))
+        .route("/api/v2/torrents/add", post(qbit_torrents_add))
+        .route("/api/v2/torrents/stop", post(qbit_torrents_pause))
+        .route("/api/v2/torrents/pause", post(qbit_torrents_pause))
+        .route("/api/v2/torrents/start", post(qbit_torrents_resume))
+        .route("/api/v2/torrents/resume", post(qbit_torrents_resume))
+        .route("/api/v2/torrents/delete", post(qbit_torrents_delete))
+        .route("/api/v2/torrents/recheck", post(qbit_torrents_recheck))
+        .route("/api/v2/torrents/reannounce", post(qbit_torrents_reannounce))
+        .route("/api/v2/torrents/rename", post(qbit_torrents_rename))
+        .route("/api/v2/torrents/renameFile", post(qbit_torrents_rename_file))
+        .route(
+            "/api/v2/torrents/renameFolder",
+            post(qbit_torrents_rename_folder),
+        )
+        .route("/api/v2/torrents/filePrio", post(qbit_torrents_file_prio))
+        .route(
+            "/api/v2/torrents/addTrackers",
+            post(qbit_torrents_add_trackers),
+        )
+        .route(
+            "/api/v2/torrents/setForceStart",
+            post(qbit_torrents_set_force_start),
+        )
+        .route(
+            "/api/v2/torrents/setLocation",
+            post(qbit_torrents_set_location),
+        )
+        .route(
+            "/api/v2/torrents/setCategory",
+            post(qbit_torrents_set_category),
+        )
+        .route(
+            "/api/v2/torrents/createCategory",
+            post(qbit_torrents_create_category),
+        )
+        .route(
+            "/api/v2/torrents/removeCategories",
+            post(qbit_torrents_remove_categories),
+        )
+        .route("/api/v2/torrents/addTags", post(qbit_torrents_add_tags))
+        .route("/api/v2/torrents/removeTags", post(qbit_torrents_remove_tags))
+        .route("/api/v2/torrents/createTags", post(qbit_torrents_create_tags))
+        .route("/api/v2/torrents/deleteTags", post(qbit_torrents_delete_tags))
+        .route(
+            "/api/v2/torrents/setDownloadLimit",
+            post(qbit_torrents_set_dl_limit),
+        )
+        .route(
+            "/api/v2/torrents/setUploadLimit",
+            post(qbit_torrents_set_ul_limit),
+        )
+        .route("/api/v2/torrents/topPrio", post(qbit_torrents_top_prio))
+        .route("/api/v2/torrents/bottomPrio", post(qbit_torrents_bottom_prio))
+        .route(
+            "/api/v2/torrents/increasePrio",
+            post(qbit_torrents_increase_prio),
+        )
+        .route(
+            "/api/v2/torrents/decreasePrio",
+            post(qbit_torrents_decrease_prio),
+        )
+        .route(
+            "/api/v2/torrents/toggleSequentialDownload",
+            post(qbit_torrents_toggle_seq),
+        )
+        .route(
+            "/api/v2/torrents/toggleFirstLastPiecePrio",
+            post(qbit_torrents_toggle_flp),
+        )
+        // Native STORM Mobile/Web API
+        .route("/api/storm/state", get(storm_state))
+        .route("/api/storm/detail/{hash}", get(storm_detail))
+        .route("/api/storm/stream", get(storm_stream))
+        .route("/api/storm/add", post(storm_add))
+        .route("/api/storm/inspect", post(storm_inspect))
+        .route("/api/storm/action", post(storm_action))
+        .route("/api/storm/settings", post(storm_settings))
+        .route("/api/storm/minerva/sync", post(storm_minerva_sync))
+        .route(
+            "/api/storm/stream-file/{hash}/{file_idx}",
+            get(storm_stream_file),
+        )
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BODY_BYTES))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+fn forbidden() -> Response {
+    (StatusCode::FORBIDDEN, "Forbidden").into_response()
+}
+
+fn check_auth(
+    state: &WebState,
+    peer_ip: SocketAddr,
+    headers: &HeaderMap,
+    query: Option<&HashMap<String, String>>,
+) -> Result<(), Response> {
+    if state.is_authorized(peer_ip, headers, query) {
+        Ok(())
+    } else {
+        Err(forbidden())
+    }
+}
+
+fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    for hv in headers.get_all(COOKIE) {
+        let Ok(raw) = hv.to_str() else {
+            continue;
+        };
+        for part in raw.split(';') {
+            let trimmed = part.trim();
+            if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim() == name {
+                    let val = v.trim();
+                    if !val.is_empty() {
+                        return Some(val.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+// ============================================================================
+// Public Static & PWA Endpoints
+// ============================================================================
+
+async fn serve_index() -> Html<&'static str> {
+    Html(MOBILE_HTML)
+}
+
+async fn serve_css() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "text/css; charset=utf-8")], MOBILE_CSS)
+}
+
+async fn serve_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        MOBILE_JS,
+    )
+}
+
+async fn serve_i18n() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        I18N_JS,
+    )
+}
+
+async fn serve_icon() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/png")], ICON_128_PNG)
+}
+
+async fn serve_manifest() -> impl IntoResponse {
+    let manifest = serde_json::json!({
+        "name": "STORM TORRENT",
+        "short_name": "STORM",
+        "description": "STORM TORRENT Remote & Mobile Control",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#141026",
+        "theme_color": "#8B5CF6",
+        "icons": [
+            {
+                "src": "/icon.png",
+                "sizes": "128x128",
+                "type": "image/png",
+                "purpose": "any maskable"
+            }
+        ]
+    });
+    (
+        [(CONTENT_TYPE, "application/manifest+json; charset=utf-8")],
+        manifest.to_string(),
+    )
+}
+
+async fn storm_info(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let auth_required =
+        state.auth_required_for(peer_ip) && !state.is_authorized(peer_ip, &headers, None);
+    Json(serde_json::json!({
+        "app": "STORM TORRENT",
+        "version": env!("CARGO_PKG_VERSION"),
+        "qbit_api": "2.11.2",
+        "engine": "librqbit",
+        "minerva_compatible": true,
+        "auth_required": auth_required
+    }))
+}
+
+#[derive(Deserialize, Default)]
+struct LoginForm {
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    pin: String,
+}
+
+async fn qbit_auth_login(
+    State(state): State<Arc<WebState>>,
+    body: Bytes,
+) -> Response {
+    let form: LoginForm = if let Ok(parsed) = serde_json::from_slice::<LoginForm>(&body) {
+        parsed
+    } else {
+        let map = parse_urlencoded_map(&body);
+        LoginForm {
+            username: map.get("username").cloned().unwrap_or_default(),
+            password: map.get("password").cloned().unwrap_or_default(),
+            pin: map.get("pin").cloned().unwrap_or_default(),
+        }
+    };
+
+    if state.verify_login(&form.username, &form.password, &form.pin) {
+        let token = state.create_session();
+        let cookie = format!("SID={token}; Path=/; HttpOnly; SameSite=Lax");
+        let mut resp = (StatusCode::OK, "Ok.").into_response();
+        if let Ok(hv) = HeaderValue::from_str(&cookie) {
+            resp.headers_mut().insert(SET_COOKIE, hv);
+        }
+        resp
+    } else {
+        (StatusCode::OK, "Fails.").into_response()
+    }
+}
+
+async fn qbit_auth_logout(
+    State(state): State<Arc<WebState>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(sid) = extract_cookie(&headers, "SID") {
+        state.remove_session(&sid);
+    }
+    let mut resp = (StatusCode::OK, "Ok.").into_response();
+    resp.headers_mut().insert(
+        SET_COOKIE,
+        HeaderValue::from_static("SID=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"),
+    );
+    resp
+}
+
+async fn storm_open_arg(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    body: Bytes,
+) -> Response {
+    if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
+
+    let arg = if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+        v.get("arg")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    } else {
+        let map = parse_urlencoded_map(&body);
+        if let Some(a) = map.get("arg") {
+            a.trim().to_string()
+        } else {
+            String::from_utf8_lossy(&body).trim().to_string()
+        }
+    };
+
+    if arg.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "Empty argument" })),
+        )
+            .into_response();
+    }
+
+    if let Some(cb) = &state.on_external_arg {
+        cb(arg);
+    }
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+// ============================================================================
+// qBittorrent WebUI v2 API (/api/v2/*)
+// ============================================================================
+
+async fn qbit_app_version(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    env!("CARGO_PKG_VERSION").into_response()
+}
+
+async fn qbit_webapi_version(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    "2.11.2".into_response()
+}
+
+async fn qbit_default_save_path(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let dir = state
+        .engine
+        .settings
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .download_dir
+        .clone();
+    dir.into_response()
+}
+
+async fn qbit_app_preferences(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let s = state
+        .engine
+        .settings
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    Json(serde_json::json!({
+        "queueing_enabled": s.queueing_enabled,
+        "max_active_downloads": s.max_active_downloads,
+        "max_active_uploads": s.max_active_uploads,
+        "max_active_torrents": s.max_active_torrents,
+        "dl_limit": (s.dl_limit_kib as u64) * 1024,
+        "up_limit": (s.up_limit_kib as u64) * 1024,
+        "alt_dl_limit": (s.alt_dl_limit_kib as u64) * 1024,
+        "alt_up_limit": (s.alt_up_limit_kib as u64) * 1024,
+        "save_path": s.download_dir,
+        "dht": s.enable_dht,
+        "pex": s.enable_pex,
+        "lsd": s.enable_lsd,
+        "upnp": s.enable_upnp,
+        "listen_port": s.listen_port
+    }))
+    .into_response()
+}
+
+async fn qbit_set_preferences(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let form_map = parse_urlencoded_map(&body);
+    let raw_json = if let Some(j) = form_map.get("json") {
+        j.clone()
+    } else {
+        String::from_utf8_lossy(&body).to_string()
+    };
+
+    let Ok(patch) = serde_json::from_str::<serde_json::Value>(&raw_json) else {
+        return (StatusCode::BAD_REQUEST, "Invalid preferences JSON").into_response();
+    };
+
+    let mut s = state
+        .engine
+        .settings
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let prev_port = s.web_port;
+    let prev_lan = s.web_allow_lan;
+    let prev_enabled = s.web_enabled;
+
+    if let Some(v) = patch.get("queueing_enabled").and_then(|x| x.as_bool()) {
+        s.queueing_enabled = v;
+    }
+    if let Some(v) = patch.get("max_active_downloads").and_then(|x| x.as_u64()) {
+        s.max_active_downloads = v as u32;
+    }
+    if let Some(v) = patch.get("max_active_uploads").and_then(|x| x.as_u64()) {
+        s.max_active_uploads = v as u32;
+    }
+    if let Some(v) = patch.get("max_active_torrents").and_then(|x| x.as_u64()) {
+        s.max_active_torrents = v as u32;
+    }
+    if let Some(v) = patch.get("dl_limit").and_then(|x| x.as_u64()) {
+        s.dl_limit_kib = bps_to_kib_nonzero(v);
+    }
+    if let Some(v) = patch.get("up_limit").and_then(|x| x.as_u64()) {
+        s.up_limit_kib = bps_to_kib_nonzero(v);
+    }
+    if let Some(v) = patch.get("alt_dl_limit").and_then(|x| x.as_u64()) {
+        s.alt_dl_limit_kib = bps_to_kib_nonzero(v);
+    }
+    if let Some(v) = patch.get("alt_up_limit").and_then(|x| x.as_u64()) {
+        s.alt_up_limit_kib = bps_to_kib_nonzero(v);
+    }
+    if let Some(v) = patch.get("save_path").and_then(|x| x.as_str()) {
+        s.download_dir = v.trim().to_string();
+    }
+    if let Some(v) = patch.get("dht").and_then(|x| x.as_bool()) {
+        s.enable_dht = v;
+    }
+    if let Some(v) = patch.get("pex").and_then(|x| x.as_bool()) {
+        s.enable_pex = v;
+    }
+    if let Some(v) = patch.get("lsd").and_then(|x| x.as_bool()) {
+        s.enable_lsd = v;
+    }
+    if let Some(v) = patch.get("upnp").and_then(|x| x.as_bool()) {
+        s.enable_upnp = v;
+    }
+    if let Some(v) = patch.get("listen_port").and_then(|x| x.as_u64()) {
+        s.listen_port = v.clamp(0, u16::MAX as u64) as u16;
+    }
+
+    let need_restart =
+        s.web_port != prev_port || s.web_allow_lan != prev_lan || s.web_enabled != prev_enabled;
+    if let Err(err) = state.engine.update_settings(s) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}")).into_response();
+    }
+    if need_restart {
+        state.trigger_restart();
+    }
+    (StatusCode::OK, "").into_response()
+}
+
+fn bps_to_kib_nonzero(bps: u64) -> u32 {
+    if bps == 0 {
+        0
+    } else {
+        ((bps + 1023) / 1024).min(u32::MAX as u64) as u32
+    }
+}
+
+async fn qbit_transfer_info(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let full = state.engine.build_full_state();
+    let dl_limit_kib = if full.settings.alt_speed_enabled {
+        full.settings.alt_dl_limit_kib
+    } else {
+        full.settings.dl_limit_kib
+    };
+    let up_limit_kib = if full.settings.alt_speed_enabled {
+        full.settings.alt_up_limit_kib
+    } else {
+        full.settings.up_limit_kib
+    };
+    Json(serde_json::json!({
+        "dl_info_speed": full.total_dl_bps,
+        "dl_info_data": full.session_downloaded_bytes,
+        "up_info_speed": full.total_up_bps,
+        "up_info_data": full.session_uploaded_bytes,
+        "dl_rate_limit": (dl_limit_kib as u64) * 1024,
+        "up_rate_limit": (up_limit_kib as u64) * 1024,
+        "dht_nodes": full.dht_nodes,
+        "connection_status": "connected"
+    }))
+    .into_response()
+}
+
+async fn qbit_speed_limits_mode(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let alt = state
+        .engine
+        .settings
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .alt_speed_enabled;
+    if alt { "1" } else { "0" }.into_response()
+}
+
+async fn qbit_toggle_speed_limits_mode(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let _ = state.engine.toggle_alt_speed();
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_set_global_dl_limit(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let limit = form
+        .get("limit")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    state.engine.set_global_limits(Some(limit), None);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_set_global_ul_limit(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let limit = form
+        .get("limit")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    state.engine.set_global_limits(None, Some(limit));
+    (StatusCode::OK, "").into_response()
+}
+
+#[derive(Serialize)]
+struct QbitTorrentInfo {
+    hash: String,
+    name: String,
+    size: u64,
+    progress: f64,
+    dlspeed: u64,
+    upspeed: u64,
+    eta: u64,
+    state: String,
+    save_path: String,
+    num_seeds: u32,
+    num_complete: u32,
+    num_leechs: u32,
+    num_incomplete: u32,
+    ratio: f64,
+    added_on: i64,
+    completion_on: i64,
+    downloaded: u64,
+    uploaded: u64,
+    priority: i32,
+    category: String,
+    tags: String,
+    seq_dl: bool,
+    f_l_piece_prio: bool,
+    force_start: bool,
+    dl_limit: u64,
+    up_limit: u64,
+}
+
+impl From<&TorrentView> for QbitTorrentInfo {
+    fn from(t: &TorrentView) -> Self {
+        Self {
+            hash: t.hash.clone(),
+            name: t.name.clone(),
+            size: t.size_bytes,
+            progress: t.progress,
+            dlspeed: t.dl_speed_bps,
+            upspeed: t.up_speed_bps,
+            eta: t.eta_secs.unwrap_or(8_640_000),
+            state: t.state.clone(),
+            save_path: t.save_path.clone(),
+            num_seeds: t.seeds_connected,
+            num_complete: t.seeds_total,
+            num_leechs: t.peers_connected.saturating_sub(t.seeds_connected),
+            num_incomplete: t.peers_total.saturating_sub(t.seeds_total),
+            ratio: t.ratio,
+            added_on: t.added_on,
+            completion_on: t.completed_on,
+            downloaded: t.downloaded_bytes,
+            uploaded: t.uploaded_bytes,
+            priority: t.priority,
+            category: t.category.clone(),
+            tags: t.tags.join(", "),
+            seq_dl: t.sequential,
+            f_l_piece_prio: t.first_last_piece,
+            force_start: t.force_start,
+            dl_limit: t.dl_limit_bps,
+            up_limit: t.up_limit_bps,
+        }
+    }
+}
+
+fn matches_qbit_filter(t: &TorrentView, filter: &str) -> bool {
+    match filter.trim().to_ascii_lowercase().as_str() {
+        "" | "all" => true,
+        "downloading" => matches!(
+            t.state.as_str(),
+            "downloading" | "stalledDL" | "metaDL" | "queuedDL" | "checking"
+        ),
+        "seeding" => matches!(t.state.as_str(), "uploading" | "stalledUP"),
+        "completed" => t.progress >= 1.0 - f64::EPSILON || t.completed_on > 0,
+        "paused" | "stopped" => matches!(t.state.as_str(), "pausedDL" | "pausedUP"),
+        "active" => t.dl_speed_bps > 0 || t.up_speed_bps > 0,
+        "inactive" => t.dl_speed_bps == 0 && t.up_speed_bps == 0,
+        "resumed" => !matches!(t.state.as_str(), "pausedDL" | "pausedUP"),
+        "stalled" => matches!(t.state.as_str(), "stalledDL" | "stalledUP"),
+        "stalled_downloading" => t.state == "stalledDL",
+        "stalled_uploading" => t.state == "stalledUP",
+        "errored" | "error" => t.state == "error",
+        _ => true,
+    }
+}
+
+async fn qbit_torrents_info(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let hash_filter: Option<HashSet<String>> = q.get("hashes").and_then(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("all") {
+            None
+        } else {
+            Some(
+                trimmed
+                    .split(['|', ','])
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+            )
+        }
+    });
+    let cat_filter = q.get("category").map(|s| s.as_str());
+    let state_filter = q.get("filter").map(|s| s.as_str()).unwrap_or("all");
+
+    let torrents = state.engine.get_torrents_view();
+    let list: Vec<QbitTorrentInfo> = torrents
+        .iter()
+        .filter(|t| {
+            if let Some(set) = &hash_filter {
+                if !set.contains(&t.hash.to_ascii_lowercase()) {
+                    return false;
+                }
+            }
+            if let Some(cat) = cat_filter {
+                if t.category != cat {
+                    return false;
+                }
+            }
+            matches_qbit_filter(t, state_filter)
+        })
+        .map(QbitTorrentInfo::from)
+        .collect();
+
+    Json(list).into_response()
+}
+
+async fn qbit_torrents_properties(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let Some(hash) = q.get("hash").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "Missing hash").into_response();
+    };
+    let Some(detail) = state.engine.get_torrent_detail(hash) else {
+        return (StatusCode::NOT_FOUND, "Torrent not found").into_response();
+    };
+    let t = &detail.torrent;
+    let now = chrono::Utc::now().timestamp();
+    let elapsed = if t.added_on > 0 {
+        (now - t.added_on).max(0)
+    } else {
+        0
+    };
+    let max_peers = state
+        .engine
+        .settings
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .max_peers_per_torrent;
+
+    Json(serde_json::json!({
+        "save_path": t.save_path,
+        "creation_date": detail.creation_date.unwrap_or(-1),
+        "piece_size": t.piece_length,
+        "comment": detail.comment.unwrap_or_default(),
+        "total_wasted": 0,
+        "total_uploaded": t.uploaded_bytes,
+        "total_uploaded_session": t.uploaded_bytes,
+        "total_downloaded": t.downloaded_bytes,
+        "total_downloaded_session": t.downloaded_bytes,
+        "up_limit": t.up_limit_bps,
+        "dl_limit": t.dl_limit_bps,
+        "time_elapsed": elapsed,
+        "seeding_time": t.seed_time_secs,
+        "nb_connections": t.peers_connected,
+        "nb_connections_limit": max_peers,
+        "share_ratio": t.ratio,
+        "addition_date": t.added_on,
+        "completion_date": if t.completed_on > 0 { t.completed_on } else { -1 },
+        "created_by": detail.created_by.unwrap_or_default(),
+        "dl_speed_avg": t.dl_speed_bps,
+        "dl_speed": t.dl_speed_bps,
+        "eta": t.eta_secs.unwrap_or(8_640_000),
+        "last_seen": now,
+        "peers": t.peers_connected,
+        "peers_total": t.peers_total,
+        "pieces_have": t.pieces_completed,
+        "pieces_num": t.pieces_count,
+        "reannounce": 0,
+        "seeds": t.seeds_connected,
+        "seeds_total": t.seeds_total,
+        "total_size": t.size_bytes,
+        "up_speed_avg": t.up_speed_bps,
+        "up_speed": t.up_speed_bps,
+        "is_private": detail.private
+    }))
+    .into_response()
+}
+
+async fn qbit_torrents_files(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let Some(hash) = q.get("hash").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "Missing hash").into_response();
+    };
+    let Some(detail) = state.engine.get_torrent_detail(hash) else {
+        return (StatusCode::NOT_FOUND, "Torrent not found").into_response();
+    };
+    let files: Vec<serde_json::Value> = detail
+        .files
+        .into_iter()
+        .map(|f| {
+            serde_json::json!({
+                "index": f.index,
+                "name": f.relative_path,
+                "size": f.size_bytes,
+                "progress": f.progress,
+                "priority": f.priority,
+                "is_seed": f.progress >= 1.0 - f64::EPSILON,
+                "availability": f.progress
+            })
+        })
+        .collect();
+    Json(files).into_response()
+}
+
+async fn qbit_torrents_trackers(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let Some(hash) = q.get("hash").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "Missing hash").into_response();
+    };
+    let Some(detail) = state.engine.get_torrent_detail(hash) else {
+        return (StatusCode::NOT_FOUND, "Torrent not found").into_response();
+    };
+    let trackers: Vec<serde_json::Value> = detail
+        .trackers
+        .into_iter()
+        .map(|tr| {
+            let status_code = match tr.status.as_str() {
+                "disabled" => 0,
+                "queued" => 1,
+                "working" => 2,
+                "updating" => 3,
+                _ => 4,
+            };
+            serde_json::json!({
+                "tier": tr.tier,
+                "url": tr.url,
+                "status": status_code,
+                "msg": tr.error.unwrap_or_default(),
+                "num_seeds": tr.seeds,
+                "num_peers": tr.peers,
+                "num_downloaded": 0
+            })
+        })
+        .collect();
+    Json(trackers).into_response()
+}
+
+async fn qbit_torrents_peers(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let Some(hash) = q.get("hash").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "Missing hash").into_response();
+    };
+    let Some(detail) = state.engine.get_torrent_detail(hash) else {
+        return (StatusCode::NOT_FOUND, "Torrent not found").into_response();
+    };
+    let mut peers_map = serde_json::Map::new();
+    for p in detail.peers {
+        let (ip, port) = split_ip_port(&p.address);
+        peers_map.insert(
+            p.address.clone(),
+            serde_json::json!({
+                "ip": ip,
+                "port": port,
+                "client": p.client,
+                "country": p.country,
+                "flags": p.flags,
+                "progress": p.progress,
+                "dl_speed": p.dl_speed_bps,
+                "up_speed": p.up_speed_bps,
+                "downloaded": p.downloaded_bytes,
+                "uploaded": p.uploaded_bytes,
+                "connection": p.state
+            }),
+        );
+    }
+    Json(serde_json::json!({
+        "full_update": true,
+        "peers": peers_map,
+        "show_flags": true
+    }))
+    .into_response()
+}
+
+fn split_ip_port(addr: &str) -> (String, u16) {
+    if let Ok(sock) = addr.parse::<SocketAddr>() {
+        return (sock.ip().to_string(), sock.port());
+    }
+    if let Some((h, p)) = addr.rsplit_once(':') {
+        return (h.to_string(), p.parse().unwrap_or(0));
+    }
+    (addr.to_string(), 0)
+}
+
+async fn qbit_torrents_piece_states(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let Some(hash) = q.get("hash").map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "Missing hash").into_response();
+    };
+    let pieces = state.engine.get_piece_states(hash);
+    Json(pieces).into_response()
+}
+
+async fn qbit_torrents_categories(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let meta = state.engine.meta.read().unwrap_or_else(|e| e.into_inner());
+    let mut map = serde_json::Map::new();
+    for (name, cat) in &meta.categories {
+        map.insert(
+            name.clone(),
+            serde_json::json!({
+                "name": cat.name,
+                "savePath": cat.save_path
+            }),
+        );
+    }
+    Json(serde_json::Value::Object(map)).into_response()
+}
+
+async fn qbit_torrents_tags(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let tags = state
+        .engine
+        .meta
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .tags
+        .clone();
+    Json(tags).into_response()
+}
+
+fn parse_bool_str(val: &str) -> bool {
+    matches!(
+        val.trim().to_ascii_lowercase().as_str(),
+        "true" | "1" | "yes" | "on"
+    )
+}
+
+fn build_qbit_add_req(fields: &HashMap<String, String>) -> (Vec<String>, AddTorrentRequest) {
+    let urls: Vec<String> = fields
+        .get("urls")
+        .map(|raw| {
+            raw.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let paused = fields.get("paused").is_some_and(|v| parse_bool_str(v))
+        || fields.get("stopped").is_some_and(|v| parse_bool_str(v));
+
+    let save_path = fields
+        .get("savepath")
+        .or_else(|| fields.get("save_path"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let rename = fields
+        .get("rename")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let category = fields
+        .get("category")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let tags: Vec<String> = fields
+        .get("tags")
+        .map(|raw| {
+            raw.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let sequential = fields
+        .get("sequentialDownload")
+        .or_else(|| fields.get("sequential"))
+        .is_some_and(|v| parse_bool_str(v));
+
+    let first_last_piece = fields
+        .get("firstLastPiecePrio")
+        .or_else(|| fields.get("first_last_piece"))
+        .is_some_and(|v| parse_bool_str(v));
+
+    let skip_checking = fields
+        .get("skip_checking")
+        .is_some_and(|v| parse_bool_str(v));
+
+    let req = AddTorrentRequest {
+        urls: urls.clone(),
+        save_path,
+        paused,
+        rename,
+        category,
+        tags,
+        only_files: None,
+        sequential,
+        first_last_piece,
+        extra_trackers: Vec::new(),
+        skip_checking,
+    };
+    (urls, req)
+}
+
+async fn qbit_torrents_add(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    req: axum::extract::Request,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    let mut fields: HashMap<String, String> = HashMap::new();
+    let mut torrent_files: Vec<Vec<u8>> = Vec::new();
+
+    if content_type.starts_with("multipart/form-data") {
+        let Ok(mut mp) = <Multipart as axum::extract::FromRequest<Arc<WebState>>>::from_request(
+            req, &state,
+        )
+        .await
+        else {
+            return (StatusCode::BAD_REQUEST, "Invalid multipart payload").into_response();
+        };
+
+        while let Ok(Some(field)) = mp.next_field().await {
+            let name = field.name().unwrap_or_default().to_string();
+            let has_filename = field.file_name().is_some();
+            if name == "torrents" || name == "torrent" || name == "file" || has_filename {
+                if let Ok(bytes) = field.bytes().await {
+                    if !bytes.is_empty() {
+                        torrent_files.push(bytes.to_vec());
+                    }
+                }
+            } else if let Ok(text) = field.text().await {
+                fields.insert(name, text);
+            }
+        }
+    } else {
+        let Ok(body) =
+            <Bytes as axum::extract::FromRequest<Arc<WebState>>>::from_request(req, &state).await
+        else {
+            return (StatusCode::BAD_REQUEST, "Failed to read body").into_response();
+        };
+        fields = parse_urlencoded_map(&body);
+    }
+
+    let (urls, add_req) = build_qbit_add_req(&fields);
+    if urls.is_empty() && torrent_files.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Fails.").into_response();
+    }
+
+    for bytes in torrent_files {
+        if let Err(err) = state.engine.add_torrent_bytes(bytes, add_req.clone()).await {
+            state
+                .engine
+                .log("warn", format!("qBit /torrents/add bytes failed: {err:#}"));
+        }
+    }
+    for url in urls {
+        if let Err(err) = state.engine.add_torrent_url(&url, add_req.clone()).await {
+            state
+                .engine
+                .log("warn", format!("qBit /torrents/add URL failed: {err:#}"));
+        }
+    }
+
+    (StatusCode::OK, "Ok.").into_response()
+}
+
+fn parse_urlencoded_map(bytes: &[u8]) -> HashMap<String, String> {
+    url::form_urlencoded::parse(bytes)
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect()
+}
+
+async fn read_form_map(
+    q: HashMap<String, String>,
+    body: Bytes,
+) -> HashMap<String, String> {
+    let mut map = q;
+    for (k, v) in parse_urlencoded_map(&body) {
+        map.insert(k, v);
+    }
+    map
+}
+
+fn resolve_qbit_hashes(engine: &TorrentEngine, raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed.eq_ignore_ascii_case("all") {
+        return engine
+            .get_torrents_view()
+            .into_iter()
+            .map(|t| t.hash)
+            .collect();
+    }
+    trimmed
+        .split(['|', ','])
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+async fn qbit_torrents_pause(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let _ = state.engine.pause(&hashes).await;
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_resume(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let _ = state.engine.resume(&hashes).await;
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_delete(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let delete_files = form
+        .get("deleteFiles")
+        .is_some_and(|v| parse_bool_str(v));
+    let _ = state.engine.delete(&hashes, delete_files).await;
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_recheck(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let _ = state.engine.recheck(&hashes).await;
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_reannounce(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let _ = state.engine.reannounce(&hashes).await;
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_rename(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
+    let name = form.get("name").map(|s| s.as_str()).unwrap_or_default();
+    match state.engine.rename_torrent(hash, name) {
+        Ok(()) => (StatusCode::OK, "").into_response(),
+        Err(err) => (StatusCode::NOT_FOUND, format!("{err:#}")).into_response(),
+    }
+}
+
+async fn qbit_torrents_rename_file(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
+    let old_path = form.get("oldPath").map(|s| s.as_str()).unwrap_or_default();
+    let new_path = form.get("newPath").map(|s| s.as_str()).unwrap_or_default();
+    match state.engine.rename_file(hash, old_path, new_path) {
+        Ok(()) => (StatusCode::OK, "").into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    }
+}
+
+async fn qbit_torrents_rename_folder(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
+    let old_path = form.get("oldPath").map(|s| s.as_str()).unwrap_or_default();
+    let new_path = form.get("newPath").map(|s| s.as_str()).unwrap_or_default();
+    match state.engine.rename_folder(hash, old_path, new_path) {
+        Ok(()) => (StatusCode::OK, "").into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    }
+}
+
+async fn qbit_torrents_file_prio(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
+    let ids: Vec<usize> = form
+        .get("id")
+        .map(|raw| {
+            raw.split(['|', ','])
+                .filter_map(|s| s.trim().parse::<usize>().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let priority = form
+        .get("priority")
+        .and_then(|s| s.trim().parse::<u8>().ok())
+        .unwrap_or(1);
+    match state.engine.set_file_priorities(hash, &ids, priority).await {
+        Ok(()) => (StatusCode::OK, "").into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    }
+}
+
+async fn qbit_torrents_add_trackers(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
+    let urls: Vec<String> = form
+        .get("urls")
+        .map(|raw| {
+            raw.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    state.engine.add_trackers(hash, &urls);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_set_force_start(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let value = form.get("value").is_some_and(|v| parse_bool_str(v));
+    state.engine.set_force_start(&hashes, value);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_set_location(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let location = form.get("location").map(|s| s.as_str()).unwrap_or_default();
+    match state.engine.set_location(&hashes, location) {
+        Ok(()) => (StatusCode::OK, "").into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    }
+}
+
+async fn qbit_torrents_set_category(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let category = form.get("category").map(|s| s.as_str()).unwrap_or_default();
+    state.engine.set_category(&hashes, category);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_create_category(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let category = form.get("category").map(|s| s.as_str()).unwrap_or_default();
+    let save_path = form.get("savePath").map(|s| s.as_str()).unwrap_or_default();
+    state.engine.create_category(category, save_path);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_remove_categories(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    if let Some(raw) = form.get("categories") {
+        for cat in raw.lines().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            state.engine.delete_category(cat);
+        }
+    }
+    (StatusCode::OK, "").into_response()
+}
+
+fn parse_comma_tags(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+async fn qbit_torrents_add_tags(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let tags = parse_comma_tags(form.get("tags").map(|s| s.as_str()));
+    state.engine.add_tags(&hashes, &tags);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_remove_tags(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let tags = parse_comma_tags(form.get("tags").map(|s| s.as_str()));
+    state.engine.remove_tags(&hashes, &tags);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_create_tags(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let tags = parse_comma_tags(form.get("tags").map(|s| s.as_str()));
+    state.engine.create_tags(&tags);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_delete_tags(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let tags = parse_comma_tags(form.get("tags").map(|s| s.as_str()));
+    state.engine.delete_tags(&tags);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_set_dl_limit(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let limit = form
+        .get("limit")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    state.engine.set_torrent_limits(&hashes, Some(limit), None);
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_set_ul_limit(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let limit = form
+        .get("limit")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    state.engine.set_torrent_limits(&hashes, None, Some(limit));
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_top_prio(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    state.engine.queue_action(&hashes, "top");
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_bottom_prio(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    state.engine.queue_action(&hashes, "bottom");
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_increase_prio(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    state.engine.queue_action(&hashes, "up");
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_decrease_prio(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    state.engine.queue_action(&hashes, "down");
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_toggle_seq(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let current: HashMap<String, bool> = state
+        .engine
+        .get_torrents_view()
+        .into_iter()
+        .map(|t| (t.hash, t.sequential))
+        .collect();
+    for h in hashes {
+        let cur = current.get(&h).copied().unwrap_or(false);
+        state.engine.set_sequential(&[h], !cur);
+    }
+    (StatusCode::OK, "").into_response()
+}
+
+async fn qbit_torrents_toggle_flp(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let form = read_form_map(q, body).await;
+    let hashes = resolve_qbit_hashes(
+        &state.engine,
+        form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
+    );
+    let current: HashMap<String, bool> = state
+        .engine
+        .get_torrents_view()
+        .into_iter()
+        .map(|t| (t.hash, t.first_last_piece))
+        .collect();
+    for h in hashes {
+        let cur = current.get(&h).copied().unwrap_or(false);
+        state.engine.set_first_last_piece(&[h], !cur);
+    }
+    (StatusCode::OK, "").into_response()
+}
+
+// ============================================================================
+// Native STORM Mobile/Web API (/api/storm/*)
+// ============================================================================
+
+fn compact_state_for_stream(mut full: FullAppState) -> FullAppState {
+    full.app_icon_data_uri.clear();
+    full.web_qr_svg = None;
+    if full.logs.len() > 50 {
+        let drop_n = full.logs.len() - 50;
+        full.logs.drain(0..drop_n);
+    }
+    full
+}
+
+async fn storm_state(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let full = state.engine.build_full_state();
+    Json(full).into_response()
+}
+
+async fn storm_detail(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxumPath(hash): AxumPath<String>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    match state.engine.get_torrent_detail(&hash) {
+        Some(detail) => Json(detail).into_response(),
+        None => (StatusCode::NOT_FOUND, "Torrent not found").into_response(),
+    }
+}
+
+async fn storm_stream(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let interval = tokio::time::interval(Duration::from_secs(1));
+    let stream = stream::unfold((state, interval), |(st, mut iv)| async move {
+        iv.tick().await;
+        let payload = compact_state_for_stream(st.engine.build_full_state());
+        let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+        let event = Event::default().data(json);
+        Some((Ok::<Event, Infallible>(event), (st, iv)))
+    });
+
+    Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response()
+}
+
+async fn storm_add(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    req: axum::extract::Request,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    let mut add_req = AddTorrentRequest::default();
+    let mut torrent_files: Vec<Vec<u8>> = Vec::new();
+
+    if content_type.starts_with("multipart/form-data") {
+        let Ok(mut mp) = <Multipart as axum::extract::FromRequest<Arc<WebState>>>::from_request(
+            req, &state,
+        )
+        .await
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Invalid multipart data" })),
+            )
+                .into_response();
+        };
+
+        let mut fields: HashMap<String, String> = HashMap::new();
+        while let Ok(Some(field)) = mp.next_field().await {
+            let name = field.name().unwrap_or_default().to_string();
+            let has_filename = field.file_name().is_some();
+            if name == "file" || name == "torrent" || name == "torrents" || has_filename {
+                if let Ok(bytes) = field.bytes().await {
+                    if !bytes.is_empty() {
+                        torrent_files.push(bytes.to_vec());
+                    }
+                }
+            } else if let Ok(text) = field.text().await {
+                fields.insert(name, text);
+            }
+        }
+
+        if let Some(raw_urls) = fields.get("urls").or_else(|| fields.get("url")) {
+            add_req.urls = raw_urls
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect();
+        }
+        add_req.save_path = fields
+            .get("save_path")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        add_req.paused = fields.get("paused").is_some_and(|v| parse_bool_str(v));
+        add_req.rename = fields
+            .get("rename")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        add_req.category = fields
+            .get("category")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(raw_tags) = fields.get("tags") {
+            add_req.tags = raw_tags
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        add_req.sequential = fields.get("sequential").is_some_and(|v| parse_bool_str(v));
+        add_req.first_last_piece = fields
+            .get("first_last_piece")
+            .is_some_and(|v| parse_bool_str(v));
+        add_req.skip_checking = fields
+            .get("skip_checking")
+            .is_some_and(|v| parse_bool_str(v));
+        if let Some(raw_only) = fields.get("only_files") {
+            let trimmed = raw_only.trim();
+            if !trimmed.is_empty() {
+                if let Ok(parsed) = serde_json::from_str::<Vec<usize>>(trimmed) {
+                    add_req.only_files = Some(parsed);
+                } else {
+                    let parsed: Vec<usize> = trimmed
+                        .split(',')
+                        .filter_map(|s| s.trim().parse::<usize>().ok())
+                        .collect();
+                    add_req.only_files = Some(parsed);
+                }
+            }
+        }
+    } else {
+        let Ok(body) =
+            <Bytes as axum::extract::FromRequest<Arc<WebState>>>::from_request(req, &state).await
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Failed to read body" })),
+            )
+                .into_response();
+        };
+        if let Ok(parsed) = serde_json::from_slice::<AddTorrentRequest>(&body) {
+            add_req = parsed;
+        } else if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+            if let Some(u) = v.get("url").and_then(|x| x.as_str()) {
+                add_req.urls.push(u.trim().to_string());
+            }
+        } else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Invalid JSON body" })),
+            )
+                .into_response();
+        }
+    }
+
+    let mut added_hashes = Vec::new();
+    let mut errors = Vec::new();
+
+    for bytes in torrent_files {
+        match state.engine.add_torrent_bytes(bytes, add_req.clone()).await {
+            Ok(h) => added_hashes.push(h),
+            Err(e) => errors.push(format!("{e:#}")),
+        }
+    }
+    for u in &add_req.urls {
+        match state.engine.add_torrent_url(u, add_req.clone()).await {
+            Ok(h) => added_hashes.push(h),
+            Err(e) => errors.push(format!("{e:#}")),
+        }
+    }
+
+    if added_hashes.is_empty() && !errors.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": errors.join("; ") })),
+        )
+            .into_response();
+    }
+
+    Json(serde_json::json!({
+        "ok": true,
+        "hashes": added_hashes,
+        "errors": errors
+    }))
+    .into_response()
+}
+
+async fn storm_inspect(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    mut mp: Multipart,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let mut bytes_opt: Option<Vec<u8>> = None;
+    while let Ok(Some(field)) = mp.next_field().await {
+        let name = field.name().unwrap_or_default().to_string();
+        let has_filename = field.file_name().is_some();
+        if name == "file" || name == "torrent" || name == "torrents" || has_filename {
+            if let Ok(b) = field.bytes().await {
+                if !b.is_empty() {
+                    bytes_opt = Some(b.to_vec());
+                    break;
+                }
+            }
+        }
+    }
+
+    let Some(bytes) = bytes_opt else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "Missing torrent file" })),
+        )
+            .into_response();
+    };
+
+    match TorrentEngine::inspect_torrent_bytes(&bytes) {
+        Ok(preview) => Json(preview).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+struct StormActionPayload {
+    action: String,
+    hash: String,
+    hashes: Vec<String>,
+    delete_files: bool,
+    file_ids: Vec<usize>,
+    priority: u8,
+    category: String,
+    tags: Vec<String>,
+    value: bool,
+    queue_action: String,
+    dl_limit_bps: Option<u64>,
+    up_limit_bps: Option<u64>,
+    name: String,
+    location: String,
+    urls: Vec<String>,
+}
+
+impl Default for StormActionPayload {
+    fn default() -> Self {
+        Self {
+            action: String::new(),
+            hash: String::new(),
+            hashes: Vec::new(),
+            delete_files: false,
+            file_ids: Vec::new(),
+            priority: 1,
+            category: String::new(),
+            tags: Vec::new(),
+            value: false,
+            queue_action: String::new(),
+            dl_limit_bps: None,
+            up_limit_bps: None,
+            name: String::new(),
+            location: String::new(),
+            urls: Vec::new(),
+        }
+    }
+}
+
+async fn storm_action(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(payload): Json<StormActionPayload>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let mut hashes = payload.hashes.clone();
+    if !payload.hash.trim().is_empty() && !hashes.iter().any(|h| h == &payload.hash) {
+        hashes.push(payload.hash.trim().to_string());
+    }
+
+    let result: anyhow::Result<serde_json::Value> = match payload.action.as_str() {
+        "pause" | "stop" => state
+            .engine
+            .pause(&hashes)
+            .await
+            .map(|_| serde_json::json!({ "ok": true })),
+        "resume" | "start" => state
+            .engine
+            .resume(&hashes)
+            .await
+            .map(|_| serde_json::json!({ "ok": true })),
+        "delete" | "remove" => state
+            .engine
+            .delete(&hashes, payload.delete_files)
+            .await
+            .map(|_| serde_json::json!({ "ok": true })),
+        "recheck" => state
+            .engine
+            .recheck(&hashes)
+            .await
+            .map(|_| serde_json::json!({ "ok": true })),
+        "reannounce" => state
+            .engine
+            .reannounce(&hashes)
+            .await
+            .map(|_| serde_json::json!({ "ok": true })),
+        "boost_trackers" => {
+            state.engine.boost_trackers(&hashes);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "toggle_alt_speed" => {
+            let enabled = state.engine.toggle_alt_speed();
+            Ok(serde_json::json!({ "ok": true, "alt_speed_enabled": enabled }))
+        }
+        "file_prio" => {
+            let target = hashes.first().map(|s| s.as_str()).unwrap_or_default();
+            state
+                .engine
+                .set_file_priorities(target, &payload.file_ids, payload.priority)
+                .await
+                .map(|_| serde_json::json!({ "ok": true }))
+        }
+        "set_category" => {
+            state.engine.set_category(&hashes, &payload.category);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "add_tags" => {
+            state.engine.add_tags(&hashes, &payload.tags);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "remove_tags" => {
+            state.engine.remove_tags(&hashes, &payload.tags);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "set_force_start" => {
+            state.engine.set_force_start(&hashes, payload.value);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "set_sequential" => {
+            state.engine.set_sequential(&hashes, payload.value);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "set_first_last_piece" => {
+            state.engine.set_first_last_piece(&hashes, payload.value);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "queue" => {
+            state.engine.queue_action(&hashes, &payload.queue_action);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "set_limits" => {
+            state
+                .engine
+                .set_global_limits(payload.dl_limit_bps, payload.up_limit_bps);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "set_torrent_limits" => {
+            state
+                .engine
+                .set_torrent_limits(&hashes, payload.dl_limit_bps, payload.up_limit_bps);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "rename" => {
+            let target = hashes.first().map(|s| s.as_str()).unwrap_or_default();
+            state
+                .engine
+                .rename_torrent(target, &payload.name)
+                .map(|_| serde_json::json!({ "ok": true }))
+        }
+        "set_location" => state
+            .engine
+            .set_location(&hashes, &payload.location)
+            .map(|_| serde_json::json!({ "ok": true })),
+        "add_trackers" => {
+            let target = hashes.first().map(|s| s.as_str()).unwrap_or_default();
+            state.engine.add_trackers(target, &payload.urls);
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        other => Err(anyhow::anyhow!("Unknown action: {other}")),
+    };
+
+    match result {
+        Ok(val) => Json(val).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_settings(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(new_settings): Json<AppSettings>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let (prev_port, prev_lan, prev_enabled) = {
+        let cur = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        (cur.web_port, cur.web_allow_lan, cur.web_enabled)
+    };
+    let need_restart = new_settings.web_port != prev_port
+        || new_settings.web_allow_lan != prev_lan
+        || new_settings.web_enabled != prev_enabled;
+
+    match state.engine.update_settings(new_settings) {
+        Ok(()) => {
+            if need_restart {
+                state.trigger_restart();
+            }
+            let updated = state
+                .engine
+                .settings
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .redacted_for_ui();
+            Json(serde_json::json!({ "ok": true, "settings": updated })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_minerva_sync(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    match state.engine.sync_to_minerva().await {
+        Ok(status) => Json(status).into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_stream_file(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxumPath((hash, file_idx)): AxumPath<(String, usize)>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let (mut stream, total_len, file_name) =
+        match state.engine.open_file_stream(&hash, file_idx).await {
+            Ok(res) => res,
+            Err(err) => return (StatusCode::NOT_FOUND, format!("{err:#}")).into_response(),
+        };
+
+    let mime = guess_mime_type(&file_name);
+    let disposition = format!("inline; filename=\"{}\"", sanitize_filename(&file_name));
+
+    if total_len == 0 {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, mime)
+            .header(ACCEPT_RANGES, "bytes")
+            .header(CONTENT_LENGTH, "0")
+            .header(CONTENT_DISPOSITION, disposition)
+            .body(Body::empty())
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+
+    let range_hdr = headers.get(RANGE).and_then(|v| v.to_str().ok());
+    let (status, start, end) = if let Some(raw_range) = range_hdr {
+        match parse_http_range(raw_range, total_len) {
+            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+            None => {
+                return Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(CONTENT_RANGE, format!("bytes */{total_len}"))
+                    .body(Body::empty())
+                    .unwrap_or_else(|_| StatusCode::RANGE_NOT_SATISFIABLE.into_response());
+            }
+        }
+    } else {
+        (StatusCode::OK, 0, total_len - 1)
+    };
+
+    if start > 0 {
+        if let Err(err) = stream.seek(SeekFrom::Start(start)).await {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("Seek failed: {err}"))
+                .into_response();
+        }
+    }
+
+    let to_read = end - start + 1;
+    let limited = stream.take(to_read);
+    let body_stream = stream::unfold(limited, |mut reader| async move {
+        let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
+        match reader.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<Bytes, std::io::Error>(Bytes::from(buf)), reader))
+            }
+            Err(err) => Some((Err(err), reader)),
+        }
+    });
+
+    let mut builder = Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, mime)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_LENGTH, to_read.to_string())
+        .header(CONTENT_DISPOSITION, disposition);
+
+    if status == StatusCode::PARTIAL_CONTENT {
+        builder = builder.header(CONTENT_RANGE, format!("bytes {start}-{end}/{total_len}"));
+    }
+
+    builder
+        .body(Body::from_stream(body_stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn parse_http_range(header: &str, total_len: u64) -> Option<(u64, u64)> {
+    let spec = header.trim().strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_s, end_s) = first.split_once('-')?;
+
+    if start_s.is_empty() {
+        let suffix: u64 = end_s.trim().parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total_len.saturating_sub(suffix);
+        return Some((start, total_len - 1));
+    }
+
+    let start: u64 = start_s.trim().parse().ok()?;
+    if start >= total_len {
+        return None;
+    }
+
+    let end = if end_s.trim().is_empty() {
+        total_len - 1
+    } else {
+        let parsed_end: u64 = end_s.trim().parse().ok()?;
+        if parsed_end < start {
+            return None;
+        }
+        parsed_end.min(total_len - 1)
+    };
+
+    Some((start, end))
+}
+
+fn sanitize_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            '"' | '\\' | '\r' | '\n' => '_',
+            _ => c,
+        })
+        .collect()
+}
+
+fn guess_mime_type(file_name: &str) -> &'static str {
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "avi" => "video/x-msvideo",
+        "mov" => "video/quicktime",
+        "ts" | "m2ts" => "video/mp2t",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ogg" | "oga" => "audio/ogg",
+        "opus" => "audio/opus",
+        "wav" => "audio/wav",
+        "m4a" | "aac" => "audio/mp4",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "txt" | "nfo" | "log" | "srt" | "vtt" => "text/plain; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "zip" => "application/zip",
+        "iso" => "application/x-iso9660-image",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{MinervaStatus, SystemMetrics, UpdateInfo};
+
+    #[test]
+    fn parse_comma_tags_splits_and_trims() {
+        assert_eq!(
+            parse_comma_tags(Some(" verify, , games ,action ")),
+            vec!["verify".to_string(), "games".to_string(), "action".to_string()]
+        );
+        assert!(parse_comma_tags(None).is_empty());
+    }
+
+    #[test]
+    fn compact_state_for_stream_strips_qr_and_icon_only() {
+        let state = FullAppState {
+            version: "1.0.0".to_string(),
+            settings: AppSettings::default(),
+            torrents: Vec::new(),
+            categories: Vec::new(),
+            tags: Vec::new(),
+            speed_history: Vec::new(),
+            total_dl_bps: 0,
+            total_up_bps: 0,
+            session_downloaded_bytes: 0,
+            session_uploaded_bytes: 0,
+            dht_nodes: 0,
+            listen_port: 51413,
+            external_ip: None,
+            lan_ip: None,
+            web_url: Some("http://127.0.0.1:18090".to_string()),
+            web_qr_svg: Some("<svg>qr</svg>".to_string()),
+            magnet_associated: false,
+            torrent_associated: false,
+            minerva: MinervaStatus::default(),
+            update_info: UpdateInfo::default(),
+            system: SystemMetrics::default(),
+            logs: Vec::new(),
+            app_icon_data_uri: "data:image/png;base64,AAA".to_string(),
+        };
+        assert!(state.web_qr_svg.is_some());
+        let compacted = compact_state_for_stream(state);
+        assert!(compacted.web_qr_svg.is_none());
+        assert!(compacted.app_icon_data_uri.is_empty());
+    }
+}

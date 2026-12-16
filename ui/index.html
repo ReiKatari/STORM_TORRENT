@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>STORM TORRENT 1.0.0</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
+  <link rel="stylesheet" href="/styles.css"/>
+  <!--STORM_CSS-->
+  <style>
+    .sidebar-section-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px 0;
+    }
+    .sidebar-section-row .sidebar-section-head {
+      padding: 0;
+    }
+    .cat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .cat-item-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .cat-item-wrap .nav-pill {
+      flex: 1;
+      min-width: 0;
+      height: 34px;
+      padding: 0 10px;
+      font-size: 12.5px;
+    }
+    .cat-item-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tag-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 2px 4px;
+    }
+    .tag-chip {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tag-chip:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+    .tag-chip.active {
+      background: rgba(var(--accent-rgb), 0.24);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .minerva-footer-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      margin-top: 4px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .minerva-footer-pill:hover {
+      background: var(--hover);
+      border-color: var(--border-strong);
+    }
+    .minerva-footer-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .minerva-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--rose);
+      box-shadow: 0 0 8px var(--rose);
+      flex-shrink: 0;
+    }
+    .minerva-dot.online {
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+    .torrent-tags-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .mini-chip {
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .detail-actions-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .detail-actions-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .detail-limit-input {
+      width: 96px;
+      height: 32px;
+      padding: 0 8px;
+      font-size: 12px;
+    }
+    .tracker-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tracker-toolbar .storm-input {
+      flex: 1;
+      min-width: 220px;
+      height: 34px;
+    }
+    .storm-textarea {
+      width: 100%;
+      min-height: 110px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--text);
+      font-family: var(--mono-family);
+      font-size: 12px;
+      line-height: 1.45;
+      resize: vertical;
+      outline: none;
+    }
+    .storm-textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.22);
+    }
+    .day-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .day-pill {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .day-pill.active {
+      background: rgba(var(--accent-rgb), 0.24);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .settings-box {
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .sys-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .sys-status-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .sys-status-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .sys-status-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .url-copy-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .url-copy-row .storm-input {
+      flex: 1;
+      height: 34px;
+      font-family: var(--mono-family);
+      font-size: 12px;
+    }
+    .add-tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .update-pill-btn {
+      cursor: pointer;
+      font-family: inherit;
+      transition: filter 0.15s ease;
+    }
+    .update-pill-btn:hover {
+      filter: brightness(1.12);
+    }
+    .file-row-ext {
+      display: grid;
+      grid-template-columns: auto minmax(160px, 1fr) 86px 120px 126px auto;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body class="theme-midnight">
+  <canvas id="storm-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell" id="appShell">
+    <!-- Custom 40px Frameless Titlebar -->
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-left" data-drag-region>
+        <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
+        <span class="title-text" id="titleText">STORM TORRENT 1.0.0</span>
+        <span class="live-pill" id="livePill">
+          <span class="pulse-dot" id="syncDot"></span>
+          <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
+          <span id="titleLiveStats" class="tabular"></span>
+        </span>
+      </div>
+
+      <div class="titlebar-drag" data-drag-region></div>
+
+      <div class="titlebar-actions">
+        <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5"/>
+            <path d="M5 12l7-7 7 7"/>
+          </svg>
+          <span id="updatePillText">1.0.0</span>
+        </button>
+
+        <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 14l4-4"/>
+            <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+          </svg>
+        </button>
+
+        <button class="tb-icon-btn" id="btnTitleAdd" type="button" title="Add Torrent">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+
+        <button class="tb-icon-btn" id="btnCompact" type="button" title="Compact Mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"/>
+            <path d="M9 3v18"/>
+          </svg>
+        </button>
+
+        <button class="tb-icon-btn" id="btnSettings" type="button" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+
+        <div class="win-controls">
+          <button class="win-btn" id="btnWinMin" type="button" aria-label="Minimize">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M3 8h10"/>
+            </svg>
+          </button>
+          <button class="win-btn" id="btnWinMax" type="button" aria-label="Maximize">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
+            </svg>
+          </button>
+          <button class="win-btn win-close" id="btnWinClose" type="button" aria-label="Hide to tray">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M4 4l8 8M12 4l-8 8"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Workspace -->
+    <div class="workspace">
+      <!-- 266px Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="brand-block">
+          <div class="brand-logo-wrap">
+            <img id="bodyIcon" src="/icon.png" alt="STORM TORRENT" class="brand-logo"/>
+          </div>
+          <div class="brand-copy">
+            <div class="brand-title"><span class="brand-storm">STORM</span> TORRENT</div>
+            <div class="brand-subtitle" id="brandSubtitle" data-i18n="subtitle">Скоростной клиент BitTorrent нового поколения</div>
+          </div>
+        </div>
+
+        <div class="sidebar-section-head" data-i18n="sidebar_filters">ФИЛЬТРЫ</div>
+        <nav class="nav-group" id="statusFilterNav" aria-label="Torrent filters">
+          <button class="nav-pill active" data-filter="all" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="4" rx="1"/>
+              <rect x="3" y="10" width="18" height="4" rx="1"/>
+              <rect x="3" y="16" width="18" height="4" rx="1"/>
+            </svg>
+            <span data-i18n="nav_all">Все торренты</span>
+            <span class="nav-badge" id="badgeAll">0</span>
+          </button>
+          <button class="nav-pill" data-filter="downloading" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12"/>
+              <path d="M7 10l5 5 5-5"/>
+              <path d="M5 21h14"/>
+            </svg>
+            <span data-i18n="nav_downloading">Загружаются</span>
+            <span class="nav-badge" id="badgeDownloading">0</span>
+          </button>
+          <button class="nav-pill" data-filter="seeding" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 19V7"/>
+              <path d="M7 12l5-5 5 5"/>
+              <path d="M5 3h14"/>
+            </svg>
+            <span data-i18n="nav_seeding">Раздаются</span>
+            <span class="nav-badge" id="badgeSeeding">0</span>
+          </button>
+          <button class="nav-pill" data-filter="completed" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M8.5 12.5l2.5 2.5 4.5-5"/>
+            </svg>
+            <span data-i18n="nav_completed">Завершённые</span>
+            <span class="nav-badge" id="badgeCompleted">0</span>
+          </button>
+          <button class="nav-pill" data-filter="paused" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="5" width="4" height="14" rx="1"/>
+              <rect x="14" y="5" width="4" height="14" rx="1"/>
+            </svg>
+            <span data-i18n="nav_paused">На паузе</span>
+            <span class="nav-badge" id="badgePaused">0</span>
+          </button>
+          <button class="nav-pill" data-filter="active" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+            </svg>
+            <span data-i18n="nav_active">Активные</span>
+            <span class="nav-badge" id="badgeActive">0</span>
+          </button>
+          <button class="nav-pill" data-filter="error" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 8v5"/>
+              <circle cx="12" cy="16.5" r="0.6" fill="currentColor"/>
+            </svg>
+            <span data-i18n="nav_errors">С ошибками</span>
+            <span class="nav-badge" id="badgeError">0</span>
+          </button>
+        </nav>
+
+        <!-- Categories -->
+        <div class="sidebar-section-row">
+          <span class="sidebar-section-head" data-i18n="sidebar_categories">КАТЕГОРИИ</span>
+          <button class="btn-icon-sm" id="btnCreateCategory" type="button" title="Create Category">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M8 3v10M3 8h10"/>
+            </svg>
+          </button>
+        </div>
+        <div class="cat-list" id="sidebarCategories"></div>
+
+        <!-- Tags -->
+        <div class="sidebar-section-row">
+          <span class="sidebar-section-head" id="lblSidebarTags">ТЕГИ</span>
+        </div>
+        <div class="tag-chips" id="sidebarTags"></div>
+
+        <!-- Engine Health & MINERVA Footer -->
+        <div class="sidebar-footer">
+          <div class="sidebar-status-card">
+            <div class="sidebar-status-row">
+              <span id="lblHealthRam">Память процесса</span>
+              <strong id="healthRam" class="tabular">0 MB</strong>
+            </div>
+            <div class="sidebar-status-row">
+              <span data-i18n="session_dht_nodes">Узлы DHT</span>
+              <strong id="healthDht" class="tabular">0</strong>
+            </div>
+            <div class="sidebar-status-row">
+              <span data-i18n="kpi_peers_connected">Подключено пиров</span>
+              <strong id="healthPeers" class="tabular">0</strong>
+            </div>
+            <div class="sidebar-status-row">
+              <span data-i18n="session_free_space">Свободно на диске</span>
+              <strong id="healthDiskFree" class="tabular">0 GB</strong>
+            </div>
+            <button class="minerva-footer-pill" id="sidebarMinervaPill" type="button">
+              <span class="minerva-footer-left">
+                <span class="minerva-dot" id="sidebarMinervaDot"></span>
+                <span>STORM MINERVA</span>
+              </span>
+              <span id="sidebarMinervaState" data-i18n="minerva_status_offline">Не подключено</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Area -->
+      <div class="main-area">
+        <main class="main-scroll" id="mainScroll">
+          <!-- Action Toolbar (Single Icon Mandate) -->
+          <div class="toolbar">
+            <div class="toolbar-group">
+              <button class="btn-3d btn-primary btn-sm" id="btnToolbarAddFile" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <path d="M12 18v-6M9 15h6"/>
+                </svg>
+                <span data-i18n="add_torrent">Добавить торрент</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnToolbarAddMagnet" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                </svg>
+                <span data-i18n="add_magnet">Добавить Magnet</span>
+              </button>
+
+              <span class="toolbar-divider"></span>
+
+              <button class="btn-3d btn-ghost btn-sm" id="btnToolbarStart" type="button" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="6 4 20 12 6 20 6 4"/>
+                </svg>
+                <span data-i18n="start_torrent">Запустить</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnToolbarPause" type="button" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="6" y="4" width="4" height="16"/>
+                  <rect x="14" y="4" width="4" height="16"/>
+                </svg>
+                <span data-i18n="pause_torrent">Пауза</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnToolbarForceStart" type="button" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                </svg>
+                <span data-i18n="ctx_force_start">Запустить принудительно</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnToolbarRecheck" type="button" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                  <polyline points="21 3 21 9 15 9"/>
+                </svg>
+                <span data-i18n="force_recheck">Перехешировать</span>
+              </button>
+              <button class="btn-3d btn-danger btn-sm" id="btnToolbarDelete" type="button" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"/>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                  <path d="M10 11v6M14 11v6"/>
+                </svg>
+                <span data-i18n="remove_torrent">Удалить</span>
+              </button>
+            </div>
+
+            <div class="toolbar-group">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"/>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input class="search-input" id="searchInput" type="text" placeholder="Поиск торрентов по имени или тегу..."/>
+                <button class="search-clear hidden" id="btnClearSearch" type="button" title="Clear">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M4 4l8 8M12 4l-8 8"/>
+                  </svg>
+                </button>
+              </div>
+
+              <select class="storm-select sort-select" id="sortSelect">
+                <option value="added" data-i18n="sort_added">По дате добавления</option>
+                <option value="name" data-i18n="sort_name">По названию</option>
+                <option value="progress" data-i18n="sort_progress">По прогрессу</option>
+                <option value="dl_speed" data-i18n="sort_dl_speed">По скорости загрузки</option>
+                <option value="ul_speed" data-i18n="sort_ul_speed">По скорости отдачи</option>
+                <option value="size" data-i18n="sort_size">По размеру</option>
+                <option value="ratio" data-i18n="sort_ratio">По коэффициенту</option>
+              </select>
+
+              <button class="btn-icon-sm" id="btnSortDir" type="button" title="Sort direction">
+                <svg id="sortDirIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 5v14M5 12l7 7 7-7"/>
+                </svg>
+              </button>
+
+              <div class="view-toggle">
+                <button class="view-btn active" id="btnViewCards" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                  </svg>
+                  <span data-i18n="view_cards">Карточки</span>
+                </button>
+                <button class="view-btn" id="btnViewTable" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2"/>
+                    <path d="M3 10h18M9 4v16"/>
+                  </svg>
+                  <span data-i18n="view_table">Таблица</span>
+                </button>
+              </div>
+
+              <button class="speed-limit-pill" id="btnToggleGraph" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                </svg>
+                <span data-i18n="tab_graph">График</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4 KPI Stat Cards -->
+          <section class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon dl">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 4v12"/>
+                  <path d="M7 11l5 5 5-5"/>
+                  <path d="M5 20h14"/>
+                </svg>
+              </div>
+              <div class="stat-body">
+                <div class="stat-label" data-i18n="kpi_download_speed">Скорость загрузки</div>
+                <div class="stat-value" id="kpiDlSpeed">0 B/s</div>
+                <div class="stat-sub" id="kpiDlSub">0 B</div>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-icon ul">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20V8"/>
+                  <path d="M7 13l5-5 5 5"/>
+                  <path d="M5 4h14"/>
+                </svg>
+              </div>
+              <div class="stat-body">
+                <div class="stat-label" data-i18n="kpi_upload_speed">Скорость отдачи</div>
+                <div class="stat-value" id="kpiUlSpeed">0 B/s</div>
+                <div class="stat-sub" id="kpiUlSub">0 B</div>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                </svg>
+              </div>
+              <div class="stat-body">
+                <div class="stat-label" data-i18n="kpi_active_torrents">Активные раздачи</div>
+                <div class="stat-value" id="kpiActiveTorrents">0</div>
+                <div class="stat-sub" id="kpiPeersSub">0</div>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-icon ratio">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+              </div>
+              <div class="stat-body">
+                <div class="stat-label" id="lblKpiTraffic">Трафик сессии</div>
+                <div class="stat-value" id="kpiSessionTraffic">0 B / 0 B</div>
+                <div class="stat-sub" id="kpiSessionRatio">0.00</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Collapsible Speed Chart Card -->
+          <section class="speed-chart-card" id="speedChartCard">
+            <div class="speed-chart-head">
+              <div class="speed-chart-title-wrap">
+                <span class="card-title" data-i18n="chart_title">График скорости в реальном времени</span>
+              </div>
+              <div class="speed-chart-legend">
+                <span class="legend-item">
+                  <span class="legend-dot dl"></span>
+                  <span data-i18n="chart_download">Загрузка</span>:
+                  <strong id="chartDlLive">0 B/s</strong>
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot ul"></span>
+                  <span data-i18n="chart_upload">Отдача</span>:
+                  <strong id="chartUlLive">0 B/s</strong>
+                </span>
+                <button class="btn-icon-sm" id="btnCollapseChart" type="button" title="Collapse Graph">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 10l4-4 4 4"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="speed-chart-body">
+              <canvas id="speedChart"></canvas>
+            </div>
+          </section>
+
+          <!-- Torrent List / Table / Empty State -->
+          <section id="torrentContainer">
+            <div class="torrent-list" id="torrentCardsList"></div>
+            <div class="torrent-table-wrap hidden" id="torrentTableWrap">
+              <table class="torrent-table">
+                <thead>
+                  <tr>
+                    <th data-col-sort="name" data-i18n="col_name">Название</th>
+                    <th class="num" data-col-sort="size" data-i18n="col_size">Размер</th>
+                    <th data-col-sort="progress" data-i18n="col_progress">Прогресс</th>
+                    <th data-i18n="col_status">Состояние</th>
+                    <th class="num" data-col-sort="dl_speed" data-i18n="col_download_speed">Скорость загрузки</th>
+                    <th class="num" data-col-sort="ul_speed" data-i18n="col_upload_speed">Скорость отдачи</th>
+                    <th class="num" data-i18n="col_eta">Осталось времени</th>
+                    <th class="num" data-i18n="col_peers">Пиры</th>
+                    <th class="num" data-i18n="col_seeds">Сиды</th>
+                    <th class="num" data-col-sort="ratio" data-i18n="col_ratio">Коэффициент</th>
+                    <th class="num" data-i18n="col_actions">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="torrentTableBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state hidden" id="emptyState">
+              <div class="empty-state-icon">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+              </div>
+              <div class="empty-state-title" id="emptyTitle" data-i18n="empty_title">Список торрентов пуст</div>
+              <div class="empty-state-desc" id="emptyDesc" data-i18n="empty_desc">Перетащите файл .torrent в окно программы, нажмите «Добавить торрент» или вставьте Magnet-ссылку.</div>
+              <div class="toolbar-group">
+                <button class="btn-3d btn-primary btn-sm" id="btnEmptyAddFile" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                  </svg>
+                  <span data-i18n="add_torrent">Добавить торрент</span>
+                </button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnEmptyAddMagnet" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                  </svg>
+                  <span data-i18n="add_magnet">Добавить Magnet</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Resizable & Collapsible Bottom Details Drawer -->
+        <section class="details-drawer" id="detailsDrawer">
+          <div class="details-resizer" id="detailsResizer"></div>
+          <div class="details-header">
+            <div class="details-tabs" id="detailsTabs">
+              <button class="details-tab active" data-detail-tab="general" type="button" data-i18n="tab_general">Общее</button>
+              <button class="details-tab" data-detail-tab="files" type="button" data-i18n="tab_files">Файлы</button>
+              <button class="details-tab" data-detail-tab="trackers" type="button" data-i18n="tab_trackers">Трекеры</button>
+              <button class="details-tab" data-detail-tab="peers" type="button" data-i18n="tab_peers">Пиры</button>
+              <button class="details-tab" data-detail-tab="graph" type="button" data-i18n="tab_graph">График</button>
+              <button class="details-tab" data-detail-tab="log" type="button" data-i18n="tab_log">Журнал</button>
+            </div>
+            <div class="toolbar-group">
+              <span class="pill-tag hidden" id="detailSelectedTitle"></span>
+              <button class="btn-icon-sm" id="btnToggleDrawer" type="button" title="Toggle Details Drawer">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 6l4 4 4-4"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="details-body">
+            <!-- General -->
+            <div class="details-pane active" id="paneGeneral">
+              <div class="card-sub" id="detailEmptyMsg" data-i18n="detail_no_selection">Выберите торрент в списке для просмотра подробностей</div>
+              <div class="hidden" id="detailGeneralContent" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="piece-map-wrap">
+                  <div class="piece-map-head">
+                    <span data-i18n="detail_piece_map">Карта фрагментов</span>
+                    <span id="detailPieceStats" class="tabular">0 / 0</span>
+                  </div>
+                  <canvas id="pieceMapCanvas" class="piece-map-canvas"></canvas>
+                </div>
+
+                <div class="detail-actions-bar">
+                  <div class="detail-actions-group">
+                    <button class="btn-3d btn-ghost btn-sm" id="btnDetailOpenFolder" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                      </svg>
+                      <span data-i18n="open_folder">Открыть папку</span>
+                    </button>
+                    <button class="btn-3d btn-ghost btn-sm" id="btnDetailCopyMagnet" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2"/>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                      </svg>
+                      <span data-i18n="copy_magnet">Копировать Magnet</span>
+                    </button>
+                    <label class="toggle-label">
+                      <input type="checkbox" id="chkDetailSequential"/>
+                      <span data-i18n="add_sequential">Последовательная загрузка</span>
+                    </label>
+                    <label class="toggle-label">
+                      <input type="checkbox" id="chkDetailFirstLast"/>
+                      <span id="lblDetailFirstLast">Сначала первый и последний фрагмент</span>
+                    </label>
+                  </div>
+                  <div class="detail-actions-group">
+                    <span class="form-label" id="lblDetailLimits">Лимиты (KiB/s):</span>
+                    <input class="storm-input detail-limit-input" id="inpDetailDlLimit" type="number" min="0" placeholder="DL 0"/>
+                    <input class="storm-input detail-limit-input" id="inpDetailUlLimit" type="number" min="0" placeholder="UL 0"/>
+                    <button class="btn-3d btn-primary btn-sm" id="btnApplyDetailLimits" type="button" data-i18n="btn_save">Сохранить</button>
+                  </div>
+                </div>
+
+                <div class="detail-info-grid" id="detailInfoGrid"></div>
+              </div>
+            </div>
+
+            <!-- Files -->
+            <div class="details-pane" id="paneFiles">
+              <div class="file-list" id="detailFilesList"></div>
+            </div>
+
+            <!-- Trackers -->
+            <div class="details-pane" id="paneTrackers">
+              <div class="tracker-toolbar">
+                <input class="storm-input" id="inpAddTracker" type="text" placeholder="udp://tracker.opentrackr.org:1337/announce"/>
+                <button class="btn-3d btn-primary btn-sm" id="btnAddTracker" type="button" data-i18n="btn_add">Добавить</button>
+                <button class="btn-3d btn-emerald btn-sm" id="btnBoostTrackers" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                  </svg>
+                  <span id="lblBoostTrackers">Ускорить трекерами</span>
+                </button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnReannounce" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                    <path d="M3 3v5h5"/>
+                  </svg>
+                  <span id="lblReannounce">Переанонс</span>
+                </button>
+              </div>
+              <table class="sub-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="tracker_url">Адрес трекера</th>
+                    <th data-i18n="tracker_status">Состояние</th>
+                    <th class="num" data-i18n="tracker_seeds">Сиды</th>
+                    <th class="num" data-i18n="tracker_peers">Пиры</th>
+                    <th data-i18n="tracker_next_announce">Следующий анонс</th>
+                  </tr>
+                </thead>
+                <tbody id="detailTrackersBody"></tbody>
+              </table>
+            </div>
+
+            <!-- Peers -->
+            <div class="details-pane" id="panePeers">
+              <table class="sub-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="peer_address">Адрес пира</th>
+                    <th data-i18n="peer_client">Клиент</th>
+                    <th data-i18n="peer_flags">Флаги</th>
+                    <th class="num" data-i18n="peer_progress">Прогресс</th>
+                    <th class="num" data-i18n="peer_download">Загрузка</th>
+                    <th class="num" data-i18n="peer_upload">Отдача</th>
+                    <th class="num" data-i18n="detail_downloaded">Загружено</th>
+                    <th class="num" data-i18n="detail_uploaded">Отдано</th>
+                  </tr>
+                </thead>
+                <tbody id="detailPeersBody"></tbody>
+              </table>
+            </div>
+
+            <!-- Selected Torrent Graph -->
+            <div class="details-pane" id="paneGraph">
+              <div class="drawer-graph-wrap">
+                <canvas id="detailSpeedChart"></canvas>
+              </div>
+            </div>
+
+            <!-- Log -->
+            <div class="details-pane" id="paneLog">
+              <div class="card-head" style="margin-bottom:0;">
+                <span class="form-label" id="lblLogCount">0</span>
+                <button class="btn-3d btn-ghost btn-sm" id="btnClearLogs" type="button" data-i18n="log_clear">Очистить журнал</button>
+              </div>
+              <div class="log-viewer" id="logViewer"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- Drag & Drop Overlay -->
+  <div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-overlay-card">
+      <div class="drop-overlay-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <div class="drop-overlay-title" data-i18n="drop_title">Перетащите файлы торрентов сюда</div>
+      <div class="drop-overlay-sub" data-i18n="drop_subtitle">Поддерживаются файлы .torrent и списки Magnet-ссылок</div>
+    </div>
+  </div>
+
+  <!-- Context Menu -->
+  <div class="context-menu hidden" id="contextMenu">
+    <button class="context-item" data-ctx="start" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+      <span data-i18n="ctx_start">Запустить</span>
+    </button>
+    <button class="context-item" data-ctx="pause" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+      <span data-i18n="ctx_pause">Поставить на паузу</span>
+    </button>
+    <button class="context-item" data-ctx="force_start" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span data-i18n="ctx_force_start">Запустить принудительно</span>
+    </button>
+    <div class="context-divider"></div>
+    <button class="context-item" data-ctx="open_folder" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span data-i18n="ctx_open_folder">Открыть папку загрузки</span>
+    </button>
+    <button class="context-item" data-ctx="copy_magnet" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      <span data-i18n="ctx_copy_magnet">Копировать Magnet-ссылку</span>
+    </button>
+    <button class="context-item" data-ctx="copy_hash" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
+      <span id="ctxCopyHash">Копировать хеш</span>
+    </button>
+    <div class="context-divider"></div>
+    <button class="context-item" data-ctx="rename" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <span id="ctxRename">Переименовать</span>
+    </button>
+    <button class="context-item" data-ctx="move_location" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14l3-3 3 3"/></svg>
+      <span data-i18n="ctx_move_storage">Переместить файлы</span>
+    </button>
+    <button class="context-item" data-ctx="set_category" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      <span id="ctxSetCategory">Назначить категорию</span>
+    </button>
+    <button class="context-item" data-ctx="add_tag" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+      <span id="ctxAddTag">Добавить тег</span>
+    </button>
+    <div class="context-divider"></div>
+    <button class="context-item" data-ctx="boost_trackers" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span id="ctxBoostTrackers">Ускорить трекерами</span>
+    </button>
+    <button class="context-item" data-ctx="recheck" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      <span data-i18n="ctx_recheck">Проверить целостность</span>
+    </button>
+    <button class="context-item danger" data-ctx="delete" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+      <span data-i18n="ctx_remove">Удалить из списка</span>
+    </button>
+  </div>
+
+  <!-- Add Torrent Modal -->
+  <div class="modal-backdrop hidden" id="addModal">
+    <div class="modal-card add-modal">
+      <div class="modal-head">
+        <h3 class="modal-title" data-i18n="add_modal_title">Добавить торрент</h3>
+        <button class="btn-icon-sm" data-close-modal="addModal" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+
+      <div class="add-tabs">
+        <button class="settings-tab active" data-add-tab="magnet" type="button" data-i18n="add_magnet_title">Добавить Magnet-ссылку</button>
+        <button class="settings-tab" data-add-tab="file" type="button" data-i18n="add_torrent">Добавить торрент</button>
+      </div>
+
+      <form id="addTorrentForm" class="modal-form">
+        <!-- Magnet/URL panel -->
+        <div id="addTabMagnet" class="form-row">
+          <label class="form-label" data-i18n="add_source_label">Файл .torrent или Magnet-ссылка</label>
+          <textarea class="storm-textarea" id="addMagnetInput" placeholder="magnet:?xt=urn:btih:..."></textarea>
+        </div>
+
+        <!-- .torrent file panel -->
+        <div id="addTabFile" class="form-row hidden">
+          <label class="form-label" id="lblAddFileSource">Файл .torrent</label>
+          <div class="folder-picker-row">
+            <input class="storm-input" id="addFileNameDisplay" type="text" readonly placeholder=".torrent"/>
+            <button class="btn-3d btn-ghost btn-sm" id="btnPickTorrentFile" type="button" data-i18n="browse">Обзор</button>
+            <input class="hidden" id="addFileInput" type="file" accept=".torrent"/>
+          </div>
+        </div>
+
+        <!-- File Preview Checklist -->
+        <div id="addPreviewWrap" class="form-row hidden">
+          <div class="card-head" style="margin-bottom:0;">
+            <span class="form-label"><span data-i18n="add_files_preview">Содержимое раздачи</span> (<span id="addPreviewSummary">0</span>)</span>
+            <div class="toolbar-group">
+              <button class="btn-subtle" id="btnAddSelectAll" type="button" data-i18n="add_select_all">Выбрать все</button>
+              <button class="btn-subtle" id="btnAddSelectNone" type="button" data-i18n="add_select_none">Снять выбор</button>
+            </div>
+          </div>
+          <div class="add-preview-list" id="addPreviewList"></div>
+        </div>
+
+        <div class="form-row">
+          <label class="form-label" data-i18n="add_save_path">Папка назначения</label>
+          <div class="folder-picker-row">
+            <input class="storm-input" id="addSavePath" type="text"/>
+            <button class="btn-3d btn-ghost btn-sm" id="btnBrowseAddPath" type="button" data-i18n="browse">Обзор</button>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-row">
+            <label class="form-label" data-i18n="add_category">Категория</label>
+            <select class="storm-select" id="addCategory"></select>
+          </div>
+          <div class="form-row">
+            <label class="form-label" data-i18n="add_tags">Теги (через запятую)</label>
+            <input class="storm-input" id="addTags" type="text" placeholder="games, linux, archive"/>
+          </div>
+        </div>
+
+        <div class="toggle-row" style="gap:16px;flex-wrap:wrap;">
+          <label class="toggle-label">
+            <input type="checkbox" id="addStartImmediate" checked/>
+            <span data-i18n="add_start_immediately">Запустить загрузку сразу</span>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="addSequential"/>
+            <span data-i18n="add_sequential">Последовательная загрузка</span>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="addFirstLast" checked/>
+            <span id="lblAddFirstLast">Сначала первый и последний фрагмент</span>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn-3d btn-ghost" data-close-modal="addModal" type="button" data-i18n="btn_cancel">Отмена</button>
+          <button class="btn-3d btn-primary" type="submit" data-i18n="btn_add">Добавить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7-Tab Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card modal-xl">
+      <div class="modal-head">
+        <h3 class="modal-title" data-i18n="settings_title">Настройки STORM TORRENT</h3>
+        <button class="btn-icon-sm" data-close-modal="settingsModal" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+
+      <div class="settings-tabs" id="settingsTabs">
+        <button class="settings-tab active" data-stab="appearance" type="button" data-i18n="stab_appearance">Оформление</button>
+        <button class="settings-tab" data-stab="downloads" type="button" data-i18n="stab_downloads">Загрузки</button>
+        <button class="settings-tab" data-stab="speed" type="button" data-i18n="stab_speed">Скорость и очередь</button>
+        <button class="settings-tab" data-stab="network" type="button" data-i18n="stab_network">Сеть</button>
+        <button class="settings-tab" data-stab="mobile" type="button" data-i18n="stab_mobile">Мобильный доступ и веб</button>
+        <button class="settings-tab" data-stab="minerva" type="button" data-i18n="stab_minerva">STORM MINERVA</button>
+        <button class="settings-tab" data-stab="system" type="button" data-i18n="stab_system">Система</button>
+      </div>
+
+      <div class="settings-body">
+        <!-- 1. Appearance -->
+        <div class="settings-panel active" id="stabAppearance">
+          <div class="settings-grid">
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_language">Язык интерфейса</label>
+              <select class="storm-select" id="setLang"></select>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_scale">Масштаб интерфейса</label>
+              <select class="storm-select" id="setScale">
+                <option value="auto" data-i18n="scale_auto">Авто</option>
+                <option value="75">75%</option>
+                <option value="85">85%</option>
+                <option value="100">100%</option>
+                <option value="115">115%</option>
+                <option value="125">125%</option>
+                <option value="150">150%</option>
+                <option value="175">175%</option>
+                <option value="200">200%</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblSetViewMode">Режим списка</label>
+              <select class="storm-select" id="setViewMode">
+                <option value="cards" data-i18n="view_cards">Карточки</option>
+                <option value="table" data-i18n="view_table">Таблица</option>
+              </select>
+            </div>
+            <div class="form-row" style="justify-content:flex-end;">
+              <label class="toggle-label" style="height:38px;">
+                <input type="checkbox" id="setAlwaysOnTop"/>
+                <span data-i18n="setting_always_on_top">Поверх всех окон</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label class="form-label" data-i18n="setting_theme">Тема оформления</label>
+            <div class="theme-chips" id="themeChips"></div>
+          </div>
+
+          <div class="form-row">
+            <label class="form-label" data-i18n="setting_accent">Акцентный цвет</label>
+            <div class="accent-dots" id="accentDots"></div>
+          </div>
+
+          <div class="form-row">
+            <label class="form-label" data-i18n="setting_font">Шрифт</label>
+            <div class="font-pills" id="fontPills"></div>
+          </div>
+        </div>
+
+        <!-- 2. Downloads -->
+        <div class="settings-panel" id="stabDownloads">
+          <div class="form-row">
+            <label class="form-label" data-i18n="setting_download_dir">Папка загрузок по умолчанию</label>
+            <div class="folder-picker-row">
+              <input class="storm-input" id="setDownloadDir" type="text"/>
+              <button class="btn-3d btn-ghost btn-sm" id="btnBrowseDownloadDir" type="button" data-i18n="browse">Обзор</button>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="form-row">
+              <label class="form-label" id="lblSetWatchDir">Папка отслеживания (.torrent)</label>
+              <div class="folder-picker-row">
+                <input class="storm-input" id="setWatchDir" type="text"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnBrowseWatchDir" type="button" data-i18n="browse">Обзор</button>
+              </div>
+            </div>
+            <div class="toggle-row" style="gap:16px;flex-wrap:wrap;">
+              <label class="toggle-label">
+                <input type="checkbox" id="setWatchEnabled"/>
+                <span id="lblWatchEnabled">Автоматически добавлять .torrent из папки</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setWatchDelete"/>
+                <span id="lblWatchDelete">Удалять файл .torrent после добавления</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <label class="toggle-label">
+              <input type="checkbox" id="setAutoStart"/>
+              <span data-i18n="setting_auto_start">Начинать загрузку сразу после добавления</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setFastresume"/>
+              <span id="lblFastresume">Быстрое возобновление (Fastresume)</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setSeqDefault"/>
+              <span data-i18n="add_sequential">Последовательная загрузка</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setFirstLastDefault"/>
+              <span id="lblFirstLastDefault">Сначала первый и последний фрагмент</span>
+            </label>
+          </div>
+
+          <div class="settings-box">
+            <label class="toggle-label">
+              <input type="checkbox" id="setAutoBoost"/>
+              <span id="lblAutoBoost">Автоматически добавлять публичные трекеры для ускорения</span>
+            </label>
+            <div class="form-row">
+              <label class="form-label" id="lblExtraTrackers">Дополнительные трекеры (по одному в строке)</label>
+              <textarea class="storm-textarea" id="setExtraTrackers"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Speed & Queue -->
+        <div class="settings-panel" id="stabSpeed">
+          <div class="settings-grid">
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_dl_limit">Глобальный лимит загрузки (KiB/s)</label>
+              <input class="storm-input" id="setDlLimit" type="number" min="0"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_ul_limit">Глобальный лимит отдачи (KiB/s)</label>
+              <input class="storm-input" id="setUlLimit" type="number" min="0"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_alt_dl_limit">Альтернативный лимит загрузки (KiB/s)</label>
+              <input class="storm-input" id="setAltDlLimit" type="number" min="0"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_alt_ul_limit">Альтернативный лимит отдачи (KiB/s)</label>
+              <input class="storm-input" id="setAltUlLimit" type="number" min="0"/>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <label class="toggle-label">
+              <input type="checkbox" id="setScheduleEnabled"/>
+              <span id="lblScheduleEnabled">Расписание альтернативных лимитов скорости</span>
+            </label>
+            <div class="form-row-2">
+              <div class="form-row">
+                <label class="form-label" id="lblScheduleFrom">С (часы : минуты)</label>
+                <div class="form-row-2">
+                  <input class="storm-input" id="setSchedFromHour" type="number" min="0" max="23"/>
+                  <input class="storm-input" id="setSchedFromMin" type="number" min="0" max="59"/>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label" id="lblScheduleTo">До (часы : минуты)</label>
+                <div class="form-row-2">
+                  <input class="storm-input" id="setSchedToHour" type="number" min="0" max="23"/>
+                  <input class="storm-input" id="setSchedToMin" type="number" min="0" max="59"/>
+                </div>
+              </div>
+            </div>
+            <div class="day-pills" id="scheduleDaysPills"></div>
+          </div>
+
+          <div class="settings-box">
+            <label class="toggle-label">
+              <input type="checkbox" id="setQueueEnabled"/>
+              <span id="lblQueueEnabled">Включить очередь торрентов</span>
+            </label>
+            <div class="form-row-3">
+              <div class="form-row">
+                <label class="form-label" data-i18n="setting_max_active_dl">Максимум одновременных загрузок</label>
+                <input class="storm-input" id="setMaxActiveDl" type="number" min="1" max="100"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="setting_max_active_ul">Максимум одновременных раздач</label>
+                <input class="storm-input" id="setMaxActiveUl" type="number" min="1" max="100"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="setting_max_active_total">Максимум активных торрентов</label>
+                <input class="storm-input" id="setMaxActiveTotal" type="number" min="1" max="200"/>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <div class="settings-box">
+              <label class="toggle-label">
+                <input type="checkbox" id="setSeedRatioEnabled"/>
+                <span data-i18n="setting_seed_ratio_limit">Целевой коэффициент отдачи</span>
+              </label>
+              <input class="storm-input" id="setSeedRatioVal" type="number" step="0.1" min="0"/>
+            </div>
+            <div class="settings-box">
+              <label class="toggle-label">
+                <input type="checkbox" id="setSeedTimeEnabled"/>
+                <span id="lblSeedTimeLimit">Лимит времени раздачи (мин)</span>
+              </label>
+              <input class="storm-input" id="setSeedTimeVal" type="number" min="1"/>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Network & BitTorrent -->
+        <div class="settings-panel" id="stabNetwork">
+          <div class="settings-grid">
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_listen_port">Входящий порт соединений</label>
+              <input class="storm-input" id="setListenPort" type="number" min="1024" max="65535"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblMaxPeers">Максимум пиров на торрент</label>
+              <input class="storm-input" id="setMaxPeers" type="number" min="10" max="2000"/>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <label class="toggle-label">
+              <input type="checkbox" id="setDht"/>
+              <span data-i18n="setting_dht">Включить распределённую сеть DHT</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setPex"/>
+              <span data-i18n="setting_pex">Включить обмен пирами PEX</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setLsd"/>
+              <span data-i18n="setting_lsd">Включить поиск локальных пиров</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setUpnp"/>
+              <span data-i18n="setting_upnp">Автоматический проброс портов UPnP и NAT-PMP</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setUtp"/>
+              <span id="lblSetUtp">Включить протокол uTP (uTorrent Transport)</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setIpv4Only"/>
+              <span id="lblSetIpv4Only">Только IPv4 соединения</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setDisableUpload"/>
+              <span id="lblSetDisableUpload">Отключить отдачу (только скачивание)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 5. Phone & Web Remote -->
+        <div class="settings-panel" id="stabMobile">
+          <div class="toggle-row" style="gap:20px;flex-wrap:wrap;">
+            <label class="toggle-label">
+              <input type="checkbox" id="setWebEnabled"/>
+              <span data-i18n="setting_webui_enabled">Включить веб-интерфейс и удалённое управление</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setWebAllowLan"/>
+              <span id="lblWebAllowLan">Разрешить доступ из локальной сети (LAN)</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setWebBypassLocal"/>
+              <span id="lblWebBypassLocal">Пропускать авторизацию для localhost</span>
+            </label>
+          </div>
+
+          <div class="settings-grid">
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_webui_port">Порт веб-интерфейса</label>
+              <input class="storm-input" id="setWebPort" type="number" min="1024" max="65535"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_webui_user">Имя пользователя</label>
+              <input class="storm-input" id="setWebUser" type="text"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_webui_pass">Пароль доступа</label>
+              <input class="storm-input" id="setWebPass" type="password" autocomplete="new-password"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblWebPin">Быстрый мобильный PIN-код</label>
+              <input class="storm-input" id="setWebPin" type="password" autocomplete="new-password"/>
+            </div>
+          </div>
+
+          <div class="qr-card">
+            <div class="qr-box" id="qrBox"></div>
+            <div class="qr-meta">
+              <div class="card-title" data-i18n="qr_title">Быстрое подключение со смартфона</div>
+              <div class="card-sub" data-i18n="qr_desc">Отсканируйте QR-код камерой телефона в той же локальной сети Wi-Fi, чтобы управлять загрузками прямо из браузера.</div>
+
+              <div class="form-row">
+                <span class="form-label" id="lblLocalWebUrl">Локальный адрес</span>
+                <div class="url-copy-row">
+                  <input class="storm-input" id="txtLocalWebUrl" type="text" readonly/>
+                  <button class="btn-3d btn-ghost btn-sm" id="btnCopyLocalUrl" type="button" data-i18n="qr_copy_url">Копировать адрес</button>
+                  <button class="btn-3d btn-primary btn-sm" id="btnOpenLocalUrl" type="button">Open</button>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <span class="form-label" id="lblLanWebUrl">Адрес в локальной сети (LAN)</span>
+                <div class="url-copy-row">
+                  <input class="storm-input" id="txtLanWebUrl" type="text" readonly/>
+                  <button class="btn-3d btn-ghost btn-sm" id="btnCopyLanUrl" type="button" data-i18n="qr_copy_url">Копировать адрес</button>
+                  <button class="btn-3d btn-primary btn-sm" id="btnOpenLanUrl" type="button">Open</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. STORM MINERVA -->
+        <div class="settings-panel" id="stabMinerva">
+          <div class="minerva-card">
+            <div class="minerva-head">
+              <div>
+                <div class="card-title" data-i18n="minerva_title">Интеграция STORM MINERVA</div>
+                <div class="card-sub" data-i18n="minerva_desc">Подключите локальный контур STORM MINERVA для автоматической сортировки загрузок, умного назначения тегов и телеметрии.</div>
+              </div>
+              <span class="minerva-status-badge offline" id="minervaStatusBadge">
+                <span id="minervaStatusText" data-i18n="minerva_status_offline">Не подключено</span>
+              </span>
+            </div>
+
+            <div class="form-row">
+              <label class="form-label" data-i18n="minerva_endpoint">Адрес API STORM MINERVA</label>
+              <input class="storm-input" id="setMinervaUrl" type="text" placeholder="http://127.0.0.1:3800"/>
+            </div>
+
+            <label class="toggle-label">
+              <input type="checkbox" id="setMinervaAutoSync"/>
+              <span id="lblMinervaAutoSync">Автоматическая синхронизация с STORM MINERVA</span>
+            </label>
+
+            <div class="minerva-endpoint" id="minervaMetaLine">http://127.0.0.1:3800</div>
+
+            <div class="toolbar-group">
+              <button class="btn-3d btn-primary" id="btnMinervaSync" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                  <path d="M3 3v5h5"/>
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                  <path d="M16 16h5v5"/>
+                </svg>
+                <span id="lblMinervaSendSettings">Отправить настройки в STORM MINERVA</span>
+              </button>
+              <button class="btn-3d btn-ghost" id="btnMinervaTest" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                  <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+                <span data-i18n="minerva_test_btn">Проверить соединение</span>
+              </button>
+              <button class="btn-3d btn-emerald" id="btnMinervaOpen" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                  <polyline points="15 3 21 3 21 9"/>
+                  <line x1="10" y1="14" x2="21" y2="3"/>
+                </svg>
+                <span id="lblMinervaOpen">Открыть STORM MINERVA</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. System -->
+        <div class="settings-panel" id="stabSystem">
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <div class="sys-status-meta">
+                <span class="sys-status-title" id="lblLongPathsTitle">Длинные пути Windows (MAX_PATH &gt; 260 символов)</span>
+                <span class="sys-status-desc" id="lblLongPathsDesc">Позволяет сохранять торренты с глубокой структурой папок без ошибок пути</span>
+              </div>
+              <div class="toolbar-group">
+                <span class="pill-tag" id="badgeLongPaths">OFF</span>
+                <button class="btn-3d btn-primary btn-sm" id="btnEnableLongPaths" type="button">Снять ограничение 260 символов</button>
+              </div>
+            </div>
+
+            <div class="sys-status-row">
+              <div class="sys-status-meta">
+                <span class="sys-status-title" id="lblFirewallTitle">Брандмауэр Windows</span>
+                <span class="sys-status-desc" id="lblFirewallDesc">Разрешить входящие и исходящие соединения BitTorrent и Веб-удалённого доступа</span>
+              </div>
+              <div class="toolbar-group">
+                <span class="pill-tag" id="badgeFirewall">OFF</span>
+                <button class="btn-3d btn-ghost btn-sm" id="btnAddFirewall" type="button">Добавить исключения брандмауэра</button>
+              </div>
+            </div>
+
+            <div class="sys-status-row">
+              <div class="sys-status-meta">
+                <span class="sys-status-title" id="lblAssocTitle">Ассоциации файлов (.torrent и magnet:)</span>
+                <span class="sys-status-desc" id="lblAssocDesc">Открывать ссылки magnet: и файлы .torrent в STORM TORRENT</span>
+              </div>
+              <div class="toolbar-group">
+                <span class="pill-tag" id="badgeAssoc">OFF</span>
+                <button class="btn-3d btn-ghost btn-sm" id="btnRegisterAssoc" type="button">Зарегистрировать ассоциации</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <label class="toggle-label">
+              <input type="checkbox" id="setStartWithWin"/>
+              <span data-i18n="setting_autostart">Запускать STORM TORRENT вместе с Windows</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setStartMinimized"/>
+              <span data-i18n="setting_start_minimized">Запускать свёрнутым в трей</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setCloseToTray"/>
+              <span data-i18n="setting_minimize_to_tray">Сворачивать в системный трей при закрытии</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setConfirmDelete"/>
+              <span data-i18n="setting_confirm_delete">Подтверждать удаление торрентов</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setNotifyComplete"/>
+              <span data-i18n="setting_notifications">Показывать уведомления о завершении загрузок</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setCheckUpdates"/>
+              <span id="lblCheckUpdates">Проверять обновления автоматически</span>
+            </label>
+          </div>
+
+          <div class="sys-status-row settings-box">
+            <div class="toolbar-group">
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 1.0.0</span>
+              <span class="card-sub" id="lblUpdateStatusText"></span>
+            </div>
+            <button class="btn-3d btn-ghost btn-sm" id="btnCheckUpdates" type="button">Проверить обновления</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-3d btn-primary" data-close-modal="settingsModal" type="button" data-i18n="btn_done">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Category Create Modal -->
+  <div class="modal-backdrop hidden" id="categoryModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 class="modal-title" id="lblCategoryModalTitle">Создать категорию</h3>
+        <button class="btn-icon-sm" data-close-modal="categoryModal" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <form id="categoryForm" class="modal-form" style="text-align:left;">
+        <div class="form-row">
+          <label class="form-label" data-i18n="col_name">Название</label>
+          <input class="storm-input" id="catNameInput" type="text" required/>
+        </div>
+        <div class="form-row">
+          <label class="form-label" data-i18n="add_save_path">Папка назначения</label>
+          <div class="folder-picker-row">
+            <input class="storm-input" id="catPathInput" type="text"/>
+            <button class="btn-3d btn-ghost btn-sm" id="btnBrowseCatPath" type="button" data-i18n="browse">Обзор</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-3d btn-ghost" data-close-modal="categoryModal" type="button" data-i18n="btn_cancel">Отмена</button>
+          <button class="btn-3d btn-primary" type="submit" data-i18n="btn_save">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Rename / Tag / Category Action Modal -->
+  <div class="modal-backdrop hidden" id="renameModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 class="modal-title" id="renameModalTitle">Переименовать</h3>
+        <button class="btn-icon-sm" data-close-modal="renameModal" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <form id="renameForm" class="modal-form" style="text-align:left;">
+        <input type="hidden" id="renameMode"/>
+        <input type="hidden" id="renameHash"/>
+        <div class="form-row" id="renameTextGroup">
+          <label class="form-label" id="renameFieldLabel" data-i18n="col_name">Название</label>
+          <input class="storm-input" id="renameInput" type="text"/>
+        </div>
+        <div class="form-row hidden" id="renameSelectGroup">
+          <label class="form-label" data-i18n="add_category">Категория</label>
+          <select class="storm-select" id="renameCategorySelect"></select>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-3d btn-ghost" data-close-modal="renameModal" type="button" data-i18n="btn_cancel">Отмена</button>
+          <button class="btn-3d btn-primary" type="submit" data-i18n="btn_save">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div class="modal-backdrop hidden" id="confirmDeleteModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 class="modal-title" data-i18n="confirm_delete_title">Удаление торрента</h3>
+        <button class="btn-icon-sm" data-close-modal="confirmDeleteModal" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="modal-form" style="text-align:left;">
+        <p class="modal-text" id="confirmDeleteDesc" data-i18n="confirm_delete_desc">Вы действительно хотите удалить выбранный торрент?</p>
+        <div class="detail-kv hidden" id="confirmDeleteTargetBox">
+          <span class="detail-v" id="confirmDeleteTargetName"></span>
+        </div>
+        <label class="toggle-label">
+          <input type="checkbox" id="chkDeleteFiles"/>
+          <span data-i18n="confirm_delete_files">Также удалить загруженные файлы с диска</span>
+        </label>
+        <div class="modal-actions">
+          <button class="btn-3d btn-ghost" data-close-modal="confirmDeleteModal" type="button" data-i18n="btn_cancel">Отмена</button>
+          <button class="btn-3d btn-danger" id="btnConfirmDelete" type="button" data-i18n="btn_delete">Удалить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+  <!--STORM_JS-->
+</body>
+</html>
