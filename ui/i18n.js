@@ -441,7 +441,8 @@
       toast_dat_matched: "Совпадений по DAT: {count}",
       toast_dat_exported: "DAT-файл экспортирован: {count}",
       toast_torrent_saved: "Файл .torrent сохранён",
-      skip_add_dialog_setting: "Не показывать диалог добавления торрента"
+      skip_add_dialog_setting: "Не показывать диалог добавления торрента",
+      reset_modal_size: "Сбросить размер окна"
     },
     en: {
       app_title: "STORM TORRENT",
@@ -827,7 +828,8 @@
       toast_dat_matched: "Matched by DAT: {count}",
       toast_dat_exported: "DAT file exported: {count}",
       toast_torrent_saved: ".torrent file saved",
-      skip_add_dialog_setting: "Do not show Add Torrent dialog"
+      skip_add_dialog_setting: "Do not show Add Torrent dialog",
+      reset_modal_size: "Reset window size"
     },
     de: {
       app_title: "STORM TORRENT",
@@ -1213,7 +1215,8 @@
       toast_dat_matched: "DAT-Treffer: {count}",
       toast_dat_exported: "DAT-Datei exportiert: {count}",
       toast_torrent_saved: ".torrent-Datei gespeichert",
-      skip_add_dialog_setting: "Dialog zum Hinzufuegen nicht anzeigen"
+      skip_add_dialog_setting: "Dialog zum Hinzufuegen nicht anzeigen",
+      reset_modal_size: "Fenstergroesse zuruecksetzen"
     },
     fr: {
       app_title: "STORM TORRENT",
@@ -1599,7 +1602,8 @@
       toast_dat_matched: "Correspondances DAT : {count}",
       toast_dat_exported: "Fichier DAT exporte : {count}",
       toast_torrent_saved: "Fichier .torrent enregistre",
-      skip_add_dialog_setting: "Ne pas afficher la fenetre d'ajout"
+      skip_add_dialog_setting: "Ne pas afficher la fenetre d'ajout",
+      reset_modal_size: "Reinitialiser la taille de la fenetre"
     },
     es: {
       app_title: "STORM TORRENT",
@@ -1985,7 +1989,8 @@
       toast_dat_matched: "Coincidencias por DAT: {count}",
       toast_dat_exported: "Archivo DAT exportado: {count}",
       toast_torrent_saved: "Archivo .torrent guardado",
-      skip_add_dialog_setting: "No mostrar el dialogo al anadir torrent"
+      skip_add_dialog_setting: "No mostrar el dialogo al anadir torrent",
+      reset_modal_size: "Restablecer tamano de ventana"
     },
     it: {
       app_title: "STORM TORRENT",
@@ -2371,7 +2376,8 @@
       toast_dat_matched: "Corrispondenze DAT: {count}",
       toast_dat_exported: "File DAT esportato: {count}",
       toast_torrent_saved: "File .torrent salvato",
-      skip_add_dialog_setting: "Non mostrare la finestra di aggiunta torrent"
+      skip_add_dialog_setting: "Non mostrare la finestra di aggiunta torrent",
+      reset_modal_size: "Ripristina dimensioni finestra"
     },
     pt: {
       app_title: "STORM TORRENT",
@@ -2757,7 +2763,8 @@
       toast_dat_matched: "Correspondencias DAT: {count}",
       toast_dat_exported: "Arquivo DAT exportado: {count}",
       toast_torrent_saved: "Arquivo .torrent salvo",
-      skip_add_dialog_setting: "Nao mostrar janela de adicao de torrent"
+      skip_add_dialog_setting: "Nao mostrar janela de adicao de torrent",
+      reset_modal_size: "Redefinir tamanho da janela"
     },
     zh: {
       app_title: "STORM TORRENT",
@@ -3143,7 +3150,8 @@
       toast_dat_matched: "DAT 匹配数量: {count}",
       toast_dat_exported: "已导出 DAT 文件: {count}",
       toast_torrent_saved: ".torrent 文件已保存",
-      skip_add_dialog_setting: "不显示添加种子对话框"
+      skip_add_dialog_setting: "不显示添加种子对话框",
+      reset_modal_size: "重置窗口大小"
     },
     ja: {
       app_title: "STORM TORRENT",
@@ -3529,7 +3537,8 @@
       toast_dat_matched: "DAT 一致数: {count}",
       toast_dat_exported: "DAT ファイルを書き出しました: {count}",
       toast_torrent_saved: ".torrent ファイルを保存しました",
-      skip_add_dialog_setting: "トレント追加ダイアログを表示しない"
+      skip_add_dialog_setting: "トレント追加ダイアログを表示しない",
+      reset_modal_size: "ウィンドウサイズをリセット"
     },
     ko: {
       app_title: "STORM TORRENT",
@@ -3915,7 +3924,8 @@
       toast_dat_matched: "DAT 일치 항목: {count}",
       toast_dat_exported: "DAT 파일 내보냄: {count}",
       toast_torrent_saved: ".torrent 파일 저장됨",
-      skip_add_dialog_setting: "토렌트 추가 대화상자 표시 안 함"
+      skip_add_dialog_setting: "토렌트 추가 대화상자 표시 안 함",
+      reset_modal_size: "창 크기 초기화"
     },
     hi: {
       app_title: "STORM TORRENT",
@@ -4301,7 +4311,8 @@
       toast_dat_matched: "DAT मिलान: {count}",
       toast_dat_exported: "DAT फ़ाइल निर्यात की गई: {count}",
       toast_torrent_saved: ".torrent फ़ाइल सहेजी गई",
-      skip_add_dialog_setting: "टोरेंट जोड़ने का संवाद न दिखाएं"
+      skip_add_dialog_setting: "टोरेंट जोड़ने का संवाद न दिखाएं",
+      reset_modal_size: "विंडो आकार रीसेट करें"
     }
   };
 

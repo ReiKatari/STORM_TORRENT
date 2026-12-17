@@ -1060,6 +1060,7 @@
 
           const dir = handle.getAttribute("data-modal-resize");
           const rect = card.getBoundingClientRect();
+          card.classList.add("is-resizing");
           card.style.position = "fixed";
           card.style.margin = "0";
           card.style.left = `${rect.left}px`;
@@ -1103,11 +1104,15 @@
             card.style.top = `${Math.round(newTop)}px`;
             card.style.width = `${Math.round(newW)}px`;
             card.style.height = `${Math.round(newH)}px`;
+            if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
+              renderVirtualFiles();
+            }
           }
 
           function onUp() {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
+            card.classList.remove("is-resizing");
             const finalRect = card.getBoundingClientRect();
             try {
               localStorage.setItem(
@@ -1115,6 +1120,9 @@
                 JSON.stringify({ width: Math.round(finalRect.width), height: Math.round(finalRect.height) })
               );
             } catch (_) {}
+            if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
+              renderVirtualFiles();
+            }
           }
 
           window.addEventListener("mousemove", onMove);
@@ -1122,6 +1130,77 @@
         });
       }
     });
+
+    // Restore & bind draggable splitter between left/right columns of #addModal
+    const addBody = document.querySelector("#addModal .add-v2-body");
+    const splitter = document.getElementById("addModalSplitter");
+    const applyAddSidebarWidth = (px) => {
+      if (!addBody) return;
+      const clamped = Math.max(240, Math.min(460, Math.round(px)));
+      addBody.style.setProperty("--add-modal-sidebar-w", `${clamped}px`);
+    };
+    try {
+      const savedSplit = parseInt(localStorage.getItem("storm_add_modal_sidebar_w") || "", 10);
+      if (savedSplit >= 240 && savedSplit <= 460) {
+        applyAddSidebarWidth(savedSplit);
+      }
+    } catch (_) {}
+
+    if (splitter && addBody && !splitter.dataset.bound) {
+      splitter.dataset.bound = "1";
+      splitter.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const bodyRect = addBody.getBoundingClientRect();
+        const padLeft = parseFloat(getComputedStyle(addBody).paddingLeft) || 18;
+        splitter.classList.add("dragging");
+        const onMove = (ev) => {
+          const w = ev.clientX - bodyRect.left - padLeft;
+          applyAddSidebarWidth(w);
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          splitter.classList.remove("dragging");
+          const cur = parseInt(addBody.style.getPropertyValue("--add-modal-sidebar-w") || "296", 10);
+          try {
+            if (cur >= 240 && cur <= 460) {
+              localStorage.setItem("storm_add_modal_sidebar_w", String(cur));
+            }
+          } catch (_) {}
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+      splitter.addEventListener("dblclick", () => {
+        applyAddSidebarWidth(296);
+        try { localStorage.removeItem("storm_add_modal_sidebar_w"); } catch (_) {}
+      });
+    }
+
+    const resetBtn = document.getElementById("btnResetAddModalSize");
+    if (resetBtn && !resetBtn.dataset.bound) {
+      resetBtn.dataset.bound = "1";
+      resetBtn.addEventListener("click", () => {
+        const card = document.querySelector("#addModal .modal-card");
+        if (card) {
+          card.style.position = "";
+          card.style.margin = "";
+          card.style.left = "";
+          card.style.top = "";
+          card.style.width = "";
+          card.style.height = "";
+        }
+        applyAddSidebarWidth(296);
+        try {
+          localStorage.removeItem("storm_modal_size_addModal");
+          localStorage.removeItem("storm_add_modal_sidebar_w");
+        } catch (_) {}
+        if (typeof renderVirtualFiles === "function") {
+          requestAnimationFrame(() => renderVirtualFiles());
+        }
+      });
+    }
   }
 
   // =========================================================================
@@ -1539,7 +1618,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "1.2.1";
+    const ver = appState.version || "1.2.2";
     document.getElementById("titleText").textContent = `STORM TORRENT ${ver}`;
 
     const dl = appState.total_dl_bps || 0;
@@ -2305,7 +2384,7 @@
     document.getElementById("setNotifyComplete").checked = s.notify_on_complete !== false;
     document.getElementById("setCheckUpdates").checked = s.check_updates !== false;
 
-    const ver = appState.version || "1.2.1";
+    const ver = appState.version || "1.2.2";
     document.getElementById("badgeSystemVersion").textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
     document.getElementById("lblUpdateStatusText").textContent = upd.update_available && upd.latest_version
@@ -4553,7 +4632,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "storm-torrent-settings-1.2.1.json";
+    a.download = "storm-torrent-settings-1.2.2.json";
     document.body.appendChild(a);
     a.click();
     a.remove();

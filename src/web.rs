@@ -2793,7 +2793,7 @@ mod tests {
     #[test]
     fn compact_state_for_stream_strips_qr_and_icon_only() {
         let state = FullAppState {
-            version: "1.2.1".to_string(),
+            version: "1.2.2".to_string(),
             settings: AppSettings::default(),
             torrents: Vec::new(),
             categories: Vec::new(),
