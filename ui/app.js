@@ -1539,7 +1539,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "1.2.0";
+    const ver = appState.version || "1.2.1";
     document.getElementById("titleText").textContent = `STORM TORRENT ${ver}`;
 
     const dl = appState.total_dl_bps || 0;
@@ -2305,7 +2305,7 @@
     document.getElementById("setNotifyComplete").checked = s.notify_on_complete !== false;
     document.getElementById("setCheckUpdates").checked = s.check_updates !== false;
 
-    const ver = appState.version || "1.2.0";
+    const ver = appState.version || "1.2.1";
     document.getElementById("badgeSystemVersion").textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
     document.getElementById("lblUpdateStatusText").textContent = upd.update_available && upd.latest_version
@@ -4553,7 +4553,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "storm-torrent-settings-1.2.0.json";
+    a.download = "storm-torrent-settings-1.2.1.json";
     document.body.appendChild(a);
     a.click();
     a.remove();
