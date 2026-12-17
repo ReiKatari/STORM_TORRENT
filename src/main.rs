@@ -7,11 +7,13 @@ mod taskbar;
 mod tray;
 mod web;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -84,6 +86,8 @@ enum UserEvent {
     },
     StateDirty,
     PushStateNow,
+    ForcePushState,
+    SetSelectedTorrent(Option<String>),
     EvalJs(String),
     ToastMessage {
         kind: String,
@@ -187,6 +191,7 @@ fn forward_arg_to_running_instance(arg: &str, web_port: u16) {
     {
         rt.block_on(async {
             if let Ok(client) = reqwest::Client::builder()
+                .no_proxy()
                 .timeout(Duration::from_millis(1500))
                 .build()
             {
@@ -721,6 +726,32 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "ui_ready" => {
             ctrl.ui_ready.store(true, Ordering::SeqCst);
             let _ = ctrl.proxy.send_event(UserEvent::UiReady);
+        }
+        "get_state" | "refresh_state" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ForcePushState);
+        }
+        "set_selected_torrent" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let _ = ctrl.proxy.send_event(UserEvent::SetSelectedTorrent(hash));
+        }
+        "queue_action" => {
+            let hashes = extract_hashes(&msg.payload);
+            let action = msg
+                .payload
+                .get("action")
+                .or_else(|| msg.payload.get("queue_action"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if !hashes.is_empty() && !action.is_empty() {
+                ctrl.engine.queue_action(&hashes, action);
+                ctrl.push_state();
+            }
         }
         "window_drag" => {
             let _ = ctrl.proxy.send_event(UserEvent::DragWindow);
@@ -1464,6 +1495,15 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.rt.spawn(async move {
                 match c.engine.sync_to_minerva().await {
                     Ok(status) => {
+                        let mut res_json = TorrentEngine::minerva_status_json(&status);
+                        if let Some(obj) = res_json.as_object_mut() {
+                            obj.insert("action".to_string(), json!("sync"));
+                        }
+                        if let Ok(serialized) = serde_json::to_string(&res_json) {
+                            c.eval_js(format!(
+                                "window.__stormMinervaResult && window.__stormMinervaResult({serialized});"
+                            ));
+                        }
                         if status.connected {
                             let txt = if c.lang() == "ru" {
                                 "Настройки синхронизированы с STORM MINERVA"
@@ -1478,7 +1518,19 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             c.send_toast("error", err_txt);
                         }
                     }
-                    Err(err) => c.send_toast("error", format!("{err:#}")),
+                    Err(err) => {
+                        let status = c.engine.build_full_state().minerva;
+                        let mut res_json = TorrentEngine::minerva_status_json(&status);
+                        if let Some(obj) = res_json.as_object_mut() {
+                            obj.insert("action".to_string(), json!("sync"));
+                        }
+                        if let Ok(serialized) = serde_json::to_string(&res_json) {
+                            c.eval_js(format!(
+                                "window.__stormMinervaResult && window.__stormMinervaResult({serialized});"
+                            ));
+                        }
+                        c.send_toast("error", format!("{err:#}"));
+                    }
                 }
                 c.push_state();
             });
@@ -1505,6 +1557,15 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let c = ctrl.clone();
             ctrl.rt.spawn(async move {
                 let status = c.engine.check_minerva_status().await;
+                let mut res_json = TorrentEngine::minerva_status_json(&status);
+                if let Some(obj) = res_json.as_object_mut() {
+                    obj.insert("action".to_string(), json!("test"));
+                }
+                if let Ok(serialized) = serde_json::to_string(&res_json) {
+                    c.eval_js(format!(
+                        "window.__stormMinervaResult && window.__stormMinervaResult({serialized});"
+                    ));
+                }
                 if status.connected {
                     let txt = if c.lang() == "ru" {
                         "STORM MINERVA подключена"
@@ -1934,16 +1995,93 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
     }
 }
 
-fn push_full_state_to_webview(webview: &WebView, engine: &TorrentEngine) {
-    let state = engine.build_full_state();
+fn push_detail_to_webview(webview: &WebView, engine: &TorrentEngine, hash: &str) {
+    if let Some(detail) = engine.get_torrent_detail(hash) {
+        if let Ok(json_detail) = serde_json::to_string(&detail) {
+            let script = format!(
+                "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+            );
+            let _ = webview.evaluate_script(&script);
+        }
+    }
+}
+
+fn push_state_and_selected_detail(
+    webview: &WebView,
+    engine: &TorrentEngine,
+    selected_hash: Option<&str>,
+) {
+    let (state, detail_opt) = engine.build_state_and_detail(selected_hash);
     if let Ok(json_state) = serde_json::to_string(&state) {
-        let script =
-            format!("window.__stormReceiveState && window.__stormReceiveState({json_state});");
+        let script = if let Some(detail) = detail_opt {
+            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                format!(
+                    "window.__stormReceiveState && window.__stormReceiveState({json_state});window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                )
+            } else {
+                format!(
+                    "window.__stormReceiveState && window.__stormReceiveState({json_state});"
+                )
+            }
+        } else {
+            format!(
+                "window.__stormReceiveState && window.__stormReceiveState({json_state});"
+            )
+        };
         let _ = webview.evaluate_script(&script);
     }
 }
 
+fn starts_with_ascii_ci(s: &str, prefix: &str) -> bool {
+    let p = prefix.as_bytes();
+    s.as_bytes()
+        .get(..p.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(p))
+}
+
+fn snapshot_selected_hash(cell: &RefCell<Option<String>>) -> Option<String> {
+    cell.try_borrow().ok().and_then(|g| g.clone())
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let log_path = storage::app_data_dir().join("crash.log");
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "unknown panic payload".to_string()
+        };
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let thread = std::thread::current();
+        let thread_name = thread.name().unwrap_or("unnamed");
+        let bt = std::backtrace::Backtrace::force_capture();
+        let ts = chrono::Utc::now().to_rfc3339();
+        let entry = format!(
+            "[{ts}] version={} thread={thread_name} location={location} panic={payload}\nbacktrace:\n{bt}\n---\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(entry.as_bytes());
+            let _ = file.flush();
+        }
+    }));
+}
+
 fn main() {
+    install_panic_hook();
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let app_id = to_wide("STORM.TORRENT");
@@ -2084,7 +2222,7 @@ fn main() {
                 .status(200)
                 .header(CONTENT_TYPE, mime)
                 .body(body.into())
-                .unwrap()
+                .unwrap_or_else(|_| Response::new(Vec::new().into()))
         })
         .with_url("http://storm.localhost/index.html")
         .with_drag_drop_handler(move |event| match event {
@@ -2142,11 +2280,11 @@ fn main() {
         }
     });
 
-    // Startup non-blocking checks: STORM MINERVA & updates
+    // Startup non-blocking checks: STORM MINERVA (with auto-sync) & updates
     let startup_engine = Arc::clone(&engine);
     let startup_check_updates = settings.check_updates;
     rt.spawn(async move {
-        let _ = startup_engine.check_minerva_status().await;
+        let _ = startup_engine.check_and_auto_sync_minerva().await;
         if startup_check_updates {
             let _ = startup_engine.check_updates().await;
         }
@@ -2167,6 +2305,7 @@ fn main() {
     let mut is_quitting_from_tray = false;
     let mut pending_initial_arg = initial_cli_arg;
     let mut last_offered_magnet: Option<String> = None;
+    let selected_detail_hash: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let last_push = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
 
     event_loop.run(move |event, _, control_flow| {
@@ -2181,7 +2320,12 @@ fn main() {
             } => {
                 if !is_visible && window.is_visible() {
                     is_visible = true;
-                    push_full_state_to_webview(&webview, &ctrl.engine);
+                    let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                    push_state_and_selected_detail(
+                        &webview,
+                        &ctrl.engine,
+                        sel_hash.as_deref(),
+                    );
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 }
                 let watch_clipboard = ctrl
@@ -2193,8 +2337,7 @@ fn main() {
                 if watch_clipboard {
                     if let Some(clip) = read_text_from_clipboard() {
                         let trimmed = clip.trim();
-                        if trimmed.len() >= 11
-                            && trimmed[..11].eq_ignore_ascii_case("magnet:?xt=")
+                        if starts_with_ascii_ci(trimmed, "magnet:?xt=")
                             && last_offered_magnet.as_deref() != Some(trimmed)
                         {
                             last_offered_magnet = Some(trimmed.to_string());
@@ -2305,21 +2448,42 @@ fn main() {
                             window.set_focus();
                             is_visible = true;
                         }
+                    } else if !start_hidden_to_tray {
+                        if !window.is_visible() {
+                            window.set_visible(true);
+                        }
+                        is_visible = true;
                     }
                     let is_maximized = window.is_maximized();
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
                     ));
-                    if is_visible {
+                    let effectively_visible = is_visible || window.is_visible();
+                    if effectively_visible {
+                        is_visible = true;
                         let _ = webview.evaluate_script(
                             "window.__stormSetHidden && window.__stormSetHidden(false);",
                         );
-                        push_full_state_to_webview(&webview, &ctrl.engine);
-                        *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     } else {
                         let _ = webview.evaluate_script(
                             "window.__stormSetHidden && window.__stormSetHidden(true);",
                         );
+                    }
+                    // Always push full state on UiReady (even if shown_once was already set)
+                    let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                    push_state_and_selected_detail(
+                        &webview,
+                        &ctrl.engine,
+                        sel_hash.as_deref(),
+                    );
+                    *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                    // Schedule a 250ms follow-up PushStateNow after WebView2 finishes layout
+                    if !start_hidden_to_tray || effectively_visible {
+                        let followup_proxy = ctrl.proxy.clone();
+                        ctrl.rt.spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                            let _ = followup_proxy.send_event(UserEvent::PushStateNow);
+                        });
                     }
                     if let Some(arg) = pending_initial_arg.take() {
                         ctrl.handle_external_arg(&arg);
@@ -2338,8 +2502,14 @@ fn main() {
                     let _ = webview.evaluate_script(
                         "window.__stormSetHidden && window.__stormSetHidden(false);",
                     );
-                    push_full_state_to_webview(&webview, &ctrl.engine);
+                    let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                    push_state_and_selected_detail(
+                        &webview,
+                        &ctrl.engine,
+                        sel_hash.as_deref(),
+                    );
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                    let _ = ctrl.proxy.send_event(UserEvent::PushStateNow);
                 }
                 UserEvent::HideToTray => {
                     window.set_visible(false);
@@ -2383,9 +2553,10 @@ fn main() {
                     apply_dwm_attributes(win_hwnd, &theme);
                 }
                 UserEvent::StateDirty => {
-                    if !is_visible {
+                    if !(is_visible || window.is_visible()) {
                         return;
                     }
+                    is_visible = true;
                     let should_push = {
                         let mut guard = last_push.lock().unwrap_or_else(|e| e.into_inner());
                         if guard.elapsed() >= Duration::from_millis(250) {
@@ -2396,15 +2567,46 @@ fn main() {
                         }
                     };
                     if should_push {
-                        push_full_state_to_webview(&webview, &ctrl.engine);
+                        let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                        push_state_and_selected_detail(
+                            &webview,
+                            &ctrl.engine,
+                            sel_hash.as_deref(),
+                        );
                     }
                 }
                 UserEvent::PushStateNow => {
-                    if !is_visible {
+                    if !(is_visible || window.is_visible()) {
                         return;
                     }
+                    is_visible = true;
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-                    push_full_state_to_webview(&webview, &ctrl.engine);
+                    let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                    push_state_and_selected_detail(
+                        &webview,
+                        &ctrl.engine,
+                        sel_hash.as_deref(),
+                    );
+                }
+                UserEvent::ForcePushState => {
+                    if window.is_visible() {
+                        is_visible = true;
+                    }
+                    *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                    let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                    push_state_and_selected_detail(
+                        &webview,
+                        &ctrl.engine,
+                        sel_hash.as_deref(),
+                    );
+                }
+                UserEvent::SetSelectedTorrent(hash_opt) => {
+                    if let Ok(mut guard) = selected_detail_hash.try_borrow_mut() {
+                        *guard = hash_opt.clone();
+                    }
+                    if let Some(h) = hash_opt {
+                        push_detail_to_webview(&webview, &ctrl.engine, &h);
+                    }
                 }
                 UserEvent::EvalJs(script) => {
                     let _ = webview.evaluate_script(&script);
@@ -2444,7 +2646,12 @@ fn main() {
                         let _ = webview.evaluate_script(
                             "window.__stormSetHidden && window.__stormSetHidden(false);",
                         );
-                        push_full_state_to_webview(&webview, &ctrl.engine);
+                        let sel_hash = snapshot_selected_hash(&selected_detail_hash);
+                        push_state_and_selected_detail(
+                            &webview,
+                            &ctrl.engine,
+                            sel_hash.as_deref(),
+                        );
                         *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                         let _ = webview.evaluate_script(
                             "window.__stormOpenAddUrl && window.__stormOpenAddUrl('');",
@@ -2491,4 +2698,27 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_magnet_prefix_handles_non_ascii_safely() {
+        // Byte index 11 splits a 2-byte UTF-8 Cyrillic char and must never panic.
+        assert!(!starts_with_ascii_ci("Привет мир и текст", "magnet:?xt="));
+        assert!(!starts_with_ascii_ci("🚀🎉🔥✨🌟💫", "magnet:?xt="));
+        assert!(starts_with_ascii_ci("MAGNET:?XT=urn:btih:0123", "magnet:?xt="));
+    }
+
+    #[test]
+    fn snapshot_selected_hash_does_not_hold_borrow_or_panic() {
+        let cell = RefCell::new(Some("abc".to_string()));
+        let snap = snapshot_selected_hash(&cell);
+        assert_eq!(snap.as_deref(), Some("abc"));
+        // Borrow is already dropped, so mutable borrow succeeds immediately.
+        *cell.borrow_mut() = Some("def".to_string());
+        assert_eq!(snapshot_selected_hash(&cell).as_deref(), Some("def"));
+    }
 }

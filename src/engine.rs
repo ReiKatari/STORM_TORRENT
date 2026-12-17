@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -32,9 +32,29 @@ use crate::models::{
 use crate::storage;
 
 const MAX_SPEED_HISTORY: usize = 120;
+const MAX_TORRENT_SPEED_HISTORY: usize = 90;
 const MAX_LOGS: usize = 500;
 const PIECE_MAP_BINS: usize = 160;
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
+
+#[derive(Debug, Clone, Copy)]
+struct PeerSpeedSample {
+    prev_dl: u64,
+    prev_ul: u64,
+    prev_at: Instant,
+    dl_bps: u64,
+    up_bps: u64,
+}
+
+struct AtomicFlagGuard {
+    flag: Arc<AtomicBool>,
+}
+
+impl Drop for AtomicFlagGuard {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+    }
+}
 
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 type TaskbarCallback = Arc<dyn Fn(u64, u64, u8, String) + Send + Sync>;
@@ -69,8 +89,15 @@ pub struct TorrentEngine {
     pending_torrents: RwLock<HashMap<String, PendingTorrent>>,
     self_weak: OnceLock<Weak<Self>>,
     speed_history: RwLock<VecDeque<SpeedSample>>,
+    torrent_speed_history: RwLock<HashMap<String, VecDeque<SpeedSample>>>,
+    piece_map_cache: RwLock<HashMap<String, (Vec<u8>, String)>>,
+    peer_prev_bytes: RwLock<HashMap<(String, String), PeerSpeedSample>>,
+    torrent_uploaded_tracker: RwLock<HashMap<String, (u64, u64)>>,
     logs: RwLock<VecDeque<LogEntry>>,
     minerva_status: RwLock<MinervaStatus>,
+    minerva_check_in_flight: Arc<AtomicBool>,
+    minerva_health_ok: AtomicBool,
+    minerva_last_auto_sync: Mutex<Option<Instant>>,
     update_info: RwLock<Option<UpdateInfo>>,
     sys: Mutex<System>,
     notify_tx: broadcast::Sender<()>,
@@ -82,6 +109,7 @@ pub struct TorrentEngine {
     cached_metrics: RwLock<SystemMetrics>,
     active_listen_port: AtomicU16,
     http_client: reqwest::Client,
+    local_http_client: reqwest::Client,
     notified_completed: Mutex<HashSet<String>>,
     completed_event_seq: AtomicU64,
     last_completed_name: RwLock<Option<String>>,
@@ -165,6 +193,14 @@ impl TorrentEngine {
             .user_agent(format!("STORM-TORRENT/{}", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_default();
+        let local_http_client = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(6))
+            .pool_max_idle_per_host(2)
+            .user_agent(format!("STORM-TORRENT/{}", env!("CARGO_PKG_VERSION")))
+            .build()
+            .unwrap_or_else(|_| http_client.clone());
 
         let minerva_initial = MinervaStatus {
             url: settings.minerva_url.clone(),
@@ -189,8 +225,15 @@ impl TorrentEngine {
             pending_torrents: RwLock::new(HashMap::new()),
             self_weak: OnceLock::new(),
             speed_history: RwLock::new(VecDeque::with_capacity(MAX_SPEED_HISTORY)),
+            torrent_speed_history: RwLock::new(HashMap::new()),
+            piece_map_cache: RwLock::new(HashMap::new()),
+            peer_prev_bytes: RwLock::new(HashMap::new()),
+            torrent_uploaded_tracker: RwLock::new(HashMap::new()),
             logs: RwLock::new(VecDeque::with_capacity(MAX_LOGS)),
             minerva_status: RwLock::new(minerva_initial),
+            minerva_check_in_flight: Arc::new(AtomicBool::new(false)),
+            minerva_health_ok: AtomicBool::new(false),
+            minerva_last_auto_sync: Mutex::new(None),
             update_info: RwLock::new(None),
             sys: Mutex::new(sys),
             notify_tx,
@@ -202,6 +245,7 @@ impl TorrentEngine {
             cached_metrics: RwLock::new(initial_metrics),
             active_listen_port: AtomicU16::new(bound_port),
             http_client,
+            local_http_client,
             notified_completed: Mutex::new(initial_notified),
             completed_event_seq: AtomicU64::new(0),
             last_completed_name: RwLock::new(None),
@@ -1466,6 +1510,35 @@ impl TorrentEngine {
                 prev_fin.remove(hash);
             }
         }
+        {
+            let mut removed_set = HashSet::new();
+            for (hash, _) in &targets {
+                removed_set.insert(hash.clone());
+            }
+            for hash in &pending_targets {
+                removed_set.insert(hash.clone());
+            }
+            if !removed_set.is_empty() {
+                if let Ok(mut hist) = self.torrent_speed_history.write() {
+                    for h in &removed_set {
+                        hist.remove(h);
+                    }
+                }
+                if let Ok(mut pcache) = self.piece_map_cache.write() {
+                    for h in &removed_set {
+                        pcache.remove(h);
+                    }
+                }
+                if let Ok(mut pbytes) = self.peer_prev_bytes.write() {
+                    pbytes.retain(|(h, _), _| !removed_set.contains(h));
+                }
+                if let Ok(mut up) = self.torrent_uploaded_tracker.write() {
+                    for h in &removed_set {
+                        up.remove(h);
+                    }
+                }
+            }
+        }
         self.log(
             "info",
             format!(
@@ -2352,6 +2425,48 @@ impl TorrentEngine {
         Ok(())
     }
 
+    fn http_for_url(&self, url: &str) -> &reqwest::Client {
+        if is_local_or_lan_url(url) {
+            &self.local_http_client
+        } else {
+            &self.http_client
+        }
+    }
+
+    fn resolve_uploaded_bytes(&self, hash: &str, live_uploaded: u64, is_live: bool) -> u64 {
+        let mut tracker = self
+            .torrent_uploaded_tracker
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        let entry = tracker.entry(hash.to_string()).or_insert((0, 0));
+        if is_live {
+            if live_uploaded < entry.1 {
+                entry.0 = entry.0.saturating_add(entry.1);
+            }
+            entry.1 = live_uploaded;
+        } else if live_uploaded > entry.1 {
+            entry.1 = live_uploaded;
+        }
+        entry.0.saturating_add(entry.1)
+    }
+
+    fn get_torrent_speed_history(&self, hash: &str, cur_dl: u64, cur_up: u64) -> Vec<SpeedSample> {
+        let guard = self
+            .torrent_speed_history
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(buf) = guard.get(hash) {
+            if !buf.is_empty() {
+                return buf.iter().cloned().collect();
+            }
+        }
+        vec![SpeedSample {
+            timestamp: Utc::now().timestamp(),
+            dl_bps: cur_dl,
+            up_bps: cur_up,
+        }]
+    }
+
     pub fn get_torrents_view(&self) -> Vec<TorrentView> {
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
@@ -2362,7 +2477,14 @@ impl TorrentEngine {
         let mut list: Vec<TorrentView> = handles
             .into_iter()
             .map(|handle| {
-                let tv = build_torrent_view(handle.id(), &handle, &meta, &api);
+                let hash = handle.info_hash().as_string().to_lowercase();
+                let stats = handle.stats();
+                let live_up = stats
+                    .uploaded_bytes
+                    .max(stats.live.as_ref().map(|l| l.snapshot.uploaded_bytes).unwrap_or(0));
+                let total_uploaded =
+                    self.resolve_uploaded_bytes(&hash, live_up, stats.live.is_some());
+                let tv = build_torrent_view(handle.id(), &handle, &meta, &api, total_uploaded);
                 live_hashes.insert(tv.hash.clone());
                 tv
             })
@@ -2385,6 +2507,34 @@ impl TorrentEngine {
     }
 
     pub fn get_torrent_detail(&self, hash: &str) -> Option<TorrentDetailView> {
+        self.get_torrent_detail_with_view(hash, None)
+    }
+
+    pub fn build_state_and_detail(
+        &self,
+        selected_hash: Option<&str>,
+    ) -> (FullAppState, Option<TorrentDetailView>) {
+        let state = self.build_full_state();
+        let detail = selected_hash.and_then(|h| {
+            let norm = h.trim().to_lowercase();
+            if norm.is_empty() {
+                return None;
+            }
+            let precomputed = state
+                .torrents
+                .iter()
+                .find(|t| t.hash.eq_ignore_ascii_case(&norm))
+                .cloned();
+            self.get_torrent_detail_with_view(&norm, precomputed)
+        });
+        (state, detail)
+    }
+
+    fn get_torrent_detail_with_view(
+        &self,
+        hash: &str,
+        precomputed_view: Option<TorrentView>,
+    ) -> Option<TorrentDetailView> {
         let Some((norm_hash, handle)) = self.find_handle(hash) else {
             let norm = hash.trim().to_lowercase();
             let pending = self
@@ -2394,7 +2544,8 @@ impl TorrentEngine {
             let p = pending.get(&norm)?;
             let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
             let tmeta = meta.torrents.get(&norm);
-            let torrent = build_pending_torrent_view(1_000_000, p, &meta);
+            let torrent = precomputed_view
+                .unwrap_or_else(|| build_pending_torrent_view(1_000_000, p, &meta));
 
             let files: Vec<TorrentFileView> = p
                 .files
@@ -2425,6 +2576,13 @@ impl TorrentEngine {
                 })
                 .collect();
 
+            let pending_status = if p.paused {
+                "paused"
+            } else if p.materializing {
+                "updating"
+            } else {
+                "queued"
+            };
             let mut seen_trackers = HashSet::new();
             let mut trackers = Vec::new();
             for (tier, u) in p.trackers.iter().enumerate() {
@@ -2432,11 +2590,7 @@ impl TorrentEngine {
                     trackers.push(TorrentTrackerView {
                         url: u.clone(),
                         tier,
-                        status: if p.paused {
-                            "disabled".to_string()
-                        } else {
-                            "queued".to_string()
-                        },
+                        status: pending_status.to_string(),
                         ..Default::default()
                     });
                 }
@@ -2447,10 +2601,10 @@ impl TorrentEngine {
                         trackers.push(TorrentTrackerView {
                             url: u.clone(),
                             tier: trackers.len(),
-                            status: if p.paused {
+                            status: if p.private {
                                 "disabled".to_string()
                             } else {
-                                "queued".to_string()
+                                pending_status.to_string()
                             },
                             ..Default::default()
                         });
@@ -2458,26 +2612,49 @@ impl TorrentEngine {
                 }
             }
 
+            let is_checking = p.materializing && p.source_url.is_none();
+            let (piece_states, piece_map_mode) = if torrent.size_bytes > 0 {
+                (
+                    vec![0u8; PIECE_MAP_BINS],
+                    if is_checking { "checking" } else { "estimated" }.to_string(),
+                )
+            } else {
+                (Vec::new(), "estimated".to_string())
+            };
+            let speed_history = self.get_torrent_speed_history(&norm, 0, 0);
+
             return Some(TorrentDetailView {
                 torrent,
                 files,
                 trackers,
                 peers: Vec::new(),
-                piece_states: Vec::new(),
+                piece_states,
+                piece_map_mode,
+                speed_history,
                 comment: p.comment.clone(),
                 created_by: p.created_by.clone(),
                 creation_date: p.creation_date,
                 private: p.private,
             });
         };
+
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
         let api = Api::new(self.session.clone(), None);
-        let torrent = build_torrent_view(handle.id(), &handle, &meta, &api);
         let stats = handle.stats();
+        let torrent = if let Some(view) = precomputed_view {
+            view
+        } else {
+            let live_up = stats
+                .uploaded_bytes
+                .max(stats.live.as_ref().map(|l| l.snapshot.uploaded_bytes).unwrap_or(0));
+            let total_uploaded =
+                self.resolve_uploaded_bytes(&norm_hash, live_up, stats.live.is_some());
+            build_torrent_view(handle.id(), &handle, &meta, &api, total_uploaded)
+        };
         let tmeta = meta.torrents.get(&norm_hash);
         let only_files = handle.only_files();
 
-        let (files, comment, created_by, creation_date, private) =
+        let (files, comment, created_by, creation_date, private, total_torrent_pieces) =
             if let Some(m) = handle.metadata.load().as_ref() {
                 let mut fviews = Vec::with_capacity(m.file_infos.len());
                 for (idx, fi) in m.file_infos.iter().enumerate() {
@@ -2490,7 +2667,7 @@ impl TorrentEngine {
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_else(|| display_rel.clone());
-                    let dl = stats.file_progress.get(idx).copied().unwrap_or(0);
+                    let dl = stats.file_progress.get(idx).copied().unwrap_or(0).min(fi.len);
                     let prog = if fi.len > 0 {
                         (dl as f64 / fi.len as f64).clamp(0.0, 1.0)
                     } else {
@@ -2513,23 +2690,30 @@ impl TorrentEngine {
                     });
                 }
 
+                let top_meta = parse_bencode_top_level(&m.torrent_bytes);
                 let (comment, created_by, creation_date) =
                     if let Ok(parsed) = librqbit::torrent_from_bytes(&m.torrent_bytes) {
                         (
-                            parsed
-                                .comment
-                                .as_ref()
-                                .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-                                .map(|s| s.to_string()),
-                            parsed
-                                .created_by
-                                .as_ref()
-                                .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-                                .map(|s| s.to_string()),
-                            parsed.creation_date.map(|d| d as i64),
+                            top_meta.comment.or_else(|| {
+                                parsed
+                                    .comment
+                                    .as_ref()
+                                    .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                                    .map(|s| s.to_string())
+                            }),
+                            top_meta.created_by.or_else(|| {
+                                parsed
+                                    .created_by
+                                    .as_ref()
+                                    .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                                    .map(|s| s.to_string())
+                            }),
+                            top_meta
+                                .creation_date
+                                .or_else(|| parsed.creation_date.map(|d| d as i64)),
                         )
                     } else {
-                        (None, None, None)
+                        (top_meta.comment, top_meta.created_by, top_meta.creation_date)
                     };
 
                 (
@@ -2538,79 +2722,356 @@ impl TorrentEngine {
                     created_by,
                     creation_date,
                     m.info.info().private,
+                    m.info.lengths().total_pieces(),
                 )
             } else {
-                (Vec::new(), None, None, None, false)
+                (Vec::new(), None, None, None, false, 0)
             };
+
+        let enable_dht = self
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .enable_dht;
+        let dht_nodes = self
+            .session
+            .get_dht()
+            .map(|d| {
+                let s = d.stats();
+                (s.routing_table_size + s.routing_table_size_v6) as u64
+            })
+            .unwrap_or(0);
+        let is_paused = handle.is_paused()
+            || matches!(
+                stats.state,
+                TorrentStatsState::Paused | TorrentStatsState::Initializing { paused: true }
+            );
+        let is_checking = matches!(stats.state, TorrentStatsState::Initializing { paused: false });
+        let is_error = matches!(stats.state, TorrentStatsState::Error);
+        let is_live = matches!(stats.state, TorrentStatsState::Live);
+        let has_live_peers = torrent.peers_connected > 0 || torrent.peers_total > 0;
+        let leeches_connected = torrent
+            .peers_connected
+            .saturating_sub(torrent.seeds_connected);
+        let tracker_peer_count = torrent.peers_total.max(torrent.peers_connected);
 
         let mut seen_trackers = HashSet::new();
         let mut trackers = Vec::new();
-        for (tier, u) in handle.shared().trackers.iter().enumerate() {
+
+        // Virtual DHT status row
+        let (dht_status, dht_msg, dht_peers, dht_seeds, dht_leeches) = if private {
+            ("disabled", "Private torrent".to_string(), 0, 0, 0)
+        } else if !enable_dht {
+            ("disabled", "Disabled".to_string(), 0, 0, 0)
+        } else if is_paused {
+            ("paused", String::new(), 0, 0, 0)
+        } else if is_error {
+            ("error", stats.error.clone().unwrap_or_default(), 0, 0, 0)
+        } else if is_live && (dht_nodes > 0 || has_live_peers || stats.finished) {
+            (
+                "working",
+                format!("{dht_nodes} nodes"),
+                tracker_peer_count,
+                torrent.seeds_connected,
+                leeches_connected,
+            )
+        } else {
+            ("updating", String::new(), 0, 0, 0)
+        };
+        trackers.push(TorrentTrackerView {
+            url: "[DHT]".to_string(),
+            tier: 0,
+            status: dht_status.to_string(),
+            peers: dht_peers,
+            seeds: dht_seeds,
+            leeches: dht_leeches,
+            last_announce: None,
+            next_announce: None,
+            error: if is_error { stats.error.clone() } else { None },
+            message: dht_msg,
+        });
+
+        let (shared_status, shared_msg, shared_peers, shared_seeds, shared_leeches) = if is_paused {
+            ("paused", String::new(), 0, 0, 0)
+        } else if is_error {
+            ("error", stats.error.clone().unwrap_or_default(), 0, 0, 0)
+        } else if is_checking {
+            ("updating", String::new(), 0, 0, 0)
+        } else if is_live && (has_live_peers || stats.finished) {
+            (
+                "working",
+                String::new(),
+                tracker_peer_count,
+                torrent.seeds_connected,
+                leeches_connected,
+            )
+        } else {
+            ("updating", String::new(), 0, 0, 0)
+        };
+
+        for (idx, u) in handle.shared().trackers.iter().enumerate() {
             let s = u.to_string();
             if seen_trackers.insert(s.clone()) {
                 trackers.push(TorrentTrackerView {
                     url: s,
-                    tier,
-                    status: if handle.is_paused() {
-                        "disabled".to_string()
-                    } else {
-                        "working".to_string()
-                    },
-                    ..Default::default()
+                    tier: idx + 1,
+                    status: shared_status.to_string(),
+                    peers: shared_peers,
+                    seeds: shared_seeds,
+                    leeches: shared_leeches,
+                    last_announce: None,
+                    next_announce: None,
+                    error: if is_error { stats.error.clone() } else { None },
+                    message: shared_msg.clone(),
                 });
             }
         }
         if let Some(tm) = tmeta {
             for u in &tm.extra_trackers {
                 if seen_trackers.insert(u.clone()) {
+                    let st = if private {
+                        "disabled"
+                    } else if is_paused {
+                        "paused"
+                    } else if is_live && has_live_peers {
+                        "working"
+                    } else {
+                        "updating"
+                    };
                     trackers.push(TorrentTrackerView {
                         url: u.clone(),
                         tier: trackers.len(),
-                        status: if handle.is_paused() {
-                            "disabled".to_string()
+                        status: st.to_string(),
+                        peers: if st == "working" { tracker_peer_count } else { 0 },
+                        seeds: if st == "working" { torrent.seeds_connected } else { 0 },
+                        leeches: if st == "working" { leeches_connected } else { 0 },
+                        last_announce: None,
+                        next_announce: None,
+                        error: None,
+                        message: if private {
+                            "Private torrent".to_string()
                         } else {
-                            "queued".to_string()
+                            String::new()
                         },
-                        ..Default::default()
                     });
                 }
             }
         }
 
-        let peers = match api.api_peer_stats(TorrentIdOrHash::Id(handle.id()), PeerStatsFilter::default())
-        {
-            Ok(snapshot) => snapshot
-                .peers
-                .into_iter()
-                .map(|(address, ps)| TorrentPeerView {
-                    address,
-                    client: ps.client_name.unwrap_or_default(),
-                    country: String::new(),
-                    flags: ps
-                        .conn_kind
-                        .map(|k| format!("{k:?}"))
-                        .unwrap_or_default(),
-                    progress: 0.0,
-                    dl_speed_bps: 0,
-                    up_speed_bps: 0,
-                    downloaded_bytes: ps.counters.fetched_bytes,
-                    uploaded_bytes: ps.counters.uploaded_bytes,
-                    state: ps.state.to_string(),
-                })
-                .collect(),
-            Err(_) => Vec::new(),
+        // Live peers with delta-computed DL/UL speeds
+        let peers = {
+            let raw_snapshot = match api
+                .api_peer_stats(TorrentIdOrHash::Id(handle.id()), PeerStatsFilter::default())
+            {
+                Ok(snap) if !snap.peers.is_empty() || is_paused => Some(snap),
+                _ if !is_paused => {
+                    let all_filter = serde_json::from_str::<PeerStatsFilter>(r#"{"state":"all"}"#)
+                        .unwrap_or_default();
+                    api.api_peer_stats(TorrentIdOrHash::Id(handle.id()), all_filter)
+                        .ok()
+                }
+                _ => None,
+            };
+
+            if let Some(snapshot) = raw_snapshot {
+                let now = Instant::now();
+                let mut prev_map = self
+                    .peer_prev_bytes
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                let mut out: Vec<TorrentPeerView> = snapshot
+                    .peers
+                    .into_iter()
+                    .filter(|(_, ps)| {
+                        matches!(ps.state, "live" | "connecting" | "queued")
+                            || ps.counters.fetched_bytes > 0
+                            || ps.counters.uploaded_bytes > 0
+                    })
+                    .map(|(address, ps)| {
+                        let cur_dl = ps.counters.fetched_bytes;
+                        let cur_ul = ps.counters.uploaded_bytes;
+                        let key = (norm_hash.clone(), address.clone());
+                        let (dl_speed_bps, up_speed_bps) = if ps.state != "live" {
+                            prev_map.remove(&key);
+                            (0u64, 0u64)
+                        } else if let Some(prev) = prev_map.get_mut(&key) {
+                            let dt = now.duration_since(prev.prev_at).as_secs_f64();
+                            if dt >= 0.4 {
+                                let d_dl = cur_dl.saturating_sub(prev.prev_dl);
+                                let d_ul = cur_ul.saturating_sub(prev.prev_ul);
+                                let dl_s = (d_dl as f64 / dt).round() as u64;
+                                let ul_s = (d_ul as f64 / dt).round() as u64;
+                                prev.prev_dl = cur_dl;
+                                prev.prev_ul = cur_ul;
+                                prev.prev_at = now;
+                                prev.dl_bps = dl_s;
+                                prev.up_bps = ul_s;
+                                (dl_s, ul_s)
+                            } else {
+                                (prev.dl_bps, prev.up_bps)
+                            }
+                        } else {
+                            prev_map.insert(
+                                key,
+                                PeerSpeedSample {
+                                    prev_dl: cur_dl,
+                                    prev_ul: cur_ul,
+                                    prev_at: now,
+                                    dl_bps: 0,
+                                    up_bps: 0,
+                                },
+                            );
+                            (0u64, 0u64)
+                        };
+
+                        let mut flag_parts: Vec<&'static str> = Vec::with_capacity(4);
+                        if let Some(kind) = ps.conn_kind {
+                            let k = format!("{kind:?}");
+                            if k.eq_ignore_ascii_case("utp") {
+                                flag_parts.push("uTP");
+                            } else if k.eq_ignore_ascii_case("tcp") {
+                                flag_parts.push("TCP");
+                            } else if k.eq_ignore_ascii_case("socks") {
+                                flag_parts.push("SOCKS");
+                            }
+                        }
+                        if ps.counters.incoming_connections > 0 {
+                            flag_parts.push("I");
+                        } else if ps.state == "live" {
+                            flag_parts.push("O");
+                        }
+                        if dl_speed_bps > 0 {
+                            flag_parts.push("D");
+                        }
+                        if up_speed_bps > 0 {
+                            flag_parts.push("U");
+                        }
+                        let flags = flag_parts.join(" ");
+
+                        let progress = if total_torrent_pieces > 0
+                            && ps.counters.downloaded_and_checked_pieces > 0
+                        {
+                            (ps.counters.downloaded_and_checked_pieces as f64
+                                / total_torrent_pieces as f64)
+                                .clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+
+                        TorrentPeerView {
+                            address,
+                            client: ps.client_name.unwrap_or_default(),
+                            country: String::new(),
+                            flags,
+                            progress,
+                            dl_speed_bps,
+                            up_speed_bps,
+                            downloaded_bytes: cur_dl,
+                            uploaded_bytes: cur_ul,
+                            state: ps.state.to_string(),
+                        }
+                    })
+                    .collect();
+
+                out.sort_by(|a, b| {
+                    let rank = |s: &str| match s {
+                        "live" => 0u8,
+                        "connecting" => 1u8,
+                        "queued" => 2u8,
+                        _ => 3u8,
+                    };
+                    rank(&a.state)
+                        .cmp(&rank(&b.state))
+                        .then_with(|| {
+                            b.dl_speed_bps
+                                .saturating_add(b.up_speed_bps)
+                                .cmp(&a.dl_speed_bps.saturating_add(a.up_speed_bps))
+                        })
+                        .then_with(|| {
+                            b.downloaded_bytes
+                                .saturating_add(b.uploaded_bytes)
+                                .cmp(&a.downloaded_bytes.saturating_add(a.uploaded_bytes))
+                        })
+                        .then_with(|| a.address.cmp(&b.address))
+                });
+                if out.len() > 100 {
+                    out.truncate(100);
+                }
+                out
+            } else {
+                Vec::new()
+            }
         };
 
-        let piece_states = match api.api_dump_haves(TorrentIdOrHash::Id(handle.id())) {
-            Ok((bf, total_pieces)) => {
-                let len = total_pieces as usize;
-                let bits: Vec<bool> = (0..len)
-                    .map(|i| bf.get(i).map(|b| *b).unwrap_or(false))
-                    .collect();
-                compress_piece_map(&bits, PIECE_MAP_BINS)
-            }
-            Err(_) => Vec::new(),
-        };
+        // Piece map: always 160 meaningful buckets whenever size_bytes > 0
+        let active_downloading = is_live && torrent.dl_speed_bps > 0 && !stats.finished;
+        let (piece_states, piece_map_mode) =
+            match api.api_dump_haves(TorrentIdOrHash::Id(handle.id())) {
+                Ok((bf, total_pieces)) if total_pieces > 0 => {
+                    let len = total_pieces as usize;
+                    let bits: Vec<bool> = if let Some(selected_indices) =
+                        collect_selected_piece_indices(&handle, only_files.as_deref(), len)
+                    {
+                        selected_indices
+                            .into_iter()
+                            .map(|idx| bf.get(idx).map(|b| *b).unwrap_or(false))
+                            .collect()
+                    } else {
+                        (0..len)
+                            .map(|i| bf.get(i).map(|b| *b).unwrap_or(false))
+                            .collect()
+                    };
+                    let states =
+                        build_exact_piece_states(&bits, PIECE_MAP_BINS, active_downloading);
+                    let mode = "exact".to_string();
+                    if let Ok(mut cache) = self.piece_map_cache.write() {
+                        cache.insert(norm_hash.clone(), (states.clone(), mode.clone()));
+                    }
+                    (states, mode)
+                }
+                _ => {
+                    let file_ranges: Vec<(u64, u64)> = files
+                        .iter()
+                        .filter(|f| f.included && f.size_bytes > 0)
+                        .map(|f| (f.size_bytes, f.downloaded_bytes))
+                        .collect();
+                    let (mut states, mode_str) = build_estimated_piece_states(
+                        &file_ranges,
+                        torrent.downloaded_bytes,
+                        torrent.size_bytes,
+                        is_checking,
+                        PIECE_MAP_BINS,
+                    );
+                    let mut mode = mode_str.to_string();
+                    let all_zero = states.iter().all(|&v| v == 0);
+                    if all_zero && torrent.downloaded_bytes > 0 {
+                        if let Ok(cache) = self.piece_map_cache.read() {
+                            if let Some((cached_states, cached_mode)) = cache.get(&norm_hash) {
+                                if !cached_states.is_empty() {
+                                    states = cached_states.clone();
+                                    mode = cached_mode.clone();
+                                }
+                            }
+                        }
+                    } else if !all_zero {
+                        if let Ok(mut cache) = self.piece_map_cache.write() {
+                            let keep_exact = cache
+                                .get(&norm_hash)
+                                .is_some_and(|(_, m)| m == "exact");
+                            if !keep_exact {
+                                cache.insert(norm_hash.clone(), (states.clone(), mode.clone()));
+                            }
+                        }
+                    }
+                    (states, mode)
+                }
+            };
+
+        let speed_history = self.get_torrent_speed_history(
+            &norm_hash,
+            torrent.dl_speed_bps,
+            torrent.up_speed_bps,
+        );
 
         Some(TorrentDetailView {
             torrent,
@@ -2618,6 +3079,8 @@ impl TorrentEngine {
             trackers,
             peers,
             piece_states,
+            piece_map_mode,
+            speed_history,
             comment,
             created_by,
             creation_date,
@@ -2718,6 +3181,8 @@ impl TorrentEngine {
         let web_qr_svg = web_url.as_deref().map(storage::generate_qr_svg);
         let app_icon_data_uri = format!("data:image/png;base64,{}", B64.encode(APP_ICON_PNG));
 
+        let minerva_error_code = minerva.error_code.clone();
+
         FullAppState {
             version: env!("CARGO_PKG_VERSION").to_string(),
             settings,
@@ -2738,6 +3203,7 @@ impl TorrentEngine {
             magnet_associated: system.magnet_associated,
             torrent_associated: system.torrent_associated,
             minerva,
+            minerva_error_code,
             update_info,
             system,
             logs,
@@ -2749,6 +3215,61 @@ impl TorrentEngine {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
         }
+    }
+
+    pub fn minerva_status_json(status: &MinervaStatus) -> serde_json::Value {
+        serde_json::json!({
+            "ok": status.connected,
+            "connected": status.connected,
+            "error_code": status.error_code,
+            "message": status.error.as_deref().unwrap_or(""),
+            "status_code": status.status_code,
+            "minerva_url": status.url,
+            "url": status.url,
+            "version": status.version,
+            "indexed_items": status.indexed_items,
+            "last_sync": status.last_sync,
+            "error": status.error,
+        })
+    }
+
+    pub async fn check_and_auto_sync_minerva(&self) -> MinervaStatus {
+        let status = self.check_minerva_status().await;
+        let auto_sync = self
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .minerva_auto_sync;
+        let health_ok = self.minerva_health_ok.load(Ordering::Relaxed);
+        if auto_sync && health_ok && !status.connected {
+            let can_sync = {
+                let guard = self
+                    .minerva_last_auto_sync
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                guard
+                    .map(|t| t.elapsed() >= Duration::from_secs(30))
+                    .unwrap_or(true)
+            };
+            if can_sync {
+                {
+                    let mut guard = self
+                        .minerva_last_auto_sync
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    *guard = Some(Instant::now());
+                }
+                if let Ok(synced) = self.sync_to_minerva().await {
+                    return synced;
+                }
+                return self
+                    .minerva_status
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+            }
+        }
+        status
     }
 
     pub async fn check_minerva_status(&self) -> MinervaStatus {
@@ -2772,15 +3293,30 @@ impl TorrentEngine {
         };
 
         if base_url.is_empty() {
+            self.minerva_health_ok.store(false, Ordering::Relaxed);
+            status.error_code = "invalid_url".to_string();
             status.error = Some("Minerva URL is empty".to_string());
             *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
             return status;
         }
 
+        match Url::parse(&base_url) {
+            Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.host().is_some() => {}
+            _ => {
+                self.minerva_health_ok.store(false, Ordering::Relaxed);
+                status.error_code = "invalid_url".to_string();
+                status.error = Some(format!("Invalid Minerva URL: {base_url}"));
+                *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
+                return status;
+            }
+        }
+
+        let client = self.http_for_url(&base_url);
         let endpoint = format!("{base_url}/api/health");
-        match self.http_client.get(&endpoint).send().await {
+        match client.get(&endpoint).send().await {
             Ok(resp) => {
                 if resp.status().is_success() {
+                    self.minerva_health_ok.store(true, Ordering::Relaxed);
                     if let Ok(val) = resp.json::<serde_json::Value>().await {
                         status.version = extract_minerva_version(&val)
                             .or_else(|| Some("STORM MINERVA".to_string()));
@@ -2795,7 +3331,7 @@ impl TorrentEngine {
                     }
 
                     let torrent_status_url = format!("{base_url}/api/torrent/status");
-                    match self.http_client.get(&torrent_status_url).send().await {
+                    match client.get(&torrent_status_url).send().await {
                         Ok(ts_resp) => {
                             if ts_resp.status().is_success() {
                                 if let Ok(ts_val) = ts_resp.json::<serde_json::Value>().await {
@@ -2803,34 +3339,49 @@ impl TorrentEngine {
                                         evaluate_minerva_torrent_status(&ts_val);
                                     status.connected = connected;
                                     status.error = err_msg;
+                                    status.error_code = String::new();
+                                    status.status_code = Some(200);
                                 } else {
                                     status.connected = false;
+                                    status.error_code = "http_error".to_string();
+                                    status.status_code = Some(200);
                                     status.error = Some(
                                         "STORM MINERVA /api/torrent/status returned invalid JSON"
                                             .to_string(),
                                     );
                                 }
                             } else {
+                                let code = ts_resp.status();
                                 status.connected = false;
+                                status.error_code = "http_error".to_string();
+                                status.status_code = Some(code.as_u16());
                                 status.error = Some(format!(
-                                    "STORM MINERVA reachable, /api/torrent/status HTTP {}",
-                                    ts_resp.status()
+                                    "STORM MINERVA reachable, /api/torrent/status HTTP {code}"
                                 ));
                             }
                         }
                         Err(err) => {
+                            let (code, detail) = classify_reqwest_error(&err);
                             status.connected = false;
+                            status.error_code = code.to_string();
                             status.error = Some(format!(
-                                "STORM MINERVA reachable, /api/torrent/status error: {err}"
+                                "STORM MINERVA reachable, /api/torrent/status error: {detail}"
                             ));
                         }
                     }
                 } else {
-                    status.error = Some(format!("HTTP {}", resp.status()));
+                    let code = resp.status();
+                    self.minerva_health_ok.store(false, Ordering::Relaxed);
+                    status.error_code = "http_error".to_string();
+                    status.status_code = Some(code.as_u16());
+                    status.error = Some(format!("HTTP {code}"));
                 }
             }
             Err(err) => {
-                status.error = Some(format!("{err}"));
+                let (code, detail) = classify_reqwest_error(&err);
+                self.minerva_health_ok.store(false, Ordering::Relaxed);
+                status.error_code = code.to_string();
+                status.error = Some(detail);
             }
         }
 
@@ -2841,23 +3392,65 @@ impl TorrentEngine {
     pub async fn sync_to_minerva(&self) -> anyhow::Result<MinervaStatus> {
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
         let base_url = settings.minerva_url.trim().trim_end_matches('/').to_string();
+
+        let store_error = |error_code: &str, status_code: Option<u16>, msg: String| {
+            let mut cur = self
+                .minerva_status
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            cur.url = base_url.clone();
+            cur.connected = false;
+            cur.error_code = error_code.to_string();
+            cur.status_code = status_code;
+            cur.error = Some(msg);
+        };
+
         if base_url.is_empty() {
+            store_error("invalid_url", None, "Minerva URL is empty".to_string());
+            let _ = self.notify_tx.send(());
             anyhow::bail!("Minerva URL is empty");
         }
 
-        let token_resp = self
-            .http_client
+        match Url::parse(&base_url) {
+            Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.host().is_some() => {}
+            _ => {
+                let msg = format!("Invalid Minerva URL: {base_url}");
+                store_error("invalid_url", None, msg.clone());
+                let _ = self.notify_tx.send(());
+                anyhow::bail!(msg);
+            }
+        }
+
+        let client = self.http_for_url(&base_url);
+        let token_resp = match client
             .get(format!("{base_url}/api/auth-tokens"))
             .header(reqwest::header::ORIGIN, &base_url)
             .header(reqwest::header::REFERER, format!("{base_url}/"))
             .send()
             .await
-            .context("Failed to connect to Minerva /api/auth-tokens")?;
+        {
+            Ok(r) => r,
+            Err(err) => {
+                let (code, detail) = classify_reqwest_error(&err);
+                self.minerva_health_ok.store(false, Ordering::Relaxed);
+                store_error(code, None, detail.clone());
+                let _ = self.notify_tx.send(());
+                anyhow::bail!(detail);
+            }
+        };
 
         if !token_resp.status().is_success() {
             let code = token_resp.status();
             let text = token_resp.text().await.unwrap_or_default();
-            anyhow::bail!("Minerva /api/auth-tokens returned {code}: {text}");
+            let msg = format!("Minerva /api/auth-tokens returned {code}: {text}");
+            let err_code = if code.as_u16() == 403 || text.to_ascii_lowercase().contains("csrf") {
+                "csrf_error"
+            } else {
+                "http_error"
+            };
+            store_error(err_code, Some(code.as_u16()), msg.clone());
+            let _ = self.notify_tx.send(());
+            anyhow::bail!(msg);
         }
 
         let mut cookies = Vec::new();
@@ -2883,7 +3476,10 @@ impl TorrentEngine {
             .unwrap_or_default()
             .to_string();
         if csrf_token.is_empty() {
-            anyhow::bail!("Minerva /api/auth-tokens did not return csrfToken");
+            let msg = "Minerva /api/auth-tokens did not return csrfToken".to_string();
+            store_error("csrf_error", Some(200), msg.clone());
+            let _ = self.notify_tx.send(());
+            anyhow::bail!(msg);
         }
         let token_version = extract_minerva_version(&token_json);
 
@@ -2896,8 +3492,7 @@ impl TorrentEngine {
             "stormTorrentUseHttps": false
         });
 
-        let mut req = self
-            .http_client
+        let mut req = client
             .post(format!("{base_url}/api/config"))
             .header("X-STORM-CSRF", &csrf_token)
             .header(reqwest::header::ORIGIN, &base_url)
@@ -2907,15 +3502,34 @@ impl TorrentEngine {
             req = req.header(reqwest::header::COOKIE, cookies.join("; "));
         }
 
-        let post_resp = req.send().await.context("Failed to POST Minerva /api/config")?;
+        let post_resp = match req.send().await {
+            Ok(r) => r,
+            Err(err) => {
+                let (code, detail) = classify_reqwest_error(&err);
+                store_error(code, None, detail.clone());
+                let _ = self.notify_tx.send(());
+                anyhow::bail!(detail);
+            }
+        };
         if !post_resp.status().is_success() {
             let code = post_resp.status();
             let text = post_resp.text().await.unwrap_or_default();
-            anyhow::bail!("Minerva sync returned {code}: {text}");
+            let msg = format!("Minerva sync returned {code}: {text}");
+            let err_code = if code.as_u16() == 403 || text.to_ascii_lowercase().contains("csrf") {
+                "csrf_error"
+            } else {
+                "http_error"
+            };
+            store_error(err_code, Some(code.as_u16()), msg.clone());
+            let _ = self.notify_tx.send(());
+            anyhow::bail!(msg);
         }
 
         let mut status = self.check_minerva_status().await;
         status.last_sync = Some(Utc::now().timestamp());
+        if status.connected {
+            status.error_code.clear();
+        }
         if let Some(ver) = token_version {
             if status.version.as_deref().unwrap_or("STORM MINERVA") == "STORM MINERVA" {
                 status.version = Some(ver);
@@ -3080,7 +3694,8 @@ impl TorrentEngine {
     }
 
     async fn on_ticker(&self, tick: u64) {
-        // 1. Speed history ring buffer (120 points)
+        // 1. Speed history ring buffer (120 points) + per-torrent 90s speed history
+        let now_ts = Utc::now().timestamp();
         let snap = self.session.stats_snapshot();
         let dl_bps = snap.download_speed.as_bytes();
         let up_bps = snap.upload_speed.as_bytes();
@@ -3090,10 +3705,69 @@ impl TorrentEngine {
                 hist.pop_front();
             }
             hist.push_back(SpeedSample {
-                timestamp: Utc::now().timestamp(),
+                timestamp: now_ts,
                 dl_bps,
                 up_bps,
             });
+        }
+        {
+            let handles = collect_session_handles(&self.session);
+            let mut active_hashes = HashSet::with_capacity(handles.len());
+            let mut per_samples: Vec<(String, u64, u64)> = Vec::with_capacity(handles.len());
+            for handle in handles {
+                let hash = handle.info_hash().as_string().to_lowercase();
+                let stats = handle.stats();
+                let (t_dl, t_up) = if let Some(live) = &stats.live {
+                    (
+                        live.download_speed.as_bytes(),
+                        live.upload_speed.as_bytes(),
+                    )
+                } else {
+                    (0, 0)
+                };
+                let live_up = stats
+                    .uploaded_bytes
+                    .max(stats.live.as_ref().map(|l| l.snapshot.uploaded_bytes).unwrap_or(0));
+                let _ = self.resolve_uploaded_bytes(&hash, live_up, stats.live.is_some());
+                active_hashes.insert(hash.clone());
+                per_samples.push((hash, t_dl, t_up));
+            }
+            {
+                let pending = self
+                    .pending_torrents
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner());
+                for hash in pending.keys() {
+                    if active_hashes.insert(hash.clone()) {
+                        per_samples.push((hash.clone(), 0, 0));
+                    }
+                }
+            }
+            let mut tmap = self
+                .torrent_speed_history
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for (hash, t_dl, t_up) in per_samples {
+                let buf = tmap
+                    .entry(hash)
+                    .or_insert_with(|| VecDeque::with_capacity(MAX_TORRENT_SPEED_HISTORY));
+                if buf.len() >= MAX_TORRENT_SPEED_HISTORY {
+                    buf.pop_front();
+                }
+                buf.push_back(SpeedSample {
+                    timestamp: now_ts,
+                    dl_bps: t_dl,
+                    up_bps: t_up,
+                });
+            }
+            tmap.retain(|h, _| active_hashes.contains(h));
+        }
+
+        // Prune stale peer speed samples every 30s
+        if tick > 0 && tick % 30 == 0 {
+            if let Ok(mut pbytes) = self.peer_prev_bytes.write() {
+                pbytes.retain(|_, s| s.prev_at.elapsed() <= Duration::from_secs(60));
+            }
         }
 
         // 2. Apply speed limits (including alt-speed and schedule)
@@ -3108,7 +3782,34 @@ impl TorrentEngine {
             self.scan_watch_dir(&settings).await;
         }
 
-        // 5. Update process RAM & CPU (only current PID, every 2s) + system metrics
+        // 5. Periodic non-blocking STORM MINERVA health check + auto-sync (10s disconnected / 30s connected)
+        let minerva_connected = self
+            .minerva_status
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .connected;
+        let minerva_interval = if minerva_connected { 30 } else { 10 };
+        if tick > 0
+            && tick % minerva_interval == 0
+            && !settings.minerva_url.trim().is_empty()
+            && self
+                .minerva_check_in_flight
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            if let Some(engine_arc) = self.self_weak.get().and_then(|w| w.upgrade()) {
+                let flag = Arc::clone(&self.minerva_check_in_flight);
+                tokio::spawn(async move {
+                    let _guard = AtomicFlagGuard { flag };
+                    let _ = engine_arc.check_and_auto_sync_minerva().await;
+                    let _ = engine_arc.notify_tx.send(());
+                });
+            } else {
+                self.minerva_check_in_flight.store(false, Ordering::SeqCst);
+            }
+        }
+
+        // 6. Update process RAM & CPU (only current PID, every 2s) + system metrics
         if tick % 2 == 0 {
             let uptime = self.started_at.elapsed().as_secs();
             let dl_dir = resolve_download_dir(&settings);
@@ -3119,7 +3820,7 @@ impl TorrentEngine {
             }
         }
 
-        // 6. Taskbar progress callback + UI notification
+        // 7. Taskbar progress callback + UI notification
         let cb = self.taskbar_cb.read().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(cb) = cb {
             let (done, total, state, tip) = self.compute_taskbar_progress(dl_bps, up_bps);
@@ -3638,34 +4339,77 @@ fn apply_session_ratelimits(session: &Session, settings: &AppSettings) {
     session.ratelimits.set_upload_bps(cfg.upload_bps);
 }
 
+fn collect_selected_piece_indices(
+    handle: &ManagedTorrentHandle,
+    only_files: Option<&[usize]>,
+    total_pieces: usize,
+) -> Option<Vec<usize>> {
+    let only = only_files?;
+    let guard = handle.metadata.load();
+    let m = guard.as_ref()?;
+    if only.len() >= m.file_infos.len() {
+        return None;
+    }
+    let selected_files: HashSet<usize> = only.iter().copied().collect();
+    let mut mask = vec![false; total_pieces];
+    for (idx, fi) in m.file_infos.iter().enumerate() {
+        if fi.attrs.padding || !selected_files.contains(&idx) {
+            continue;
+        }
+        let range = fi.piece_range_usize();
+        let start = range.start.min(total_pieces);
+        let end = range.end.min(total_pieces);
+        for slot in &mut mask[start..end] {
+            *slot = true;
+        }
+    }
+    let indices: Vec<usize> = mask
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, sel)| sel.then_some(i))
+        .collect();
+    if indices.is_empty() || indices.len() == total_pieces {
+        None
+    } else {
+        Some(indices)
+    }
+}
+
 fn build_torrent_view(
     id: usize,
     handle: &ManagedTorrentHandle,
     meta: &EngineMetaStore,
     api: &Api,
+    total_uploaded_bytes: u64,
 ) -> TorrentView {
     let hash = handle.info_hash().as_string().to_lowercase();
     let stats = handle.stats();
     let tmeta = meta.torrents.get(&hash);
+
+    let (dl_speed_bps, up_speed_bps, seeds_connected, peers_connected, peers_total, live_fetched) =
+        if let Some(live) = &stats.live {
+            let ps = &live.snapshot.peer_stats;
+            let active_known = ps
+                .live
+                .saturating_add(ps.connecting)
+                .saturating_add(ps.queued);
+            (
+                live.download_speed.as_bytes(),
+                live.upload_speed.as_bytes(),
+                ps.live_seeders,
+                ps.live,
+                ps.seen.max(active_known),
+                live.snapshot.fetched_bytes,
+            )
+        } else {
+            (0, 0, 0, 0, 0, 0)
+        };
 
     let name = tmeta
         .and_then(|m| m.custom_name.clone())
         .filter(|s| !s.trim().is_empty())
         .or_else(|| handle.name())
         .unwrap_or_else(|| hash.clone());
-
-    let (dl_speed_bps, up_speed_bps, seeds_connected, peers_connected, peers_total) =
-        if let Some(live) = &stats.live {
-            (
-                live.download_speed.as_bytes(),
-                live.upload_speed.as_bytes(),
-                live.snapshot.peer_stats.live_seeders,
-                live.snapshot.peer_stats.live,
-                live.snapshot.peer_stats.seen,
-            )
-        } else {
-            (0, 0, 0, 0, 0)
-        };
 
     let has_metadata = handle.metadata.load().is_some();
     let state = match stats.state {
@@ -3704,9 +4448,14 @@ fn build_torrent_view(
     }
     .to_string();
 
+    // Single source of truth for size_bytes and downloaded_bytes
     let size_bytes = stats.total_bytes;
-    let downloaded_bytes = stats.progress_bytes;
-    let uploaded_bytes = stats.uploaded_bytes;
+    let downloaded_bytes = if size_bytes > 0 {
+        stats.progress_bytes.min(size_bytes)
+    } else {
+        stats.progress_bytes
+    };
+    let uploaded_bytes = total_uploaded_bytes.max(stats.uploaded_bytes);
     let progress = if size_bytes > 0 {
         (downloaded_bytes as f64 / size_bytes as f64).clamp(0.0, 1.0)
     } else if stats.finished {
@@ -3723,11 +4472,15 @@ fn build_torrent_view(
 
     let ratio = if downloaded_bytes > 0 {
         uploaded_bytes as f64 / downloaded_bytes as f64
+    } else if live_fetched > 0 {
+        uploaded_bytes as f64 / live_fetched as f64
+    } else if size_bytes > 0 && uploaded_bytes > 0 {
+        uploaded_bytes as f64 / size_bytes as f64
     } else {
         0.0
     };
 
-    let (pieces_count, piece_length, file_count) = handle
+    let (full_pieces_count, piece_length, file_count, full_total_bytes) = handle
         .metadata
         .load()
         .as_ref()
@@ -3736,16 +4489,75 @@ fn build_torrent_view(
                 m.info.lengths().total_pieces(),
                 m.info.lengths().default_piece_length() as u64,
                 m.file_infos.len(),
+                m.info.lengths().total_length(),
             )
         })
-        .unwrap_or((0, 0, 0));
+        .unwrap_or((0, 0, 0, 0));
 
-    let pieces_completed = if let Ok((bf, _)) = api.api_dump_haves(TorrentIdOrHash::Id(id)) {
-        bf.count_ones() as u32
-    } else if piece_length > 0 {
-        (downloaded_bytes / piece_length) as u32
+    let only_files = handle.only_files();
+    let selected_indices = collect_selected_piece_indices(
+        handle,
+        only_files.as_deref(),
+        full_pieces_count as usize,
+    );
+    let all_files_selected = selected_indices.is_none()
+        && (full_total_bytes == 0 || size_bytes == 0 || size_bytes == full_total_bytes);
+
+    let (pieces_count, pieces_completed) = if all_files_selected {
+        let count = full_pieces_count;
+        let done = if stats.finished && size_bytes > 0 {
+            count
+        } else if let Ok((bf, total_p)) = api.api_dump_haves(TorrentIdOrHash::Id(id)) {
+            let lim = (total_p as usize).min(count as usize);
+            let haves = (0..lim)
+                .filter(|&i| bf.get(i).map(|b| *b).unwrap_or(false))
+                .count() as u32;
+            haves.min(count)
+        } else if size_bytes > 0 && downloaded_bytes >= size_bytes {
+            count
+        } else if piece_length > 0 {
+            ((downloaded_bytes / piece_length) as u32).min(count)
+        } else {
+            0
+        };
+        (count, done)
+    } else if let Some(indices) = selected_indices {
+        let count = indices.len() as u32;
+        let done = if stats.finished && size_bytes > 0 {
+            count
+        } else if let Ok((bf, _)) = api.api_dump_haves(TorrentIdOrHash::Id(id)) {
+            let haves = indices
+                .iter()
+                .filter(|&&i| bf.get(i).map(|b| *b).unwrap_or(false))
+                .count() as u32;
+            haves.min(count)
+        } else if size_bytes > 0 {
+            if downloaded_bytes >= size_bytes {
+                count
+            } else {
+                ((downloaded_bytes as f64 / size_bytes as f64) * count as f64).floor() as u32
+            }
+        } else {
+            0
+        };
+        (count, done.min(count))
     } else {
-        0
+        let count = if piece_length > 0 && size_bytes > 0 {
+            ((size_bytes + piece_length - 1) / piece_length)
+                .min(full_pieces_count as u64) as u32
+        } else {
+            full_pieces_count
+        };
+        let done = if stats.finished || (size_bytes > 0 && downloaded_bytes >= size_bytes) {
+            count
+        } else if size_bytes > 0 && count > 0 {
+            ((downloaded_bytes as f64 / size_bytes as f64) * count as f64).floor() as u32
+        } else if piece_length > 0 {
+            (downloaded_bytes / piece_length) as u32
+        } else {
+            0
+        };
+        (count, done.min(count))
     };
 
     let save_path = tmeta
@@ -3856,6 +4668,184 @@ fn compress_piece_map(bits: &[bool], bins: usize) -> Vec<u8> {
         out.push(state);
     }
     out
+}
+
+fn build_exact_piece_states(bits: &[bool], bins: usize, active_downloading: bool) -> Vec<u8> {
+    if bits.is_empty() || bins == 0 {
+        return Vec::new();
+    }
+    let mut states = if bits.len() >= bins {
+        compress_piece_map(bits, bins)
+    } else {
+        let mut expanded = Vec::with_capacity(bins);
+        for b in 0..bins {
+            let idx = ((b as u128 * bits.len() as u128) / bins as u128) as usize;
+            expanded.push(if bits.get(idx).copied().unwrap_or(false) {
+                2
+            } else {
+                0
+            });
+        }
+        expanded
+    };
+    if active_downloading && !states.contains(&1) {
+        if let Some(slot) = states.iter_mut().find(|v| **v == 0) {
+            *slot = 1;
+        }
+    }
+    states
+}
+
+fn build_estimated_piece_states(
+    file_progress: &[(u64, u64)],
+    downloaded_bytes: u64,
+    size_bytes: u64,
+    is_checking: bool,
+    bins: usize,
+) -> (Vec<u8>, &'static str) {
+    if bins == 0 || size_bytes == 0 {
+        return (Vec::new(), "estimated");
+    }
+
+    let total_file_len: u64 = file_progress
+        .iter()
+        .map(|(len, _)| *len)
+        .fold(0u64, |acc, v| acc.saturating_add(v));
+    let any_file_dl = file_progress.iter().any(|(len, dl)| *len > 0 && *dl > 0);
+
+    if total_file_len > 0 && any_file_dl {
+        let mut intervals: Vec<(u64, u64, f64)> = Vec::with_capacity(file_progress.len());
+        let mut cursor = 0u64;
+        for &(len, dl) in file_progress {
+            if len == 0 {
+                continue;
+            }
+            let end = cursor.saturating_add(len);
+            let ratio = (dl.min(len) as f64 / len as f64).clamp(0.0, 1.0);
+            intervals.push((cursor, end, ratio));
+            cursor = end;
+        }
+
+        let mut out = Vec::with_capacity(bins);
+        let mut fi = 0usize;
+        for b in 0..bins {
+            let b_start = ((b as u128 * total_file_len as u128) / bins as u128) as u64;
+            let b_end = ((((b + 1) as u128 * total_file_len as u128) / bins as u128) as u64)
+                .max(b_start.saturating_add(1))
+                .min(total_file_len);
+            while fi < intervals.len() && intervals[fi].1 <= b_start {
+                fi += 1;
+            }
+            let mut covered = 0.0f64;
+            let mut done = 0.0f64;
+            let mut j = fi;
+            while j < intervals.len() && intervals[j].0 < b_end {
+                let ov_start = b_start.max(intervals[j].0);
+                let ov_end = b_end.min(intervals[j].1);
+                if ov_end > ov_start {
+                    let ov = (ov_end - ov_start) as f64;
+                    covered += ov;
+                    done += ov * intervals[j].2;
+                }
+                j += 1;
+            }
+            let frac = if covered > 0.0 { done / covered } else { 0.0 };
+            let state = if frac >= 0.999 {
+                2
+            } else if frac > 0.001 {
+                1
+            } else {
+                0
+            };
+            out.push(state);
+        }
+        return (out, "estimated");
+    }
+
+    let ratio = (downloaded_bytes.min(size_bytes) as f64 / size_bytes as f64).clamp(0.0, 1.0);
+    let mut out = vec![0u8; bins];
+    if is_checking {
+        let mut filled = (ratio * bins as f64).round() as usize;
+        if downloaded_bytes > 0 && filled == 0 {
+            filled = 1;
+        }
+        filled = filled.min(bins);
+        for slot in out.iter_mut().take(filled) {
+            *slot = 1;
+        }
+        (out, "checking")
+    } else {
+        let exact = ratio * bins as f64;
+        let full = (exact.floor() as usize).min(bins);
+        let has_partial = (exact - full as f64) > 0.001 && full < bins;
+        for slot in out.iter_mut().take(full) {
+            *slot = 2;
+        }
+        if has_partial {
+            out[full] = 1;
+        }
+        (out, "estimated")
+    }
+}
+
+pub(crate) fn is_local_or_lan_url(raw_url: &str) -> bool {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let parsed = Url::parse(trimmed)
+        .or_else(|_| Url::parse(&format!("http://{trimmed}")));
+    let Ok(url) = parsed else {
+        return false;
+    };
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_private()
+                || ip.is_link_local()
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            let seg0 = ip.segments()[0];
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || (seg0 & 0xfe00) == 0xfc00
+                || (seg0 & 0xffc0) == 0xfe80
+        }
+        Some(url::Host::Domain(dom)) => {
+            let lower = dom.trim_end_matches('.').to_ascii_lowercase();
+            lower == "localhost"
+                || lower.ends_with(".localhost")
+                || lower.ends_with(".local")
+                || lower == "127.0.0.1"
+                || lower == "::1"
+                || lower == "0.0.0.0"
+        }
+        None => false,
+    }
+}
+
+fn classify_reqwest_error(err: &reqwest::Error) -> (&'static str, String) {
+    if err.is_timeout() {
+        return ("timeout", "Connection timed out".to_string());
+    }
+    if err.is_builder() {
+        return ("invalid_url", format!("Invalid URL: {err}"));
+    }
+    if err.is_connect() {
+        let dbg = format!("{err:?}").to_ascii_lowercase();
+        if dbg.contains("dns")
+            || dbg.contains("resolve")
+            || dbg.contains("no such host")
+            || dbg.contains("failed to lookup")
+            || dbg.contains("getaddrinfo")
+            || dbg.contains("name or service not known")
+        {
+            return ("dns_error", "DNS resolution failed".to_string());
+        }
+        return ("connection_refused", "Connection refused".to_string());
+    }
+    ("network_error", format!("{err}"))
 }
 
 fn collect_system_metrics(sys: &mut System, download_dir: &str, uptime_secs: u64) -> SystemMetrics {
@@ -4113,10 +5103,14 @@ fn decode_base32_btih(s: &str) -> Option<String> {
 
 fn parse_magnet_info(url: &str) -> Option<(String, Option<String>, Vec<String>)> {
     let trimmed = url.trim();
-    if trimmed.len() < 8 || !trimmed[..8].eq_ignore_ascii_case("magnet:?") {
+    if !trimmed
+        .as_bytes()
+        .get(..8)
+        .is_some_and(|head| head.eq_ignore_ascii_case(b"magnet:?"))
+    {
         return None;
     }
-    let query = &trimmed[8..];
+    let query = trimmed.get(8..)?;
     let mut hash: Option<String> = None;
     let mut dn: Option<String> = None;
     let mut trackers: Vec<String> = Vec::new();
@@ -4124,8 +5118,12 @@ fn parse_magnet_info(url: &str) -> Option<(String, Option<String>, Vec<String>)>
     for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
         if k.eq_ignore_ascii_case("xt") {
             let val = v.trim();
-            if val.len() > 9 && val[..9].eq_ignore_ascii_case("urn:btih:") {
-                let raw_hash = val[9..].trim();
+            if val
+                .as_bytes()
+                .get(..9)
+                .is_some_and(|head| head.eq_ignore_ascii_case(b"urn:btih:"))
+            {
+                let raw_hash = val.get(9..).unwrap_or("").trim();
                 if raw_hash.len() == 40 && raw_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
                     hash = Some(raw_hash.to_ascii_lowercase());
                 } else if let Some(decoded) = decode_base32_btih(raw_hash) {
@@ -4609,5 +5607,74 @@ mod tests {
         engine.delete(&[hash.clone()], false).await.unwrap();
         assert!(engine.get_torrents_view().is_empty());
         assert!(engine.get_torrent_detail(&hash).is_none());
+    }
+
+    #[test]
+    fn is_local_or_lan_url_classifies_hosts_accurately() {
+        assert!(is_local_or_lan_url("http://127.0.0.1:3800"));
+        assert!(is_local_or_lan_url("http://localhost:3800"));
+        assert!(is_local_or_lan_url("http://[::1]:3800"));
+        assert!(is_local_or_lan_url("http://0.0.0.0:3800"));
+        assert!(is_local_or_lan_url("http://192.168.1.10:3800"));
+        assert!(is_local_or_lan_url("http://10.0.0.5:3800"));
+        assert!(is_local_or_lan_url("http://172.16.0.1:3800"));
+        assert!(is_local_or_lan_url("http://172.31.255.254:3800"));
+        assert!(is_local_or_lan_url("http://minerva.local:3800"));
+        assert!(!is_local_or_lan_url("http://172.32.0.1:3800"));
+        assert!(!is_local_or_lan_url("https://stormminerva.ru"));
+        assert!(!is_local_or_lan_url("https://api.github.com"));
+        assert!(!is_local_or_lan_url(""));
+    }
+
+    #[test]
+    fn build_estimated_piece_states_from_file_progress_and_checking() {
+        // File progress: 1st half complete (500/500), 3rd quarter half done (125/250), 4th quarter empty (0/250)
+        let files = vec![(500u64, 500u64), (250u64, 125u64), (250u64, 0u64)];
+        let (states, mode) = build_estimated_piece_states(&files, 625, 1000, false, PIECE_MAP_BINS);
+        assert_eq!(mode, "estimated");
+        assert_eq!(states.len(), PIECE_MAP_BINS);
+        assert!(states[..80].iter().all(|&v| v == 2));
+        assert!(states[80..120].iter().all(|&v| v == 1));
+        assert!(states[120..].iter().all(|&v| v == 0));
+
+        // Checking mode with empty file_progress: 50% checked -> 80 buckets marked 1 ("checking")
+        let (chk_states, chk_mode) =
+            build_estimated_piece_states(&[], 500, 1000, true, PIECE_MAP_BINS);
+        assert_eq!(chk_mode, "checking");
+        assert_eq!(chk_states.len(), PIECE_MAP_BINS);
+        assert!(chk_states[..80].iter().all(|&v| v == 1));
+        assert!(chk_states[80..].iter().all(|&v| v == 0));
+
+        // Non-checking fallback with empty file_progress: 25% done -> 40 buckets marked 2
+        let (fb_states, fb_mode) =
+            build_estimated_piece_states(&[], 250, 1000, false, PIECE_MAP_BINS);
+        assert_eq!(fb_mode, "estimated");
+        assert_eq!(fb_states.len(), PIECE_MAP_BINS);
+        assert!(fb_states[..40].iter().all(|&v| v == 2));
+        assert!(fb_states[40..].iter().all(|&v| v == 0));
+
+        // Never empty when size_bytes > 0 (even at 0 downloaded bytes)
+        let (zero_states, zero_mode) =
+            build_estimated_piece_states(&[], 0, 1024, false, PIECE_MAP_BINS);
+        assert_eq!(zero_mode, "estimated");
+        assert_eq!(zero_states.len(), PIECE_MAP_BINS);
+        assert!(zero_states.iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn build_exact_piece_states_expands_and_marks_active_frontier() {
+        let small_bits = vec![true, false, false, false];
+        let states = build_exact_piece_states(&small_bits, PIECE_MAP_BINS, true);
+        assert_eq!(states.len(), PIECE_MAP_BINS);
+        assert!(states[..40].iter().all(|&v| v == 2));
+        // Active downloading marks first empty bucket as 1 (in-progress frontier)
+        assert_eq!(states[40], 1);
+        assert!(states[41..].iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn parse_magnet_info_handles_non_ascii_safely() {
+        assert!(parse_magnet_info("Привет мир").is_none());
+        assert!(parse_magnet_info("magnet:?xt=абвгдеёжзий").is_none());
     }
 }

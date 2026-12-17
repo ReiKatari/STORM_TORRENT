@@ -32,7 +32,7 @@
       schedule_from: "С (часы : минуты)",
       schedule_to: "До (часы : минуты)",
       queue_enable: "Включить очередь торрентов",
-      seed_time_limit: "Лимит времени раздачи (мин)",
+      seed_time_limit: "Лимит времени раздачи (минуты)",
       max_peers: "Максимум пиров на торрент",
       enable_utp: "Включить протокол uTP (uTorrent Transport)",
       ipv4_only: "Только IPv4 соединения",
@@ -80,7 +80,11 @@
       clear_selection: "Снять выделение",
       load_metadata: "Загрузить метаданные",
       no_files_loaded: "Файлы ещё не загружены (вставьте Magnet или выберите .torrent)",
-      no_files_matching: "Файлы по фильтру не найдены"
+      no_files_matching: "Файлы по фильтру не найдены",
+      tracker_message: "Сообщение",
+      tracker_working: "Работает",
+      add_trackers_title: "Добавить трекеры",
+      trackers_multiline_label: "Адреса трекеров (по одному в строке)"
     },
     en: {
       sidebar_tags: "TAGS",
@@ -145,8 +149,8 @@
       no_peers: "No connected peers yet",
       files_count: "files",
       days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-      dl_limit_label: "DL Limit",
-      ul_limit_label: "UL Limit",
+      dl_limit_label: "Download Limit",
+      ul_limit_label: "Upload Limit",
       private_torrent: "Private Torrent",
       yes: "Yes",
       no: "No",
@@ -155,12 +159,106 @@
       clear_selection: "Clear Selection",
       load_metadata: "Load Metadata",
       no_files_loaded: "No files loaded yet (paste Magnet or select .torrent)",
-      no_files_matching: "No matching files"
+      no_files_matching: "No matching files",
+      tracker_message: "Message",
+      tracker_working: "Working",
+      add_trackers_title: "Add Trackers",
+      trackers_multiline_label: "Tracker URLs (one per line)"
+    }
+  };
+
+  const FALLBACK_V13 = {
+    ru: {
+      minervaErrConnectionRefused: "Не удалось подключиться к STORM MINERVA ({url}) - сервер не запущен или порт закрыт.",
+      minervaErrTimeout: "Превышено время ожидания ответа от STORM MINERVA ({url}).",
+      minervaErrDns: "Не удалось распознать адрес сервера STORM MINERVA ({url}).",
+      minervaErrHttp: "Сервер STORM MINERVA ({url}) вернул ошибку HTTP {status}.",
+      minervaErrInvalidUrl: "Некорректный адрес STORM MINERVA ({url}).",
+      minervaErrCsrf: "Ошибка проверки безопасности CSRF при обращении к STORM MINERVA ({url}).",
+      minervaErrNetwork: "Сетевая ошибка при подключении к STORM MINERVA ({url}).",
+      minervaConnectedTo: "Подключено к STORM MINERVA ({url})",
+      minervaAutoSyncHint: "При включении настройки и статусы загрузок автоматически передаются в локальный контур STORM MINERVA.",
+      kpiLimitUnlimited: "Без ограничений",
+      kpiLimitValue: "Лимит: {limit}",
+      kpiPeersLabel: "Подключено пиров: {count}",
+      kpiRatioLabel: "Коэффициент сессии: {ratio}",
+      pieceMapDone: "Загружено",
+      pieceMapActive: "В процессе / проверка",
+      pieceMapMissing: "Ожидает",
+      pieceMapModeExact: "Точная карта",
+      pieceMapModeChecking: "Проверка хеша",
+      pieceMapModeEstimated: "Оценка по файлам",
+      pieceMapTooltip: "Фрагменты {from}-{to} - {status} ({pct}%)",
+      graphPeakDl: "Пик загрузки",
+      graphPeakUl: "Пик отдачи",
+      graphAvgDl: "Средняя загрузка",
+      graphAvgUl: "Средняя отдача",
+      graphHoverTime: "{sec} сек назад",
+      logFilterAll: "Все",
+      logFilterInfo: "Информация",
+      logFilterWarn: "Предупреждения",
+      logFilterError: "Ошибки",
+      logCopyBtn: "Копировать журнал",
+      logCopied: "Журнал скопирован в буфер обмена",
+      queueTop: "В начало очереди",
+      queueUp: "Поднять в очереди",
+      queueDown: "Опустить в очереди",
+      queueBottom: "В конец очереди",
+      trackerAddInline: "Добавить трекеры",
+      trackerReannounce: "Переанонс",
+      trackerBoost: "Ускорить публичными трекерами",
+      trackerStatusPaused: "На паузе",
+      trackerStatusUpdating: "Обновление",
+      mobilePieceMap: "Карта фрагментов"
+    },
+    en: {
+      minervaErrConnectionRefused: "Could not connect to STORM MINERVA ({url}) - service is not running or port is closed.",
+      minervaErrTimeout: "Connection to STORM MINERVA ({url}) timed out.",
+      minervaErrDns: "Could not resolve STORM MINERVA host ({url}).",
+      minervaErrHttp: "STORM MINERVA ({url}) returned HTTP error {status}.",
+      minervaErrInvalidUrl: "Invalid STORM MINERVA address ({url}).",
+      minervaErrCsrf: "CSRF verification failed when contacting STORM MINERVA ({url}).",
+      minervaErrNetwork: "Network error while connecting to STORM MINERVA ({url}).",
+      minervaConnectedTo: "Connected to STORM MINERVA ({url})",
+      minervaAutoSyncHint: "When enabled, settings and transfer status automatically sync with local STORM MINERVA.",
+      kpiLimitUnlimited: "Unlimited",
+      kpiLimitValue: "Limit: {limit}",
+      kpiPeersLabel: "Connected peers: {count}",
+      kpiRatioLabel: "Session ratio: {ratio}",
+      pieceMapDone: "Downloaded",
+      pieceMapActive: "Active / Checking",
+      pieceMapMissing: "Pending",
+      pieceMapModeExact: "Exact map",
+      pieceMapModeChecking: "Checking hash",
+      pieceMapModeEstimated: "Estimated",
+      pieceMapTooltip: "Pieces {from}-{to} - {status} ({pct}%)",
+      graphPeakDl: "Peak Download",
+      graphPeakUl: "Peak Upload",
+      graphAvgDl: "Average Download",
+      graphAvgUl: "Average Upload",
+      graphHoverTime: "{sec} sec ago",
+      logFilterAll: "All",
+      logFilterInfo: "Info",
+      logFilterWarn: "Warnings",
+      logFilterError: "Errors",
+      logCopyBtn: "Copy Log",
+      logCopied: "Log copied to clipboard",
+      queueTop: "Move to top",
+      queueUp: "Move up",
+      queueDown: "Move down",
+      queueBottom: "Move to bottom",
+      trackerAddInline: "Add Trackers",
+      trackerReannounce: "Reannounce",
+      trackerBoost: "Boost Public Trackers",
+      trackerStatusPaused: "Paused",
+      trackerStatusUpdating: "Updating",
+      mobilePieceMap: "Piece Map"
     }
   };
 
   let appState = null;
   let uiReadySent = false;
+  let hasReceivedInitialState = false;
   let currentDetail = null;
   let selectedHash = null;
   let selectedHashes = new Set();
@@ -171,6 +269,7 @@
   let activeDetailTab = "general";
   let activeSettingsTab = "appearance";
   let activeAddTab = "magnet";
+  let activeLogFilter = "all";
   let pendingInspectPreview = null;
   let pendingTorrentBase64 = null;
   let addModalSourcePath = "";
@@ -198,6 +297,8 @@
   let lastPromptedMagnet = "";
   let editTagInitialTags = [];
   let dragEnterDepth = 0;
+  let lastMinervaResult = null;
+  let lastMinervaToastAt = 0;
 
   const dropdownRegistry = new Map();
   let addTagPicker = null;
@@ -205,11 +306,25 @@
 
   // Per-torrent speed ring buffer for the drawer Graph tab
   const torrentSpeedHistory = new Map();
+  const chartHoverMeta = new WeakMap();
+  let pieceMapState = {
+    states: [],
+    progress: 0,
+    mode: "estimated",
+    piecesCount: 0,
+    piecesCompleted: 0,
+    hoverIdx: -1
+  };
 
   // Render signatures to avoid clobbering DOM on identical updates
+  let lastTranslatedLang = "";
+  let lastRenderedLang = "";
   let lastRenderedOrderKey = "";
   let lastRenderedViewMode = "";
+  let lastDetailInfoHash = "";
+  let lastDetailInfoLang = "";
   let lastDetailFilesKey = "";
+  let lastDetailFilesStructureKey = "";
   let lastDetailTrackersKey = "";
   let lastDetailPeersKey = "";
   let lastLogsKey = "";
@@ -224,19 +339,105 @@
     return (appState && appState.settings && appState.settings.language) || window.STORM_CURRENT_LANG || "ru";
   }
 
-  function tr(key) {
+  function formatNumber(n) {
+    const val = Number(n) || 0;
+    try {
+      const lang = currentLang();
+      return val.toLocaleString(lang === "ru" ? "ru-RU" : lang);
+    } catch (_) {
+      return String(val);
+    }
+  }
+
+  function tr(key, fallback) {
+    const lang = currentLang();
     if (typeof window.STORM_TR === "function") {
-      const val = window.STORM_TR(key, currentLang());
+      const val = window.STORM_TR(key, lang);
       if (val && val !== key) return val;
     }
-    const dict = (window.STORM_I18N && (window.STORM_I18N[currentLang()] || window.STORM_I18N.en)) || {};
-    return dict[key] || (window.STORM_I18N && window.STORM_I18N.en && window.STORM_I18N.en[key]) || key;
+    const dict = (window.STORM_I18N && (window.STORM_I18N[lang] || window.STORM_I18N.en)) || {};
+    if (dict[key]) return dict[key];
+    if (window.STORM_I18N && window.STORM_I18N.en && window.STORM_I18N.en[key]) {
+      return window.STORM_I18N.en[key];
+    }
+    const fbBucket = lang === "ru" ? FALLBACK_V13.ru : FALLBACK_V13.en;
+    if (fbBucket && fbBucket[key]) return fbBucket[key];
+    if (FALLBACK_V13.en[key]) return FALLBACK_V13.en[key];
+    if (fallback !== undefined && fallback !== null) {
+      if (typeof fallback === "object") {
+        return fallback[lang] || fallback.en || fallback.ru || key;
+      }
+      return String(fallback);
+    }
+    return key;
   }
 
   function trEx(key) {
     const lang = currentLang();
     const bucket = lang === "ru" ? EXTRA_TEXT.ru : EXTRA_TEXT.en;
     return bucket[key] || EXTRA_TEXT.en[key] || key;
+  }
+
+  function inferMinervaErrorCode(errorCode, rawFallback) {
+    const code = String(errorCode || "").trim().toLowerCase();
+    if (code) return code;
+    const raw = String(rawFallback || "").toLowerCase();
+    if (!raw) return "";
+    if (raw.includes("connection refused") || raw.includes("10061") || raw.includes("actively refused")) return "connection_refused";
+    if (raw.includes("timed out") || raw.includes("timeout")) return "timeout";
+    if (raw.includes("dns") || raw.includes("lookup") || raw.includes("no such host") || raw.includes("resolve")) return "dns_error";
+    if (raw.includes("csrf")) return "csrf_error";
+    if (raw.includes("invalid url") || raw.includes("relative url") || raw.includes("parse")) return "invalid_url";
+    if (raw.includes("http ") || raw.includes("status ")) return "http_error";
+    if (raw.includes("error sending request") || raw.includes("connect") || raw.includes("unreachable") || raw.includes("network")) return "network_error";
+    return "network_error";
+  }
+
+  function formatMinervaError(errorCode, url, statusCode, rawFallback) {
+    const cleanUrl = String(url || (appState && appState.settings && appState.settings.minerva_url) || "http://127.0.0.1:3800").trim();
+    const code = inferMinervaErrorCode(errorCode, rawFallback);
+    const keyMap = {
+      connection_refused: "minervaErrConnectionRefused",
+      timeout: "minervaErrTimeout",
+      dns_error: "minervaErrDns",
+      http_error: "minervaErrHttp",
+      invalid_url: "minervaErrInvalidUrl",
+      csrf_error: "minervaErrCsrf",
+      network_error: "minervaErrNetwork"
+    };
+    const i18nKey = keyMap[code] || "minervaErrNetwork";
+    const statusStr = statusCode != null && statusCode !== "" ? String(statusCode) : "-";
+    let template = tr(i18nKey);
+    template = template
+      .replace(/\{url\}/g, cleanUrl)
+      .replace(/\{status\}/g, statusStr)
+      .replace(/\{code\}/g, statusStr);
+    return template;
+  }
+
+  function isActiveProgressState(t) {
+    if (!t) return false;
+    const raw = String(t.state || "").toLowerCase();
+    return (
+      raw === "downloading" ||
+      raw === "forceddl" ||
+      raw === "metadl" ||
+      raw === "checkingdl" ||
+      raw === "checkingup" ||
+      raw === "checking" ||
+      raw === "checkingresumedata" ||
+      (t.dl_speed_bps || 0) > 0
+    );
+  }
+
+  function selectTorrentHash(hash) {
+    selectedHash = hash || null;
+    sendIpc("set_selected_torrent", { hash: selectedHash });
+    if (selectedHash) {
+      sendIpc("get_torrent_detail", { hash: selectedHash });
+    } else {
+      currentDetail = null;
+    }
   }
 
   function sendIpc(cmd, payload = {}) {
@@ -963,34 +1164,95 @@
   // Modals: Resizable / Draggable Support + Safe Viewport Clamping
   // =========================================================================
 
+  function clampModalCardToViewport(card) {
+    if (!card) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const minW = Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - 32));
+    const minH = Math.min(220, Math.max(180, vh - 32));
+    const maxW = Math.max(minW, vw - 32);
+    const maxH = Math.max(minH, vh - 32);
+
+    const rect = card.getBoundingClientRect();
+    let curW = rect.width;
+    let curH = rect.height;
+    if (curW > maxW) {
+      curW = maxW;
+      card.style.width = `${Math.round(curW)}px`;
+    }
+    if (curH > maxH) {
+      curH = maxH;
+      card.style.height = `${Math.round(curH)}px`;
+    }
+
+    if (card.style.position === "fixed") {
+      const clampedLeft = Math.max(16, Math.min(Math.max(16, vw - curW - 16), rect.left));
+      const clampedTop = Math.max(16, Math.min(Math.max(16, vh - curH - 16), rect.top));
+      card.style.left = `${Math.round(clampedLeft)}px`;
+      card.style.top = `${Math.round(clampedTop)}px`;
+    } else if (rect.left < 8 || rect.top < 8) {
+      card.style.position = "";
+      card.style.left = "";
+      card.style.top = "";
+      card.style.margin = "";
+      card.style.transform = "";
+    }
+  }
+
+  function clampVisibleModals() {
+    document.querySelectorAll(".modal-backdrop:not(.hidden) .modal-card").forEach((card) => {
+      clampModalCardToViewport(card);
+    });
+  }
+
   function restoreModalSize(backdropId) {
     const backdrop = document.getElementById(backdropId);
     if (!backdrop) return;
     const card = backdrop.querySelector(".modal-card");
     if (!card) return;
 
-    // Reset drag-fixed positioning so modal opens neatly centered
+    // Reset drag-fixed positioning so modal ALWAYS opens centered on screen
     card.style.position = "";
     card.style.left = "";
     card.style.top = "";
     card.style.margin = "";
+    card.style.transform = "";
+
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const minW = Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - 32));
+    const minH = Math.min(220, Math.max(180, vh - 32));
+    const maxW = Math.max(minW, vw - 32);
+    const maxH = Math.max(minH, vh - 32);
 
     const raw = localStorage.getItem(`storm_modal_size_${backdropId}`);
     if (raw) {
       try {
         const saved = JSON.parse(raw);
-        const minW = card.classList.contains("modal-sm") ? 340 : 420;
-        const minH = 220;
-        const maxW = Math.max(minW, window.innerWidth - 24);
-        const maxH = Math.max(minH, window.innerHeight - 24);
         if (saved && typeof saved.width === "number" && saved.width > 0) {
           card.style.width = `${Math.round(Math.max(minW, Math.min(maxW, saved.width)))}px`;
+        } else {
+          card.style.width = "";
         }
         if (saved && typeof saved.height === "number" && saved.height > 0) {
           card.style.height = `${Math.round(Math.max(minH, Math.min(maxH, saved.height)))}px`;
+        } else {
+          card.style.height = "";
         }
-      } catch (_) {}
+      } catch (_) {
+        card.style.width = "";
+        card.style.height = "";
+      }
     }
+  }
+
+  function openModal(backdropId) {
+    const backdrop = document.getElementById(backdropId);
+    if (!backdrop) return;
+    restoreModalSize(backdropId);
+    backdrop.classList.remove("hidden");
+    const card = backdrop.querySelector(".modal-card");
+    requestAnimationFrame(() => clampModalCardToViewport(card));
   }
 
   function initResizableDraggableModals() {
@@ -1298,10 +1560,40 @@
   }
 
   // =========================================================================
-  // Smooth 60fps Canvas Spline Charts & Piece Map
+  // Smooth 60fps Canvas Spline Charts, Piece Map, Hover Tooltips & Observers
   // =========================================================================
 
-  function drawSplineChart(canvas, samples, dlColor, ulColor) {
+  function showCanvasTooltip(clientX, clientY, html) {
+    const tip = document.getElementById("canvasTooltip");
+    if (!tip) return;
+    tip.innerHTML = html;
+    tip.classList.remove("hidden");
+    const tw = tip.offsetWidth || 160;
+    const th = tip.offsetHeight || 40;
+    const x = Math.max(10, Math.min((window.innerWidth || 1280) - tw - 10, clientX - tw / 2));
+    let y = clientY - th - 14;
+    if (y < 10) y = clientY + 16;
+    tip.style.left = `${Math.round(x)}px`;
+    tip.style.top = `${Math.round(y)}px`;
+  }
+
+  function hideCanvasTooltip() {
+    const tip = document.getElementById("canvasTooltip");
+    if (tip) tip.classList.add("hidden");
+  }
+
+  function sampleTimestampSecs(s) {
+    if (!s) return 0;
+    if (typeof s.timestamp_ms === "number" && s.timestamp_ms > 0) {
+      return Math.floor(s.timestamp_ms / 1000);
+    }
+    if (typeof s.timestamp === "number" && s.timestamp > 0) {
+      return s.timestamp > 1e12 ? Math.floor(s.timestamp / 1000) : Math.floor(s.timestamp);
+    }
+    return 0;
+  }
+
+  function drawSplineChart(canvas, samples, dlColor, ulColor, hoverIdxOverride) {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
@@ -1323,29 +1615,32 @@
     const ch = rect.height;
     ctx.clearRect(0, 0, cw, ch);
 
-    const data = samples && samples.length > 1
-      ? samples
-      : [{ dl_bps: 0, up_bps: 0 }, { dl_bps: 0, up_bps: 0 }];
+    const rawArr = Array.isArray(samples) ? samples : [];
+    const data = rawArr.length > 1
+      ? rawArr
+      : rawArr.length === 1
+        ? [{ dl_bps: rawArr[0].dl_bps || 0, up_bps: rawArr[0].up_bps || 0, timestamp: sampleTimestampSecs(rawArr[0]) - 1 }, rawArr[0]]
+        : [{ dl_bps: 0, up_bps: 0 }, { dl_bps: 0, up_bps: 0 }];
 
     let maxRate = 1024;
     for (let i = 0; i < data.length; i += 1) {
-      if (data[i].dl_bps > maxRate) maxRate = data[i].dl_bps;
-      if (data[i].up_bps > maxRate) maxRate = data[i].up_bps;
+      if ((data[i].dl_bps || 0) > maxRate) maxRate = data[i].dl_bps;
+      if ((data[i].up_bps || 0) > maxRate) maxRate = data[i].up_bps;
     }
     maxRate = maxRate * 1.15;
 
     const padTop = 10;
-    const padBottom = 8;
-    const padLeft = 4;
-    const padRight = 64;
+    const padBottom = 10;
+    const padLeft = 6;
+    const padRight = 68;
     const plotW = Math.max(20, cw - padLeft - padRight);
     const plotH = Math.max(20, ch - padTop - padBottom);
 
     const isLight = document.body.classList.contains("theme-day");
-    const gridColor = isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.07)";
+    const gridColor = isLight ? "rgba(15, 23, 42, 0.09)" : "rgba(255, 255, 255, 0.08)";
+    const baseColor = isLight ? "rgba(15, 23, 42, 0.16)" : "rgba(255, 255, 255, 0.15)";
     const labelColor = isLight ? "#5a647a" : "#9cb0db";
 
-    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     ctx.font = '600 10px "Inter", "Segoe UI", sans-serif';
     ctx.fillStyle = labelColor;
@@ -1354,7 +1649,8 @@
 
     const lines = 3;
     for (let g = 0; g <= lines; g += 1) {
-      const y = padTop + (plotH * g) / lines;
+      const y = Math.round(padTop + (plotH * g) / lines) + 0.5;
+      ctx.strokeStyle = g === lines ? baseColor : gridColor;
       ctx.beginPath();
       ctx.moveTo(padLeft, y);
       ctx.lineTo(padLeft + plotW, y);
@@ -1363,7 +1659,7 @@
       ctx.fillText(formatSpeed(rateAtLine), cw - 4, y);
     }
 
-    const drawSeries = (getter, strokeHex, fillRgbaTop, fillRgbaBottom) => {
+    const computePoints = (getter) => {
       const pts = [];
       const count = data.length;
       for (let i = 0; i < count; i += 1) {
@@ -1372,7 +1668,10 @@
         const y = padTop + plotH * (1 - norm);
         pts.push({ x, y });
       }
+      return pts;
+    };
 
+    const drawSeries = (pts, strokeHex, fillRgbaTop, fillRgbaBottom) => {
       const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
       grad.addColorStop(0, fillRgbaTop);
       grad.addColorStop(1, fillRgbaBottom);
@@ -1397,14 +1696,128 @@
       ctx.fill();
     };
 
-    drawSeries((s) => s.up_bps || 0, ulColor, "rgba(16, 185, 129, 0.25)", "rgba(16, 185, 129, 0.01)");
-    drawSeries((s) => s.dl_bps || 0, dlColor, "rgba(56, 189, 248, 0.30)", "rgba(56, 189, 248, 0.02)");
+    const ulPts = computePoints((s) => s.up_bps || 0);
+    const dlPts = computePoints((s) => s.dl_bps || 0);
+    drawSeries(ulPts, ulColor, "rgba(16, 185, 129, 0.24)", "rgba(16, 185, 129, 0.01)");
+    drawSeries(dlPts, dlColor, "rgba(56, 189, 248, 0.28)", "rgba(56, 189, 248, 0.02)");
+
+    const prevMeta = chartHoverMeta.get(canvas);
+    const hoverIdx = hoverIdxOverride !== undefined
+      ? hoverIdxOverride
+      : (prevMeta && typeof prevMeta.hoverIdx === "number" ? prevMeta.hoverIdx : -1);
+
+    if (hoverIdx >= 0 && hoverIdx < data.length) {
+      const hx = dlPts[hoverIdx].x;
+      ctx.save();
+      ctx.strokeStyle = isLight ? "rgba(15, 23, 42, 0.32)" : "rgba(255, 255, 255, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(hx, padTop);
+      ctx.lineTo(hx, padTop + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      const drawDot = (pt, color) => {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isLight ? "#ffffff" : "#0f172a";
+        ctx.stroke();
+      };
+      drawDot(ulPts[hoverIdx], ulColor);
+      drawDot(dlPts[hoverIdx], dlColor);
+    }
+
+    chartHoverMeta.set(canvas, {
+      data,
+      padLeft,
+      padTop,
+      plotW,
+      plotH,
+      maxRate,
+      dlColor,
+      ulColor,
+      hoverIdx
+    });
 
     ctx.restore();
   }
 
-  function drawPieceMap(canvas, pieceStates) {
+  function bindChartHover(canvas) {
+    if (!canvas || canvas.dataset.hoverBound) return;
+    canvas.dataset.hoverBound = "1";
+    canvas.addEventListener("mousemove", (e) => {
+      const meta = chartHoverMeta.get(canvas);
+      if (!meta || !meta.data || meta.data.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const relX = e.clientX - rect.left - meta.padLeft;
+      const ratio = Math.max(0, Math.min(1, relX / Math.max(1, meta.plotW)));
+      const idx = Math.round(ratio * (meta.data.length - 1));
+      const sample = meta.data[idx];
+      if (!sample) return;
+
+      const lastSample = meta.data[meta.data.length - 1];
+      const tCur = sampleTimestampSecs(sample);
+      const tLast = sampleTimestampSecs(lastSample);
+      const secAgo = (tLast > 0 && tCur > 0 && tLast >= tCur)
+        ? (tLast - tCur)
+        : (meta.data.length - 1 - idx);
+      const timeText = tr("graphHoverTime").replace("{sec}", String(secAgo));
+      const html = `
+        <div style="font-weight:700;margin-bottom:2px;">${escapeHtml(timeText)}</div>
+        <div style="color:${meta.dlColor};">↓ ${escapeHtml(formatSpeed(sample.dl_bps || 0))}</div>
+        <div style="color:${meta.ulColor};">↑ ${escapeHtml(formatSpeed(sample.up_bps || 0))}</div>`;
+      showCanvasTooltip(e.clientX, e.clientY, html);
+      if (meta.hoverIdx !== idx) {
+        drawSplineChart(canvas, meta.data, meta.dlColor, meta.ulColor, idx);
+      }
+    });
+    canvas.addEventListener("mouseleave", () => {
+      const meta = chartHoverMeta.get(canvas);
+      hideCanvasTooltip();
+      if (meta && meta.hoverIdx !== -1) {
+        drawSplineChart(canvas, meta.data, meta.dlColor, meta.ulColor, -1);
+      }
+    });
+  }
+
+  function buildDisplayPieceStates(pieceStates, progressFallback) {
+    if (Array.isArray(pieceStates) && pieceStates.length > 0) {
+      return pieceStates;
+    }
+    const bins = 160;
+    const p = Math.max(0, Math.min(1, Number(progressFallback) || 0));
+    const arr = new Array(bins).fill(0);
+    if (p >= 0.9999) {
+      arr.fill(2);
+      return arr;
+    }
+    if (p > 0) {
+      const done = Math.min(bins, Math.max(1, Math.round(p * bins)));
+      for (let i = 0; i < done; i += 1) arr[i] = 2;
+      if (done < bins) arr[done] = 1;
+    }
+    return arr;
+  }
+
+  function drawPieceMap(canvas, pieceStates, progressFallback, mode, piecesCount, hoverIdxOverride) {
     if (!canvas) return;
+    const states = buildDisplayPieceStates(pieceStates, progressFallback);
+    const cleanMode = mode || (Array.isArray(pieceStates) && pieceStates.length > 0 ? "exact" : "estimated");
+    const hoverIdx = hoverIdxOverride !== undefined ? hoverIdxOverride : pieceMapState.hoverIdx;
+
+    pieceMapState = {
+      states,
+      progress: Math.max(0, Math.min(1, Number(progressFallback) || 0)),
+      mode: cleanMode,
+      piecesCount: Number(piecesCount) || 0,
+      piecesCompleted: pieceMapState.piecesCompleted || 0,
+      hoverIdx
+    };
+
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 4) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1423,7 +1836,6 @@
     const ch = rect.height;
     ctx.clearRect(0, 0, cw, ch);
 
-    const states = Array.isArray(pieceStates) && pieceStates.length > 0 ? pieceStates : [];
     const total = states.length;
     if (total === 0) {
       ctx.restore();
@@ -1432,21 +1844,131 @@
 
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8b5cf6";
     const isLight = document.body.classList.contains("theme-day");
-    const emptyColor = isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.08)";
+    const emptyColor = isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.09)";
+    const activeColor = cleanMode === "checking" ? "#f59e0b" : "#38bdf8";
+
+    const doneGrad = ctx.createLinearGradient(0, 0, cw, ch);
+    doneGrad.addColorStop(0, accent);
+    doneGrad.addColorStop(0.55, "#10b981");
+    doneGrad.addColorStop(1, "#34d399");
+
     const segW = cw / total;
-    const gap = segW > 3 ? 1 : 0;
+    const gap = segW > 3.2 ? 1 : 0.4;
 
     for (let i = 0; i < total; i += 1) {
       const val = states[i];
-      ctx.fillStyle = val === 2 ? "#10b981" : val === 1 ? "#f59e0b" : emptyColor;
-      if (val === 2 && total <= 160 && i % 8 === 0) {
-        ctx.fillStyle = accent;
-      }
+      ctx.fillStyle = val === 2 ? doneGrad : val === 1 ? activeColor : emptyColor;
       const x = i * segW;
       const bw = Math.max(1, segW - gap);
-      ctx.fillRect(x, 0, bw, ch);
+      ctx.fillRect(x, 1, bw, Math.max(2, ch - 2));
     }
+
+    if (hoverIdx >= 0 && hoverIdx < total) {
+      const hx = hoverIdx * segW;
+      const hbw = Math.max(2, segW);
+      ctx.strokeStyle = isLight ? "#0f172a" : "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(hx + 0.5, 0.5, Math.max(2, hbw - 1), Math.max(2, ch - 1));
+    }
+
     ctx.restore();
+  }
+
+  function bindPieceMapHover(canvas) {
+    if (!canvas || canvas.dataset.hoverBound) return;
+    canvas.dataset.hoverBound = "1";
+    canvas.addEventListener("mousemove", (e) => {
+      const states = pieceMapState.states || [];
+      if (states.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const relX = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));
+      const idx = Math.min(states.length - 1, Math.floor((relX / Math.max(1, rect.width)) * states.length));
+      const val = states[idx];
+      const totalPieces = pieceMapState.piecesCount > 0 ? pieceMapState.piecesCount : states.length;
+      const fromPiece = Math.floor((idx * totalPieces) / states.length) + 1;
+      const toPiece = Math.max(fromPiece, Math.floor(((idx + 1) * totalPieces) / states.length));
+      const statusText = val === 2
+        ? tr("pieceMapDone")
+        : val === 1
+          ? tr("pieceMapActive")
+          : tr("pieceMapMissing");
+      const pct = (pieceMapState.progress * 100).toFixed(1);
+      const label = tr("pieceMapTooltip")
+        .replace("{from}", formatNumber(fromPiece))
+        .replace("{to}", formatNumber(toPiece))
+        .replace("{status}", statusText)
+        .replace("{pct}", pct);
+      showCanvasTooltip(e.clientX, e.clientY, escapeHtml(label));
+      if (pieceMapState.hoverIdx !== idx) {
+        drawPieceMap(canvas, states, pieceMapState.progress, pieceMapState.mode, pieceMapState.piecesCount, idx);
+      }
+    });
+    canvas.addEventListener("mouseleave", () => {
+      hideCanvasTooltip();
+      if (pieceMapState.hoverIdx !== -1) {
+        drawPieceMap(canvas, pieceMapState.states, pieceMapState.progress, pieceMapState.mode, pieceMapState.piecesCount, -1);
+      }
+    });
+  }
+
+  function getDetailSpeedSeries(hash, detail) {
+    if (detail && Array.isArray(detail.speed_history) && detail.speed_history.length > 0) {
+      return detail.speed_history;
+    }
+    return torrentSpeedHistory.get(hash) || [];
+  }
+
+  function redrawVisibleCanvases() {
+    if (!appState) return;
+    const chartCard = document.getElementById("speedChartCard");
+    if (chartCard && !chartCard.classList.contains("hidden") && !chartCard.classList.contains("collapsed")) {
+      drawSplineChart(document.getElementById("speedChart"), appState.speed_history || [], "#38bdf8", "#10b981");
+    }
+    const drawer = document.getElementById("detailsDrawer");
+    if (drawer && !drawer.classList.contains("collapsed") && selectedHash) {
+      const liveT = (appState.torrents || []).find((x) => x.hash === selectedHash);
+      const detail = currentDetail && currentDetail.torrent && currentDetail.torrent.hash === selectedHash ? currentDetail : null;
+      const t = liveT || (detail && detail.torrent);
+      if (t) {
+        if (activeDetailTab === "general") {
+          drawPieceMap(
+            document.getElementById("pieceMapCanvas"),
+            detail ? detail.piece_states : [],
+            t.progress || 0,
+            detail ? detail.piece_map_mode : "",
+            t.pieces_count || 0
+          );
+        } else if (activeDetailTab === "graph") {
+          drawSplineChart(
+            document.getElementById("detailSpeedChart"),
+            getDetailSpeedSeries(t.hash, detail),
+            "#38bdf8",
+            "#10b981"
+          );
+        }
+      }
+    }
+  }
+
+  function initCanvasResizeObservers() {
+    if (typeof ResizeObserver === "undefined") return;
+    let rafPending = false;
+    const scheduleRedraw = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        redrawVisibleCanvases();
+      });
+    };
+    const ro = new ResizeObserver(scheduleRedraw);
+    ["speedChart", "pieceMapCanvas", "detailSpeedChart"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        ro.observe(el);
+        if (el.parentElement) ro.observe(el.parentElement);
+      }
+    });
   }
 
   // =========================================================================
@@ -1491,14 +2013,20 @@
     }
   }
 
-  function translateStaticUi() {
+  function translateStaticUi(force) {
+    const lang = currentLang();
+    if (!force && lastTranslatedLang === lang) return;
+    lastTranslatedLang = lang;
+
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const k = el.getAttribute("data-i18n");
       if (k) el.textContent = tr(k);
     });
 
-    document.getElementById("searchInput").placeholder = tr("search_placeholder");
-    document.getElementById("addMagnetInput").placeholder = tr("add_magnet_placeholder");
+    const searchInp = document.getElementById("searchInput");
+    if (searchInp) searchInp.placeholder = tr("search_placeholder");
+    const addMagInp = document.getElementById("addMagnetInput");
+    if (addMagInp) addMagInp.placeholder = tr("add_magnet_placeholder");
     const customNameInp = document.getElementById("addCustomName");
     if (customNameInp) customNameInp.placeholder = tr("custom_name_placeholder");
     const incPathInp = document.getElementById("addIncompletePath");
@@ -1514,15 +2042,20 @@
     const sideNewTagInp = document.getElementById("inpSidebarNewTag");
     if (sideNewTagInp) sideNewTagInp.placeholder = tr("new_tag_placeholder");
 
-    document.getElementById("btnTitleAltSpeed").title = tr("speed_limit_toggle");
-    document.getElementById("btnTitleAdd").title = tr("add_torrent");
-    document.getElementById("btnCompact").title = tr("tip_compact");
-    document.getElementById("btnSettings").title = tr("tip_settings");
-    document.getElementById("btnWinMin").title = tr("tip_min");
-    document.getElementById("btnWinMax").title = tr("tip_max");
-    document.getElementById("btnWinClose").title = tr("tip_close");
-    const btnPresetCat = document.getElementById("btnPresetCategories");
-    if (btnPresetCat) btnPresetCat.title = tr("preset_categories_btn");
+    const titleMap = [
+      ["btnTitleAltSpeed", "speed_limit_toggle"],
+      ["btnTitleAdd", "add_torrent"],
+      ["btnCompact", "tip_compact"],
+      ["btnSettings", "tip_settings"],
+      ["btnWinMin", "tip_min"],
+      ["btnWinMax", "tip_max"],
+      ["btnWinClose", "tip_close"],
+      ["btnPresetCategories", "preset_categories_btn"]
+    ];
+    for (let i = 0; i < titleMap.length; i += 1) {
+      const el = document.getElementById(titleMap[i][0]);
+      if (el) el.title = tr(titleMap[i][1]);
+    }
     const btnCreateCat = document.getElementById("btnCreateCategory");
     if (btnCreateCat) btnCreateCat.title = trEx("create_category");
     const btnCreateTag = document.getElementById("btnCreateTag");
@@ -1530,17 +2063,45 @@
     const btnAddInlineCat = document.getElementById("btnAddInlineCat");
     if (btnAddInlineCat) btnAddInlineCat.title = trEx("create_category");
 
+    // V1.3 shared i18n keys
+    const v13Map = [
+      ["lblPmDone", "pieceMapDone"],
+      ["lblPmActive", "pieceMapActive"],
+      ["lblPmMissing", "pieceMapMissing"],
+      ["lblGraphPeakDl", "graphPeakDl"],
+      ["lblGraphPeakUl", "graphPeakUl"],
+      ["lblGraphAvgDl", "graphAvgDl"],
+      ["lblGraphAvgUl", "graphAvgUl"],
+      ["btnLogFilterAll", "logFilterAll"],
+      ["btnLogFilterInfo", "logFilterInfo"],
+      ["btnLogFilterWarn", "logFilterWarn"],
+      ["btnLogFilterError", "logFilterError"],
+      ["btnCopyLogs", "logCopyBtn"],
+      ["ctxQueueTop", "queueTop"],
+      ["ctxQueueUp", "queueUp"],
+      ["ctxQueueDown", "queueDown"],
+      ["ctxQueueBottom", "queueBottom"],
+      ["lblReannounce", "trackerReannounce"],
+      ["lblAddTrackersDialog", "trackerAddInline"],
+      ["lblBoostTrackers", "trackerBoost"],
+      ["lblMinervaAutoSyncHint", "minervaAutoSyncHint"]
+    ];
+    for (let i = 0; i < v13Map.length; i += 1) {
+      const el = document.getElementById(v13Map[i][0]);
+      if (el) el.textContent = tr(v13Map[i][1]);
+    }
+
     // Extra bilingual labels
     const map = [
       ["lblSidebarTags", "sidebar_tags"],
       ["lblAddTags", "tags_label"],
       ["lblRenameTags", "tags_label"],
+      ["lblRenameTrackers", "trackers_multiline_label"],
+      ["thTrackerMessage", "tracker_message"],
       ["lblHealthRam", "health_ram"],
       ["lblKpiTraffic", "kpi_traffic"],
       ["lblDetailFirstLast", "detail_first_last"],
       ["lblDetailLimits", "detail_limits"],
-      ["lblBoostTrackers", "boost_trackers"],
-      ["lblReannounce", "reannounce"],
       ["ctxCopyHash", "copy_hash"],
       ["ctxRename", "rename"],
       ["ctxSetCategory", "set_category"],
@@ -1604,10 +2165,13 @@
 
   function updateSettingsPatch(patch) {
     if (!appState || !appState.settings) return;
+    const prevLang = appState.settings.language;
     const merged = Object.assign({}, appState.settings, patch);
     appState.settings = merged;
     applyAppearance(merged);
-    translateStaticUi();
+    if (patch && patch.language && patch.language !== prevLang) {
+      translateStaticUi(true);
+    }
     sendIpc("update_settings", merged);
     renderAll();
   }
@@ -1618,14 +2182,34 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "1.2.2";
-    document.getElementById("titleText").textContent = `STORM TORRENT ${ver}`;
+    const ver = appState.version || "1.3.0";
+    const titleTextEl = document.getElementById("titleText");
+    if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
     const dl = appState.total_dl_bps || 0;
     const ul = appState.total_up_bps || 0;
     const dht = appState.dht_nodes || 0;
-    document.getElementById("titleLiveStats").textContent =
-      `↓ ${formatSpeed(dl)} | ↑ ${formatSpeed(ul)} | DHT ${dht}`;
+    const statsEl = document.getElementById("titleLiveStats");
+    if (statsEl) {
+      let dlSpan = statsEl.querySelector(".title-stat-dl");
+      let ulSpan = statsEl.querySelector(".title-stat-ul");
+      let dhtSpan = statsEl.querySelector(".title-stat-dht");
+      if (!dlSpan || !ulSpan || !dhtSpan) {
+        statsEl.innerHTML =
+          '<span class="title-stat-dl"></span>' +
+          '<span class="title-stat-ul"></span>' +
+          '<span class="title-stat-dht"></span>';
+        dlSpan = statsEl.querySelector(".title-stat-dl");
+        ulSpan = statsEl.querySelector(".title-stat-ul");
+        dhtSpan = statsEl.querySelector(".title-stat-dht");
+      }
+      const nextDlTxt = `↓ ${formatSpeed(dl)}`;
+      const nextUlTxt = `↑ ${formatSpeed(ul)}`;
+      const nextDhtTxt = `DHT ${dht}`;
+      if (dlSpan.textContent !== nextDlTxt) dlSpan.textContent = nextDlTxt;
+      if (ulSpan.textContent !== nextUlTxt) ulSpan.textContent = nextUlTxt;
+      if (dhtSpan.textContent !== nextDhtTxt) dhtSpan.textContent = nextDhtTxt;
+    }
 
     const iconSrc = appState.app_icon_data_uri || "/icon.png";
     const tIcon = document.getElementById("titleIcon");
@@ -1639,18 +2223,22 @@
 
     const upd = appState.update_info;
     const updPill = document.getElementById("btnUpdatePill");
-    if (upd && upd.update_available && upd.latest_version) {
-      updPill.classList.remove("hidden");
-      document.getElementById("updatePillText").textContent =
-        `${trEx("update_available")}: ${upd.latest_version}`;
-    } else {
-      updPill.classList.add("hidden");
+    if (updPill) {
+      if (upd && upd.update_available && upd.latest_version) {
+        updPill.classList.remove("hidden");
+        document.getElementById("updatePillText").textContent =
+          `${trEx("update_available")}: ${upd.latest_version}`;
+      } else {
+        updPill.classList.add("hidden");
+      }
     }
 
     const altOn = !!(appState.settings && appState.settings.alt_speed_enabled);
     const altBtn = document.getElementById("btnTitleAltSpeed");
-    altBtn.classList.toggle("active", altOn);
-    altBtn.title = altOn ? tr("alt_speed_on") : tr("alt_speed_off");
+    if (altBtn) {
+      altBtn.classList.toggle("active", altOn);
+      altBtn.title = altOn ? tr("alt_speed_on") : tr("alt_speed_off");
+    }
 
     const torrents = appState.torrents || [];
     let activeCount = 0;
@@ -1662,20 +2250,37 @@
 
     document.getElementById("kpiDlSpeed").textContent = formatSpeed(dl);
     document.getElementById("kpiUlSpeed").textContent = formatSpeed(ul);
+    const kpiCardDl = document.getElementById("kpiCardDl");
+    const kpiCardUl = document.getElementById("kpiCardUl");
+    if (kpiCardDl) kpiCardDl.classList.toggle("is-transferring", dl > 0);
+    if (kpiCardUl) kpiCardUl.classList.toggle("is-transferring", ul > 0);
+
     const s = appState.settings || {};
     const effDlLim = s.alt_speed_enabled ? s.alt_dl_limit_kib : s.dl_limit_kib;
     const effUlLim = s.alt_speed_enabled ? s.alt_up_limit_kib : s.up_limit_kib;
-    document.getElementById("kpiDlSub").textContent = effDlLim > 0 ? `${trEx("dl_limit_label")}: ${effDlLim} ${tr("unit_kbps")}` : tr("unlimited_hint");
-    document.getElementById("kpiUlSub").textContent = effUlLim > 0 ? `${trEx("ul_limit_label")}: ${effUlLim} ${tr("unit_kbps")}` : tr("unlimited_hint");
+    const dlLimitStr = `${effDlLim} ${tr("unit_kbps")}`;
+    const ulLimitStr = `${effUlLim} ${tr("unit_kbps")}`;
+    document.getElementById("kpiDlSub").textContent = effDlLim > 0
+      ? tr("kpiLimitValue").replace("{limit}", dlLimitStr).replace("{value}", dlLimitStr)
+      : tr("kpiLimitUnlimited");
+    document.getElementById("kpiUlSub").textContent = effUlLim > 0
+      ? tr("kpiLimitValue").replace("{limit}", ulLimitStr).replace("{value}", ulLimitStr)
+      : tr("kpiLimitUnlimited");
 
     document.getElementById("kpiActiveTorrents").textContent = `${activeCount} / ${torrents.length}`;
-    document.getElementById("kpiPeersSub").textContent = `${tr("kpi_peers_connected")}: ${peersSum}`;
+    const peersTpl = tr("kpiPeersLabel");
+    document.getElementById("kpiPeersSub").textContent = peersTpl.includes("{count}")
+      ? peersTpl.replace("{count}", String(peersSum))
+      : `${peersTpl}: ${peersSum}`;
 
     const sesDl = appState.session_downloaded_bytes || 0;
     const sesUl = appState.session_uploaded_bytes || 0;
     const sesRatio = sesDl > 0 ? (sesUl / sesDl).toFixed(2) : "0.00";
     document.getElementById("kpiSessionTraffic").textContent = `${formatBytes(sesDl)} / ${formatBytes(sesUl)}`;
-    document.getElementById("kpiSessionRatio").textContent = `${tr("kpi_session_ratio")}: ${sesRatio}`;
+    const ratioTpl = tr("kpiRatioLabel");
+    document.getElementById("kpiSessionRatio").textContent = ratioTpl.includes("{ratio}")
+      ? ratioTpl.replace("{ratio}", sesRatio)
+      : `${ratioTpl}: ${sesRatio}`;
 
     document.getElementById("chartDlLive").textContent = formatSpeed(dl);
     document.getElementById("chartUlLive").textContent = formatSpeed(ul);
@@ -1827,6 +2432,18 @@
       sortDirSvg.style.transform = s.sort_desc === false ? "rotate(180deg)" : "rotate(0deg)";
     }
 
+    const activeSortBy = s.sort_by || "added";
+    const activeSortDesc = s.sort_desc !== false;
+    document.querySelectorAll("#torrentTableHead th.sortable").forEach((th) => {
+      const col = th.getAttribute("data-sort") || th.getAttribute("data-col-sort") || "";
+      const isSorted = col === activeSortBy;
+      th.classList.toggle("is-sorted", isSorted);
+      const arrow = th.querySelector(".sort-arrow");
+      if (arrow) {
+        arrow.textContent = isSorted ? (activeSortDesc ? " ↓" : " ↑") : "";
+      }
+    });
+
     const mode = s.view_mode || "cards";
     document.getElementById("btnViewCards").classList.toggle("active", mode === "cards");
     document.getElementById("btnViewTable").classList.toggle("active", mode === "table");
@@ -1840,15 +2457,23 @@
     renderBulkSelectionBar();
   }
 
-  function cardInnerHtml(t) {
-    const bucket = classifyState(t);
-    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
-    const paused = isTorrentPaused(t);
+  const ICON_PLAY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  const ICON_PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+
+  function buildTorrentTagsHtml(t) {
+    const catHtml = t.category ? `<span class="mini-chip">${escapeHtml(t.category)}</span>` : "";
     const tagsHtml = (t.tags || [])
       .slice(0, 4)
       .map((tag) => `<span class="mini-chip">${escapeHtml(tag)}</span>`)
       .join("");
-    const catHtml = t.category ? `<span class="mini-chip">${escapeHtml(t.category)}</span>` : "";
+    return `${catHtml}${tagsHtml}`;
+  }
+
+  function cardInnerHtml(t) {
+    const bucket = classifyState(t);
+    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    const paused = isTorrentPaused(t);
+    const activeProg = isActiveProgressState(t);
 
     return `
       <div class="torrent-card-top">
@@ -1861,20 +2486,17 @@
             </svg>
           </div>
           <div class="torrent-name-wrap">
-            <div class="torrent-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
+            <div class="torrent-name" data-field="name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
             <div class="torrent-subline">
-              <span>${escapeHtml(formatBytes(t.downloaded_bytes))} / ${escapeHtml(formatBytes(t.size_bytes))}</span>
-              <span class="torrent-tags-inline">${catHtml}${tagsHtml}</span>
+              <span data-field="size">${escapeHtml(formatBytes(t.downloaded_bytes))} / ${escapeHtml(formatBytes(t.size_bytes))}</span>
+              <span class="torrent-tags-inline" data-field="tags">${buildTorrentTagsHtml(t)}</span>
             </div>
           </div>
         </div>
         <div class="torrent-actions">
-          <span class="state-badge ${bucket}">${escapeHtml(stateLabel(bucket))}</span>
-          <button class="btn-icon-sm" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
-            ${paused
-              ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4"/></svg>`
-              : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`
-            }
+          <span class="state-badge ${bucket}" data-field="state">${escapeHtml(stateLabel(bucket))}</span>
+          <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
+            ${paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG}
           </button>
           <button class="btn-icon-sm" data-card-act="open_folder" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(tr("open_folder"))}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
@@ -1887,63 +2509,118 @@
 
       <div class="torrent-progress-row">
         <div class="torrent-progress-track">
-          <div class="torrent-progress-fill ${bucket}" style="width:${pct.toFixed(1)}%;"></div>
+          <div class="torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="width:${pct.toFixed(1)}%;"></div>
         </div>
-        <span class="torrent-pct-label">${pct.toFixed(1)}%</span>
+        <span class="torrent-pct-label" data-field="progress-pct">${pct.toFixed(1)}%</span>
       </div>
 
       <div class="torrent-meta-grid">
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_download_speed"))}</span>
-          <span class="torrent-meta-val">${escapeHtml(formatSpeed(t.dl_speed_bps))}</span>
+          <span class="torrent-meta-val" data-field="dl">${escapeHtml(formatSpeed(t.dl_speed_bps))}</span>
         </div>
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_upload_speed"))}</span>
-          <span class="torrent-meta-val">${escapeHtml(formatSpeed(t.up_speed_bps))}</span>
+          <span class="torrent-meta-val" data-field="ul">${escapeHtml(formatSpeed(t.up_speed_bps))}</span>
         </div>
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_eta"))}</span>
-          <span class="torrent-meta-val">${escapeHtml(t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs))}</span>
+          <span class="torrent-meta-val" data-field="eta">${escapeHtml(t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs))}</span>
         </div>
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_peers"))}</span>
-          <span class="torrent-meta-val">${t.peers_connected || 0} (${t.peers_total || 0}) / ${t.seeds_connected || 0} (${t.seeds_total || 0})</span>
+          <span class="torrent-meta-val" data-field="peers">${t.peers_connected || 0} (${t.peers_total || 0}) / ${t.seeds_connected || 0} (${t.seeds_total || 0})</span>
         </div>
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_ratio"))}</span>
-          <span class="torrent-meta-val">${(t.ratio || 0).toFixed(2)}</span>
+          <span class="torrent-meta-val" data-field="ratio">${(t.ratio || 0).toFixed(2)}</span>
         </div>
       </div>`;
+  }
+
+  function patchTextField(root, field, value) {
+    const el = root.querySelector(`[data-field="${field}"]`);
+    if (el && el.textContent !== value) el.textContent = value;
+    return el;
+  }
+
+  function patchTorrentCard(cardEl, t) {
+    const bucket = classifyState(t);
+    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    const pctStr = `${pct.toFixed(1)}%`;
+    const paused = isTorrentPaused(t);
+    const activeProg = isActiveProgressState(t);
+
+    const nameEl = patchTextField(cardEl, "name", String(t.name || ""));
+    if (nameEl && nameEl.title !== String(t.name || "")) nameEl.title = String(t.name || "");
+
+    patchTextField(cardEl, "size", `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`);
+
+    const tagsKey = `${t.category || ""}|${(t.tags || []).slice(0, 4).join(",")}`;
+    const tagsEl = cardEl.querySelector('[data-field="tags"]');
+    if (tagsEl && tagsEl.dataset.tagsKey !== tagsKey) {
+      tagsEl.dataset.tagsKey = tagsKey;
+      tagsEl.innerHTML = buildTorrentTagsHtml(t);
+    }
+
+    const stateEl = cardEl.querySelector('[data-field="state"]');
+    if (stateEl) {
+      const nextCls = `state-badge ${bucket}`;
+      if (stateEl.className !== nextCls) stateEl.className = nextCls;
+      const lbl = stateLabel(bucket);
+      if (stateEl.textContent !== lbl) stateEl.textContent = lbl;
+    }
+
+    const toggleBtn = cardEl.querySelector('[data-field="toggle-btn"]');
+    if (toggleBtn) {
+      const wantAct = paused ? "resume" : "pause";
+      if (toggleBtn.getAttribute("data-card-act") !== wantAct) {
+        toggleBtn.setAttribute("data-card-act", wantAct);
+        toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
+        toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
+      }
+    }
+
+    const fillEl = cardEl.querySelector('[data-field="progress-fill"]');
+    if (fillEl) {
+      const wantFillCls = `torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}`;
+      if (fillEl.className !== wantFillCls) fillEl.className = wantFillCls;
+      if (fillEl.style.width !== pctStr) fillEl.style.width = pctStr;
+    }
+    patchTextField(cardEl, "progress-pct", pctStr);
+    patchTextField(cardEl, "dl", formatSpeed(t.dl_speed_bps));
+    patchTextField(cardEl, "ul", formatSpeed(t.up_speed_bps));
+    patchTextField(cardEl, "eta", t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
+    patchTextField(cardEl, "peers", `${t.peers_connected || 0} (${t.peers_total || 0}) / ${t.seeds_connected || 0} (${t.seeds_total || 0})`);
+    patchTextField(cardEl, "ratio", (t.ratio || 0).toFixed(2));
   }
 
   function tableRowInnerHtml(t) {
     const bucket = classifyState(t);
     const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
     const paused = isTorrentPaused(t);
+    const activeProg = isActiveProgressState(t);
     return `
-      <td class="col-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</td>
-      <td class="num">${escapeHtml(formatBytes(t.size_bytes))}</td>
+      <td class="col-name" data-field="name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</td>
+      <td class="num" data-field="size">${escapeHtml(formatBytes(t.size_bytes))}</td>
       <td>
         <div class="table-progress">
           <div class="torrent-progress-track">
-            <div class="torrent-progress-fill ${bucket}" style="width:${pct.toFixed(1)}%;"></div>
+            <div class="torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="width:${pct.toFixed(1)}%;"></div>
           </div>
-          <span>${pct.toFixed(1)}%</span>
+          <span data-field="progress-pct">${pct.toFixed(1)}%</span>
         </div>
       </td>
-      <td><span class="state-badge ${bucket}">${escapeHtml(stateLabel(bucket))}</span></td>
-      <td class="num">${escapeHtml(formatSpeed(t.dl_speed_bps))}</td>
-      <td class="num">${escapeHtml(formatSpeed(t.up_speed_bps))}</td>
-      <td class="num">${escapeHtml(t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs))}</td>
-      <td class="num">${t.peers_connected || 0} (${t.peers_total || 0})</td>
-      <td class="num">${t.seeds_connected || 0} (${t.seeds_total || 0})</td>
-      <td class="num">${(t.ratio || 0).toFixed(2)}</td>
+      <td><span class="state-badge ${bucket}" data-field="state">${escapeHtml(stateLabel(bucket))}</span></td>
+      <td class="num" data-field="dl">${escapeHtml(formatSpeed(t.dl_speed_bps))}</td>
+      <td class="num" data-field="ul">${escapeHtml(formatSpeed(t.up_speed_bps))}</td>
+      <td class="num" data-field="eta">${escapeHtml(t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs))}</td>
+      <td class="num" data-field="peers">${t.peers_connected || 0} (${t.peers_total || 0})</td>
+      <td class="num" data-field="seeds">${t.seeds_connected || 0} (${t.seeds_total || 0})</td>
+      <td class="num" data-field="ratio">${(t.ratio || 0).toFixed(2)}</td>
       <td class="num">
-        <button class="btn-icon-sm" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
-          ${paused
-            ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4"/></svg>`
-            : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`
-          }
+        <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
+          ${paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG}
         </button>
         <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(tr("remove_torrent"))}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
@@ -1951,10 +2628,56 @@
       </td>`;
   }
 
+  function patchTorrentTableRow(rowEl, t) {
+    const bucket = classifyState(t);
+    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    const pctStr = `${pct.toFixed(1)}%`;
+    const paused = isTorrentPaused(t);
+    const activeProg = isActiveProgressState(t);
+
+    const nameEl = patchTextField(rowEl, "name", String(t.name || ""));
+    if (nameEl && nameEl.title !== String(t.name || "")) nameEl.title = String(t.name || "");
+    patchTextField(rowEl, "size", formatBytes(t.size_bytes));
+
+    const fillEl = rowEl.querySelector('[data-field="progress-fill"]');
+    if (fillEl) {
+      const wantFillCls = `torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}`;
+      if (fillEl.className !== wantFillCls) fillEl.className = wantFillCls;
+      if (fillEl.style.width !== pctStr) fillEl.style.width = pctStr;
+    }
+    patchTextField(rowEl, "progress-pct", pctStr);
+
+    const stateEl = rowEl.querySelector('[data-field="state"]');
+    if (stateEl) {
+      const nextCls = `state-badge ${bucket}`;
+      if (stateEl.className !== nextCls) stateEl.className = nextCls;
+      const lbl = stateLabel(bucket);
+      if (stateEl.textContent !== lbl) stateEl.textContent = lbl;
+    }
+
+    patchTextField(rowEl, "dl", formatSpeed(t.dl_speed_bps));
+    patchTextField(rowEl, "ul", formatSpeed(t.up_speed_bps));
+    patchTextField(rowEl, "eta", t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
+    patchTextField(rowEl, "peers", `${t.peers_connected || 0} (${t.peers_total || 0})`);
+    patchTextField(rowEl, "seeds", `${t.seeds_connected || 0} (${t.seeds_total || 0})`);
+    patchTextField(rowEl, "ratio", (t.ratio || 0).toFixed(2));
+
+    const toggleBtn = rowEl.querySelector('[data-field="toggle-btn"]');
+    if (toggleBtn) {
+      const wantAct = paused ? "resume" : "pause";
+      if (toggleBtn.getAttribute("data-card-act") !== wantAct) {
+        toggleBtn.setAttribute("data-card-act", wantAct);
+        toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
+        toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
+      }
+    }
+  }
+
   function renderTorrentsList() {
     const list = getFilteredTorrents();
     const totalCount = ((appState && appState.torrents) || []).length;
     const viewMode = (appState && appState.settings && appState.settings.view_mode) || "cards";
+    const lang = currentLang();
 
     const cardsEl = document.getElementById("torrentCardsList");
     const tableWrapEl = document.getElementById("torrentTableWrap");
@@ -1981,11 +2704,12 @@
     const orderKey = list.map((t) => t.hash).join("|");
     const isMulti = selectedHashes.size > 1;
     const rowClass = (h) => `${selectedHashes.has(h) ? "selected" : ""}${isMulti && selectedHashes.has(h) ? " multi-selected" : ""}`.trim();
+    const needFullBuild = lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== viewMode || lastRenderedLang !== lang;
 
     if (viewMode === "table") {
       cardsEl.classList.add("hidden");
       tableWrapEl.classList.remove("hidden");
-      if (lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== "table") {
+      if (needFullBuild) {
         tableBodyEl.innerHTML = list
           .map((t) => `<tr data-hash="${escapeHtml(t.hash)}" class="${rowClass(t.hash)}">${tableRowInnerHtml(t)}</tr>`)
           .join("");
@@ -1997,14 +2721,14 @@
           if (row) {
             row.classList.toggle("selected", selectedHashes.has(t.hash));
             row.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
-            row.innerHTML = tableRowInnerHtml(t);
+            patchTorrentTableRow(row, t);
           }
         }
       }
     } else {
       tableWrapEl.classList.add("hidden");
       cardsEl.classList.remove("hidden");
-      if (lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== "cards") {
+      if (needFullBuild) {
         cardsEl.innerHTML = list
           .map((t) => `<article class="torrent-card ${rowClass(t.hash)}" data-hash="${escapeHtml(t.hash)}">${cardInnerHtml(t)}</article>`)
           .join("");
@@ -2016,7 +2740,7 @@
           if (card) {
             card.classList.toggle("selected", selectedHashes.has(t.hash));
             card.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
-            card.innerHTML = cardInnerHtml(t);
+            patchTorrentCard(card, t);
           }
         }
       }
@@ -2024,26 +2748,68 @@
 
     lastRenderedOrderKey = orderKey;
     lastRenderedViewMode = viewMode;
+    lastRenderedLang = lang;
   }
 
   // =========================================================================
-  // Details Drawer Rendering
+  // Details Drawer Rendering (Frame-Locked + In-Place Patching)
   // =========================================================================
+
+  function localizeTrackerStatus(status) {
+    const s = String(status || "").trim().toLowerCase();
+    if (s === "working" || s === "ok" || s === "active") return { cls: "working", label: trEx("tracker_working") };
+    if (s === "updating" || s === "announcing") return { cls: "updating", label: tr("trackerStatusUpdating") };
+    if (s === "paused") return { cls: "paused", label: tr("trackerStatusPaused") };
+    if (s === "disabled") return { cls: "disabled", label: trEx("status_disabled") };
+    if (s === "error" || s === "failed") return { cls: "error", label: tr("state_error") };
+    return { cls: s || "paused", label: status || "-" };
+  }
+
+  function updateDetailGraphStats(series) {
+    let peakDl = 0;
+    let peakUl = 0;
+    let sumDl = 0;
+    let sumUl = 0;
+    const len = Array.isArray(series) ? series.length : 0;
+    for (let i = 0; i < len; i += 1) {
+      const dl = Number(series[i].dl_bps || 0);
+      const ul = Number(series[i].up_bps || 0);
+      if (dl > peakDl) peakDl = dl;
+      if (ul > peakUl) peakUl = ul;
+      sumDl += dl;
+      sumUl += ul;
+    }
+    const avgDl = len > 0 ? sumDl / len : 0;
+    const avgUl = len > 0 ? sumUl / len : 0;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== v) el.textContent = v;
+    };
+    setVal("valGraphPeakDl", formatSpeed(peakDl));
+    setVal("valGraphPeakUl", formatSpeed(peakUl));
+    setVal("valGraphAvgDl", formatSpeed(avgDl));
+    setVal("valGraphAvgUl", formatSpeed(avgUl));
+  }
 
   function renderDetailsDrawer() {
     const emptyMsg = document.getElementById("detailEmptyMsg");
     const genContent = document.getElementById("detailGeneralContent");
     const titlePill = document.getElementById("detailSelectedTitle");
 
-    const torrent = selectedHash
+    const liveT = selectedHash
       ? ((appState && appState.torrents) || []).find((x) => x.hash === selectedHash)
       : null;
+    const detail = currentDetail && currentDetail.torrent && currentDetail.torrent.hash === selectedHash
+      ? currentDetail
+      : null;
 
-    if (!torrent) {
+    if (!liveT && !detail) {
       emptyMsg.classList.remove("hidden");
       genContent.classList.add("hidden");
       titlePill.classList.add("hidden");
+      lastDetailInfoHash = "";
       lastDetailFilesKey = "";
+      lastDetailFilesStructureKey = "";
       lastDetailTrackersKey = "";
       lastDetailPeersKey = "";
       document.getElementById("detailFilesList").innerHTML = "";
@@ -2053,20 +2819,41 @@
       return;
     }
 
+    // ALWAYS overlay the freshest live torrent entry on top of detail.torrent so Card, Table & Drawer NEVER disagree
+    const t = liveT ? Object.assign({}, detail ? detail.torrent : {}, liveT) : detail.torrent;
+
     emptyMsg.classList.add("hidden");
     genContent.classList.remove("hidden");
     titlePill.classList.remove("hidden");
-    titlePill.textContent = torrent.name;
+    if (titlePill.textContent !== t.name) titlePill.textContent = t.name;
 
-    const detail = currentDetail && currentDetail.torrent && currentDetail.torrent.hash === torrent.hash
-      ? currentDetail
-      : null;
-    const t = detail ? detail.torrent : torrent;
+    const piecesStr = `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)} (${formatBytes(t.piece_length || 0)})`;
+    const pieceStatsEl = document.getElementById("detailPieceStats");
+    if (pieceStatsEl && pieceStatsEl.textContent !== piecesStr) pieceStatsEl.textContent = piecesStr;
 
-    document.getElementById("detailPieceStats").textContent =
-      `${t.pieces_completed || 0} / ${t.pieces_count || 0} (${formatBytes(t.piece_length || 0)})`;
+    const rawMode = (detail && detail.piece_map_mode)
+      || (String(t.state || "").toLowerCase().includes("checking") ? "checking" : "estimated");
+    const modePill = document.getElementById("detailPieceMode");
+    if (modePill) {
+      const modeKey = rawMode === "exact"
+        ? "pieceMapModeExact"
+        : rawMode === "checking"
+          ? "pieceMapModeChecking"
+          : "pieceMapModeEstimated";
+      const modeTxt = tr(modeKey);
+      if (modePill.textContent !== modeTxt) modePill.textContent = modeTxt;
+      const modeCls = `piece-map-mode-pill is-${rawMode}`;
+      if (modePill.className !== modeCls) modePill.className = modeCls;
+    }
 
-    drawPieceMap(document.getElementById("pieceMapCanvas"), detail ? detail.piece_states : []);
+    pieceMapState.piecesCompleted = t.pieces_completed || 0;
+    drawPieceMap(
+      document.getElementById("pieceMapCanvas"),
+      detail ? detail.piece_states : [],
+      t.progress || 0,
+      rawMode,
+      t.pieces_count || 0
+    );
 
     const chkSeq = document.getElementById("chkDetailSequential");
     const chkFirstLast = document.getElementById("chkDetailFirstLast");
@@ -2082,28 +2869,45 @@
       ulInput.value = t.up_limit_bps > 0 ? String(Math.round(t.up_limit_bps / 1024)) : "0";
     }
 
+    // In-place patching for #detailInfoGrid (keeps "Создано в программе" untouched)
     const kvItems = [
-      [tr("detail_info_hash"), t.hash],
-      [tr("detail_save_path"), t.save_path || "-"],
-      [tr("detail_total_size"), formatBytes(t.size_bytes)],
-      [tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
-      [tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
-      [tr("meta_ratio"), (t.ratio || 0).toFixed(3)],
-      [tr("meta_eta"), t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs)],
-      [tr("detail_pieces"), `${t.pieces_completed || 0} / ${t.pieces_count || 0}`],
-      [tr("detail_created_by"), (detail && detail.created_by) || "-"],
-      [tr("detail_comment"), (detail && detail.comment) || "-"]
+      ["hash", tr("detail_info_hash"), t.hash],
+      ["save_path", tr("detail_save_path"), t.save_path || "-"],
+      ["size", tr("detail_total_size"), formatBytes(t.size_bytes)],
+      ["downloaded", tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
+      ["uploaded", tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
+      ["ratio", tr("meta_ratio"), (t.ratio || 0).toFixed(3)],
+      ["eta", tr("meta_eta"), t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs)],
+      ["pieces", tr("detail_pieces"), `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)}`],
+      ["created_by", tr("detail_created_by"), (detail && detail.created_by) || "-"],
+      ["comment", tr("detail_comment"), (detail && detail.comment) || "-"]
     ];
-    document.getElementById("detailInfoGrid").innerHTML = kvItems
-      .map(([k, v]) => `<div class="detail-kv"><span class="detail-k">${escapeHtml(k)}</span><span class="detail-v">${escapeHtml(v)}</span></div>`)
-      .join("");
+    const infoGrid = document.getElementById("detailInfoGrid");
+    const lang = currentLang();
+    if (lastDetailInfoHash !== t.hash || lastDetailInfoLang !== lang || !infoGrid.querySelector("[data-info-key]")) {
+      lastDetailInfoHash = t.hash;
+      lastDetailInfoLang = lang;
+      infoGrid.innerHTML = kvItems
+        .map(([k, lbl, v]) => `<div class="detail-kv"><span class="detail-k">${escapeHtml(lbl)}</span><span class="detail-v" data-info-key="${escapeHtml(k)}">${escapeHtml(v)}</span></div>`)
+        .join("");
+    } else {
+      for (let i = 0; i < kvItems.length; i += 1) {
+        const [k, , v] = kvItems[i];
+        const vEl = infoGrid.querySelector(`[data-info-key="${k}"]`);
+        const vStr = String(v == null ? "-" : v);
+        if (vEl && vEl.textContent !== vStr) vEl.textContent = vStr;
+      }
+    }
 
-    // Files tab
+    // Files tab - flicker-free in-place patching when file indices haven't changed
     const files = (detail && detail.files) || [];
-    const filesKey = JSON.stringify(files.map((f) => [f.index, Math.round(f.progress * 1000), f.priority, f.included]));
-    if (filesKey !== lastDetailFilesKey) {
+    const filesEl = document.getElementById("detailFilesList");
+    const structureKey = `${t.hash}:${lang}:${files.map((f) => f.index).join(",")}`;
+    const filesKey = JSON.stringify(files.map((f) => [f.index, Math.round((f.progress || 0) * 1000), f.priority, f.included]));
+
+    if (structureKey !== lastDetailFilesStructureKey) {
+      lastDetailFilesStructureKey = structureKey;
       lastDetailFilesKey = filesKey;
-      const filesEl = document.getElementById("detailFilesList");
       if (files.length === 0) {
         filesEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("state_metadata"))}...</div>`;
       } else {
@@ -2112,13 +2916,13 @@
             const pct = Math.min(100, Math.max(0, (f.progress || 0) * 100));
             const label = f.relative_path || f.name || "";
             return `
-              <div class="file-row-ext" data-detail-file-name="${escapeHtml(label.toLowerCase())}">
+              <div class="file-row-ext" data-file-idx="${f.index}" data-detail-file-name="${escapeHtml(label.toLowerCase())}">
                 <input class="storm-checkbox" type="checkbox" data-file-check="${f.index}" ${f.included ? "checked" : ""}/>
                 <span class="file-name" title="${escapeHtml(f.relative_path)}">${escapeHtml(label)}</span>
                 <span class="file-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
                 <div class="file-progress-wrap">
-                  <div class="file-progress-track"><div class="file-progress-fill" style="width:${pct.toFixed(1)}%;"></div></div>
-                  <span style="min-width:40px;text-align:right;">${pct.toFixed(0)}%</span>
+                  <div class="file-progress-track"><div class="file-progress-fill" data-file-progress-fill style="width:${pct.toFixed(1)}%;"></div></div>
+                  <span data-file-progress-text style="min-width:40px;text-align:right;">${pct.toFixed(0)}%</span>
                 </div>
                 <select class="storm-select file-priority-select" data-file-prio="${f.index}">
                   <option value="0" ${f.priority === 0 ? "selected" : ""}>${escapeHtml(tr("priority_skip"))}</option>
@@ -2136,26 +2940,58 @@
         });
         applyDetailFileFilter();
       }
+    } else if (filesKey !== lastDetailFilesKey && files.length > 0) {
+      lastDetailFilesKey = filesKey;
+      for (let i = 0; i < files.length; i += 1) {
+        const f = files[i];
+        const row = filesEl.querySelector(`.file-row-ext[data-file-idx="${f.index}"]`);
+        if (!row) continue;
+        const pct = Math.min(100, Math.max(0, (f.progress || 0) * 100));
+        const fill = row.querySelector("[data-file-progress-fill]");
+        const pctWidth = `${pct.toFixed(1)}%`;
+        if (fill && fill.style.width !== pctWidth) fill.style.width = pctWidth;
+        const txt = row.querySelector("[data-file-progress-text]");
+        const pctLabel = `${pct.toFixed(0)}%`;
+        if (txt && txt.textContent !== pctLabel) txt.textContent = pctLabel;
+        const chk = row.querySelector("[data-file-check]");
+        if (chk && document.activeElement !== chk && chk.checked !== !!f.included) {
+          chk.checked = !!f.included;
+        }
+        const sel = row.querySelector("[data-file-prio]");
+        if (sel) {
+          const dd = dropdownRegistry.get(sel);
+          const ddOpen = dd && dd.root && dd.root.classList.contains("open");
+          if (!ddOpen && String(sel.value) !== String(f.priority)) {
+            sel.value = String(f.priority);
+            if (dd) dd.sync();
+          }
+        }
+      }
     }
 
     // Trackers tab
     const trackers = (detail && detail.trackers) || [];
-    const trackersKey = JSON.stringify(trackers);
+    const trackersKey = `${lang}:${JSON.stringify(trackers)}`;
     if (trackersKey !== lastDetailTrackersKey) {
       lastDetailTrackersKey = trackersKey;
       const tb = document.getElementById("detailTrackersBody");
       if (trackers.length === 0) {
-        tb.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">${escapeHtml(trEx("no_trackers"))}</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">${escapeHtml(trEx("no_trackers"))}</td></tr>`;
       } else {
         tb.innerHTML = trackers
-          .map((trItem) => `
-            <tr>
-              <td>${escapeHtml(trItem.url)}</td>
-              <td>${escapeHtml(trItem.error || trItem.status || "-")}</td>
-              <td class="num">${trItem.seeds || 0}</td>
-              <td class="num">${trItem.peers || 0}</td>
-              <td>${escapeHtml(trItem.next_announce ? formatTime(trItem.next_announce) : "-")}</td>
-            </tr>`)
+          .map((trItem) => {
+            const st = localizeTrackerStatus(trItem.error ? "error" : trItem.status);
+            const msg = trItem.message || trItem.error || "-";
+            return `
+              <tr>
+                <td>${escapeHtml(trItem.url)}</td>
+                <td><span class="tracker-status-pill is-${escapeHtml(st.cls)} ${escapeHtml(st.cls)}">${escapeHtml(st.label)}</span></td>
+                <td class="num">${trItem.seeds || 0}</td>
+                <td class="num">${trItem.peers || 0}</td>
+                <td>${escapeHtml(trItem.next_announce ? formatTime(trItem.next_announce) : "-")}</td>
+                <td title="${escapeHtml(msg)}">${escapeHtml(msg)}</td>
+              </tr>`;
+          })
           .join("");
       }
     }
@@ -2185,9 +3021,10 @@
       }
     }
 
-    // Selected torrent graph tab
+    // Selected torrent graph tab (uses backend detail.speed_history)
     if (activeDetailTab === "graph") {
-      const series = torrentSpeedHistory.get(t.hash) || [];
+      const series = getDetailSpeedSeries(t.hash, detail);
+      updateDetailGraphStats(series);
       drawSplineChart(document.getElementById("detailSpeedChart"), series, "#38bdf8", "#10b981");
     }
 
@@ -2202,36 +3039,144 @@
     });
   }
 
-  function renderLogsTab() {
+  function getFilteredLogs() {
     const logs = (appState && appState.logs) || [];
-    const key = logs.length > 0 ? `${logs.length}:${logs[logs.length - 1].id}` : "0";
+    if (activeLogFilter === "all") return logs;
+    return logs.filter((entry) => {
+      const lvl = String(entry.level || "info").toLowerCase();
+      if (activeLogFilter === "warn") return lvl === "warn" || lvl === "warning";
+      if (activeLogFilter === "error") return lvl === "error" || lvl === "err";
+      return lvl === "info" || lvl === "success" || lvl === "debug";
+    });
+  }
+
+  function renderLogsTab() {
+    const filtered = getFilteredLogs();
+    const lastId = filtered.length > 0 ? filtered[filtered.length - 1].id : 0;
+    const key = `${activeLogFilter}:${filtered.length}:${lastId}`;
     if (key === lastLogsKey) return;
+    const wasFirst = lastLogsKey === "";
     lastLogsKey = key;
 
-    document.getElementById("lblLogCount").textContent = `${logs.length}`;
+    const cntEl = document.getElementById("lblLogCount");
+    if (cntEl) cntEl.textContent = String(filtered.length);
     const viewer = document.getElementById("logViewer");
-    if (logs.length === 0) {
+    if (!viewer) return;
+
+    const shouldStick = wasFirst || (viewer.scrollHeight - viewer.scrollTop - viewer.clientHeight <= 40);
+    const prevScrollTop = viewer.scrollTop;
+
+    if (filtered.length === 0) {
       viewer.innerHTML = `<div class="card-sub">${escapeHtml(tr("log_empty"))}</div>`;
       return;
     }
-    viewer.innerHTML = logs
-      .slice(-150)
+    viewer.innerHTML = filtered
+      .slice(-200)
       .map((entry) => {
         const lvl = (entry.level || "info").toLowerCase();
         return `<div class="log-line ${escapeHtml(lvl)}"><span class="log-time">[${escapeHtml(formatTime(entry.timestamp))}]</span><span class="log-msg">${escapeHtml(entry.message)}</span></div>`;
       })
       .join("");
-    viewer.scrollTop = viewer.scrollHeight;
+    if (shouldStick) {
+      viewer.scrollTop = viewer.scrollHeight;
+    } else {
+      viewer.scrollTop = prevScrollTop;
+    }
   }
 
   // =========================================================================
   // Modals: Settings, Add Torrent, Category, Rename, Confirm Delete
   // =========================================================================
 
-  function renderSettingsModal() {
+  function updateSettingsLiveIndicators() {
     if (!appState) return;
     const s = appState.settings || {};
     const sys = appState.system || {};
+
+    // Web URLs & QR (read-only outputs only - never touches user-typed password/PIN/port/username)
+    const localUrl = `http://127.0.0.1:${s.web_port || 18090}`;
+    const lanUrl = appState.web_url || (appState.lan_ip ? `http://${appState.lan_ip}:${s.web_port || 18090}` : localUrl);
+    const localEl = document.getElementById("txtLocalWebUrl");
+    const lanEl = document.getElementById("txtLanWebUrl");
+    if (localEl && localEl.value !== localUrl) localEl.value = localUrl;
+    if (lanEl && lanEl.value !== lanUrl) lanEl.value = lanUrl;
+
+    const qrSvg = appState.web_qr_svg || "";
+    if (qrSvg !== lastQrSvg) {
+      lastQrSvg = qrSvg;
+      const qrBox = document.getElementById("qrBox");
+      if (qrBox) qrBox.innerHTML = qrSvg || `<div class="card-sub">-</div>`;
+    }
+
+    // MINERVA live badge, meta line & localized error/status box
+    const minStatus = appState.minerva || {};
+    const connected = !!minStatus.connected;
+    const minUrl = minStatus.url || s.minerva_url || "http://127.0.0.1:3800";
+    const minBadge = document.getElementById("minervaStatusBadge");
+    if (minBadge) minBadge.classList.toggle("offline", !connected);
+    const minTxt = document.getElementById("minervaStatusText");
+    if (minTxt) {
+      minTxt.textContent = connected ? tr("minerva_status_online") : tr("minerva_status_offline");
+    }
+
+    const minParts = [minUrl];
+    if (minStatus.version) minParts.push(String(minStatus.version));
+    if (minStatus.indexed_items) minParts.push(formatNumber(minStatus.indexed_items));
+    if (minStatus.last_sync) minParts.push(formatDateTime(minStatus.last_sync));
+    const metaEl = document.getElementById("minervaMetaLine");
+    if (metaEl) metaEl.textContent = minParts.join(" | ");
+
+    const msgBox = document.getElementById("setMinervaMessage");
+    if (msgBox) {
+      const errCode = minStatus.error_code || appState.minerva_error_code || (lastMinervaResult && !lastMinervaResult.connected ? lastMinervaResult.error_code : "") || "";
+      const statusCode = minStatus.status_code ?? (lastMinervaResult ? lastMinervaResult.status_code : null);
+      const rawErr = minStatus.error || (lastMinervaResult && !lastMinervaResult.connected ? (lastMinervaResult.error || lastMinervaResult.message) : "") || "";
+      if (connected) {
+        const verSuffix = minStatus.version ? ` (${minStatus.version})` : "";
+        msgBox.textContent = tr("minervaConnectedTo").replace(/\{url\}/g, minUrl) + verSuffix;
+        msgBox.className = "minerva-error-box is-ok";
+      } else if (errCode || rawErr) {
+        msgBox.textContent = formatMinervaError(errCode, minUrl, statusCode, rawErr);
+        msgBox.className = "minerva-error-box is-err";
+      } else {
+        msgBox.textContent = "";
+        msgBox.className = "minerva-error-box hidden";
+      }
+    }
+
+    // System tab live badges
+    const lpBadge = document.getElementById("badgeLongPaths");
+    if (lpBadge) {
+      lpBadge.textContent = sys.long_paths_enabled ? trEx("status_enabled") : trEx("status_disabled");
+      lpBadge.className = `pill-tag ${sys.long_paths_enabled ? "pill-emerald" : "pill-amber"}`;
+    }
+    const fwBadge = document.getElementById("badgeFirewall");
+    if (fwBadge) {
+      fwBadge.textContent = sys.firewall_rules_installed ? trEx("status_registered") : trEx("status_not_registered");
+      fwBadge.className = `pill-tag ${sys.firewall_rules_installed ? "pill-emerald" : "pill-amber"}`;
+    }
+    const assocOk = !!(appState.magnet_associated && appState.torrent_associated);
+    const assocBadge = document.getElementById("badgeAssoc");
+    if (assocBadge) {
+      assocBadge.textContent = assocOk ? trEx("status_registered") : trEx("status_not_registered");
+      assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
+    }
+
+    const ver = appState.version || "1.3.0";
+    const verBadge = document.getElementById("badgeSystemVersion");
+    if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
+    const upd = appState.update_info || {};
+    const updTxt = document.getElementById("lblUpdateStatusText");
+    if (updTxt) {
+      updTxt.textContent = upd.update_available && upd.latest_version
+        ? `${trEx("update_available")}: ${upd.latest_version}`
+        : (upd.checked_at ? trEx("up_to_date") : "");
+    }
+  }
+
+  function renderSettingsModal() {
+    if (!appState) return;
+    const s = appState.settings || {};
 
     // Language select
     const langSel = document.getElementById("setLang");
@@ -2336,47 +3281,11 @@
     pinInput.value = "";
     pinInput.placeholder = s.web_pin_set ? "••••" : "";
 
-    const localUrl = `http://127.0.0.1:${s.web_port || 18090}`;
-    const lanUrl = appState.web_url || (appState.lan_ip ? `http://${appState.lan_ip}:${s.web_port || 18090}` : localUrl);
-    document.getElementById("txtLocalWebUrl").value = localUrl;
-    document.getElementById("txtLanWebUrl").value = lanUrl;
-
-    const qrSvg = appState.web_qr_svg || "";
-    if (qrSvg !== lastQrSvg) {
-      lastQrSvg = qrSvg;
-      document.getElementById("qrBox").innerHTML = qrSvg || `<div class="card-sub">-</div>`;
-    }
-
-    // MINERVA tab
+    // MINERVA tab inputs
     document.getElementById("setMinervaUrl").value = s.minerva_url || "http://127.0.0.1:3800";
     document.getElementById("setMinervaAutoSync").checked = !!s.minerva_auto_sync;
-    const minStatus = appState.minerva || {};
-    const minBadge = document.getElementById("minervaStatusBadge");
-    minBadge.classList.toggle("offline", !minStatus.connected);
-    document.getElementById("minervaStatusText").textContent = minStatus.connected
-      ? tr("minerva_status_online")
-      : tr("minerva_status_offline");
-    const minParts = [minStatus.url || s.minerva_url || "http://127.0.0.1:3800"];
-    if (minStatus.version) minParts.push(`version ${minStatus.version}`);
-    if (minStatus.indexed_items) minParts.push(`items: ${minStatus.indexed_items}`);
-    if (minStatus.last_sync) minParts.push(`sync: ${formatDateTime(minStatus.last_sync)}`);
-    if (minStatus.error && !minStatus.connected) minParts.push(minStatus.error);
-    document.getElementById("minervaMetaLine").textContent = minParts.join(" | ");
 
-    // System tab
-    const lpBadge = document.getElementById("badgeLongPaths");
-    lpBadge.textContent = sys.long_paths_enabled ? trEx("status_enabled") : trEx("status_disabled");
-    lpBadge.className = `pill-tag ${sys.long_paths_enabled ? "pill-emerald" : "pill-amber"}`;
-
-    const fwBadge = document.getElementById("badgeFirewall");
-    fwBadge.textContent = sys.firewall_rules_installed ? trEx("status_registered") : trEx("status_not_registered");
-    fwBadge.className = `pill-tag ${sys.firewall_rules_installed ? "pill-emerald" : "pill-amber"}`;
-
-    const assocOk = !!(appState.magnet_associated && appState.torrent_associated);
-    const assocBadge = document.getElementById("badgeAssoc");
-    assocBadge.textContent = assocOk ? trEx("status_registered") : trEx("status_not_registered");
-    assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
-
+    // System tab toggles
     document.getElementById("setStartWithWin").checked = !!s.start_with_windows;
     document.getElementById("setStartMinimized").checked = !!s.start_minimized;
     document.getElementById("setCloseToTray").checked = s.close_to_tray !== false;
@@ -2384,16 +3293,13 @@
     document.getElementById("setNotifyComplete").checked = s.notify_on_complete !== false;
     document.getElementById("setCheckUpdates").checked = s.check_updates !== false;
 
-    const ver = appState.version || "1.2.2";
-    document.getElementById("badgeSystemVersion").textContent = `STORM TORRENT ${ver}`;
-    const upd = appState.update_info || {};
-    document.getElementById("lblUpdateStatusText").textContent = upd.update_available && upd.latest_version
-      ? `${trEx("update_available")}: ${upd.latest_version}`
-      : (upd.checked_at ? trEx("up_to_date") : "");
+    updateSettingsLiveIndicators();
     syncAllDropdowns();
   }
 
   function openSettingsModal(tabName) {
+    const modal = document.getElementById("settingsModal");
+    const wasHidden = modal.classList.contains("hidden");
     if (tabName) {
       activeSettingsTab = tabName;
     }
@@ -2412,9 +3318,15 @@
     document.querySelectorAll(".settings-panel").forEach((p) => {
       p.classList.toggle("active", p.id === tabIdMap[activeSettingsTab]);
     });
-    renderSettingsModal();
-    restoreModalSize("settingsModal");
-    document.getElementById("settingsModal").classList.remove("hidden");
+    const scroller = modal.querySelector(".settings-panels-scroll");
+    if (scroller) scroller.scrollTop = 0;
+
+    if (wasHidden) {
+      renderSettingsModal();
+      openModal("settingsModal");
+    } else {
+      updateSettingsLiveIndicators();
+    }
   }
 
   function populateAddCategorySelect(selectedVal) {
@@ -2997,8 +3909,7 @@
     requestDiskSpace(defPath);
     switchAddModalTab(activeAddTab);
     syncAllDropdowns();
-    restoreModalSize("addModal");
-    document.getElementById("addModal").classList.remove("hidden");
+    openModal("addModal");
 
     if (activeAddTab === "magnet") {
       const magEl = document.getElementById("addMagnetInput");
@@ -3100,8 +4011,7 @@
       box.classList.remove("hidden");
       nameEl.textContent = `${hashes.length}`;
     }
-    document.getElementById("confirmDeleteModal").classList.remove("hidden");
-    restoreModalSize("confirmDeleteModal");
+    openModal("confirmDeleteModal");
   }
 
   function openActionModal(mode, hash) {
@@ -3112,12 +4022,17 @@
     const textGrp = document.getElementById("renameTextGroup");
     const selGrp = document.getElementById("renameSelectGroup");
     const tagGrp = document.getElementById("renameTagGroup");
+    const trkGrp = document.getElementById("renameTrackersGroup");
     const input = document.getElementById("renameInput");
+    const trkArea = document.getElementById("renameTrackersTextarea");
+
+    textGrp.classList.add("hidden");
+    selGrp.classList.add("hidden");
+    tagGrp.classList.add("hidden");
+    if (trkGrp) trkGrp.classList.add("hidden");
 
     if (mode === "set_category") {
       document.getElementById("renameModalTitle").textContent = trEx("set_category");
-      textGrp.classList.add("hidden");
-      tagGrp.classList.add("hidden");
       selGrp.classList.remove("hidden");
       const cats = (appState && appState.categories) || [];
       const sel = document.getElementById("renameCategorySelect");
@@ -3127,24 +4042,25 @@
       if (dd) dd.sync();
     } else if (mode === "add_tag") {
       document.getElementById("renameModalTitle").textContent = trEx("edit_tags");
-      selGrp.classList.add("hidden");
-      textGrp.classList.add("hidden");
       tagGrp.classList.remove("hidden");
       editTagInitialTags = (t.tags || []).slice();
       if (editTagPicker) editTagPicker.setTags(editTagInitialTags);
+    } else if (mode === "add_trackers") {
+      document.getElementById("renameModalTitle").textContent = trEx("add_trackers_title");
+      if (trkGrp) trkGrp.classList.remove("hidden");
+      if (trkArea) trkArea.value = "";
     } else {
       document.getElementById("renameModalTitle").textContent = trEx("rename");
       document.getElementById("renameFieldLabel").textContent = tr("col_name");
-      selGrp.classList.add("hidden");
-      tagGrp.classList.add("hidden");
       textGrp.classList.remove("hidden");
       input.value = t.name || "";
     }
-    restoreModalSize("renameModal");
-    document.getElementById("renameModal").classList.remove("hidden");
+    openModal("renameModal");
     if (!textGrp.classList.contains("hidden")) {
       input.focus();
       input.select();
+    } else if (mode === "add_trackers" && trkArea) {
+      trkArea.focus();
     }
   }
 
@@ -3165,15 +4081,20 @@
 
   function renderAll() {
     if (!appState) return;
-    applyAppearance(appState.settings);
-    translateStaticUi();
-    renderHeaderAndKpis();
-    renderSidebar();
-    renderToolbarState();
-    renderTorrentsList();
-    renderDetailsDrawer();
-    if (!document.getElementById("settingsModal").classList.contains("hidden")) {
-      renderSettingsModal();
+    try { applyAppearance(appState.settings); } catch (err) { console.error("[STORM UI] applyAppearance:", err); }
+    try { translateStaticUi(false); } catch (err) { console.error("[STORM UI] translateStaticUi:", err); }
+    try { renderHeaderAndKpis(); } catch (err) { console.error("[STORM UI] renderHeaderAndKpis:", err); }
+    try { renderSidebar(); } catch (err) { console.error("[STORM UI] renderSidebar:", err); }
+    try { renderToolbarState(); } catch (err) { console.error("[STORM UI] renderToolbarState:", err); }
+    try { renderTorrentsList(); } catch (err) { console.error("[STORM UI] renderTorrentsList:", err); }
+    try { renderDetailsDrawer(); } catch (err) { console.error("[STORM UI] renderDetailsDrawer:", err); }
+    try {
+      const settingsModal = document.getElementById("settingsModal");
+      if (settingsModal && !settingsModal.classList.contains("hidden")) {
+        updateSettingsLiveIndicators();
+      }
+    } catch (err) {
+      console.error("[STORM UI] updateSettingsLiveIndicators:", err);
     }
   }
 
@@ -3182,10 +4103,13 @@
   // =========================================================================
 
   window.__stormReceiveState = function (state) {
+    const isFirstState = !hasReceivedInitialState;
+    hasReceivedInitialState = true;
     appState = state;
 
-    // Track per-torrent speed samples for selected torrent graph
+    // Track per-torrent speed samples for selected torrent graph fallback
     const torrents = (state && state.torrents) || [];
+    const nowSec = Math.floor(Date.now() / 1000);
     for (let i = 0; i < torrents.length; i += 1) {
       const t = torrents[i];
       let arr = torrentSpeedHistory.get(t.hash);
@@ -3193,8 +4117,15 @@
         arr = [];
         torrentSpeedHistory.set(t.hash, arr);
       }
-      arr.push({ dl_bps: t.dl_speed_bps || 0, up_bps: t.up_speed_bps || 0 });
+      arr.push({ timestamp: nowSec, dl_bps: t.dl_speed_bps || 0, up_bps: t.up_speed_bps || 0 });
       if (arr.length > 90) arr.shift();
+    }
+
+    // Never hide torrents behind a stale filter on first startup push
+    if (isFirstState && torrents.length > 0 && getFilteredTorrents().length === 0) {
+      activeFilter = "all";
+      activeCategory = "";
+      activeTag = "";
     }
 
     // Prune deleted selections
@@ -3203,12 +4134,14 @@
       if (!valid.has(h)) selectedHashes.delete(h);
     }
     if (selectedHash && !valid.has(selectedHash)) {
-      selectedHash = selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null;
-      currentDetail = null;
-      if (!selectedHash) {
+      const nextHash = selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null;
+      selectTorrentHash(nextHash);
+      if (!nextHash) {
         const drawer = document.getElementById("detailsDrawer");
         if (drawer) drawer.classList.add("collapsed");
       }
+    } else if (isFirstState && selectedHash && valid.has(selectedHash)) {
+      sendIpc("set_selected_torrent", { hash: selectedHash });
     }
 
     // Detect newly completed torrent & play gentle Web Audio chime
@@ -3228,23 +4161,79 @@
 
     if (!uiReadySent) {
       uiReadySent = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => sendIpc("ui_ready", {})));
+      sendIpc("ui_ready", {});
     }
   };
 
   window.__stormReceiveDetail = function (detail) {
     currentDetail = detail;
     if (detail && detail.torrent && detail.torrent.hash === selectedHash) {
-      renderDetailsDrawer();
+      try {
+        renderDetailsDrawer();
+      } catch (err) {
+        console.error("[STORM UI] __stormReceiveDetail:", err);
+      }
     }
   };
 
-  window.__stormToast = function (kind, msg) {
+  window.__stormMinervaResult = function (res) {
+    if (!res) return;
+    lastMinervaResult = res;
+    const connected = !!(res.ok || res.connected);
+    const url = res.minerva_url || res.url || (appState && appState.settings && appState.settings.minerva_url) || "http://127.0.0.1:3800";
+
+    if (appState) {
+      appState.minerva = Object.assign({}, appState.minerva || {}, {
+        connected,
+        url,
+        version: res.version ?? (appState.minerva && appState.minerva.version),
+        indexed_items: res.indexed_items ?? (appState.minerva && appState.minerva.indexed_items) ?? 0,
+        last_sync: res.last_sync ?? (appState.minerva && appState.minerva.last_sync),
+        error: connected ? null : (res.error || res.message || null),
+        error_code: connected ? "" : (res.error_code || ""),
+        status_code: res.status_code ?? null
+      });
+      appState.minerva_error_code = connected ? "" : (res.error_code || "");
+    }
+
+    const msgText = connected
+      ? tr("minervaConnectedTo").replace(/\{url\}/g, url) + (res.version ? ` (${res.version})` : "")
+      : formatMinervaError(res.error_code, url, res.status_code, res.error || res.message);
+
+    const msgBox = document.getElementById("setMinervaMessage");
+    if (msgBox) {
+      msgBox.textContent = msgText;
+      msgBox.className = `minerva-error-box ${connected ? "is-ok" : "is-err"}`;
+    }
+
+    try { renderSidebar(); } catch (_) {}
+    try { updateSettingsLiveIndicators(); } catch (_) {}
+
+    lastMinervaToastAt = Date.now();
+    window.__stormToast(connected ? "success" : "error", msgText, true);
+  };
+
+  window.__stormToast = function (kind, msg, fromLocalizedMinerva) {
+    let text = String(msg || "");
+    if (!fromLocalizedMinerva) {
+      const lower = text.toLowerCase();
+      const isRawMinervaMsg =
+        lower.includes("error sending request") ||
+        lower.includes("minerva") ||
+        lower.includes("connection refused") ||
+        lower.includes("10061");
+      if (isRawMinervaMsg && Date.now() - lastMinervaToastAt < 600) {
+        return;
+      }
+      if (lower.includes("error sending request for url")) {
+        text = formatMinervaError("", "", null, text);
+      }
+    }
     const stack = document.getElementById("toastStack");
     if (!stack) return;
     const el = document.createElement("div");
     el.className = `toast ${kind || "info"}`;
-    el.textContent = String(msg || "");
+    el.textContent = text;
     stack.appendChild(el);
     setTimeout(() => el.remove(), 4200);
   };
@@ -3538,7 +4527,9 @@
     if (!btn) return;
     activeFilter = btn.getAttribute("data-filter") || "all";
     renderSidebar();
+    renderToolbarState();
     renderTorrentsList();
+    renderDetailsDrawer();
   });
 
   document.getElementById("btnCreateCategory").addEventListener("click", () => {
@@ -3546,8 +4537,7 @@
     document.getElementById("lblCategoryModalTitle").textContent = trEx("create_category");
     document.getElementById("catNameInput").value = "";
     document.getElementById("catPathInput").value = (appState && appState.settings && appState.settings.download_dir) || "";
-    restoreModalSize("categoryModal");
-    document.getElementById("categoryModal").classList.remove("hidden");
+    openModal("categoryModal");
     document.getElementById("catNameInput").focus();
   });
 
@@ -3563,8 +4553,7 @@
       document.getElementById("lblCategoryModalTitle").textContent = tr("edit_category");
       document.getElementById("catNameInput").value = name;
       document.getElementById("catPathInput").value = (cat && cat.save_path) || "";
-      restoreModalSize("categoryModal");
-      document.getElementById("categoryModal").classList.remove("hidden");
+      openModal("categoryModal");
       document.getElementById("catNameInput").focus();
       return;
     }
@@ -3657,7 +4646,7 @@
   });
   document.getElementById("btnBulkClear").addEventListener("click", () => {
     selectedHashes.clear();
-    selectedHash = null;
+    selectTorrentHash(null);
     lastClickedHash = null;
     const drawer = document.getElementById("detailsDrawer");
     if (drawer) drawer.classList.add("collapsed");
@@ -3724,20 +4713,25 @@
     updateSettingsPatch({ show_speed_graph: !cur });
   });
   document.getElementById("btnCollapseChart").addEventListener("click", () => {
-    document.getElementById("speedChartCard").classList.toggle("collapsed");
+    const card = document.getElementById("speedChartCard");
+    card.classList.toggle("collapsed");
+    if (!card.classList.contains("collapsed")) {
+      requestAnimationFrame(() => redrawVisibleCanvases());
+    }
   });
 
   // Table header sorting
-  document.querySelector(".torrent-table thead").addEventListener("click", (e) => {
-    const th = e.target.closest("[data-col-sort]");
+  document.getElementById("torrentTableHead").addEventListener("click", (e) => {
+    const th = e.target.closest("th.sortable[data-sort], th[data-col-sort]");
     if (!th) return;
-    const col = th.getAttribute("data-col-sort");
+    const col = th.getAttribute("data-sort") || th.getAttribute("data-col-sort");
+    if (!col) return;
     const s = (appState && appState.settings) || {};
     const nextDesc = s.sort_by === col ? !(s.sort_desc !== false) : true;
     updateSettingsPatch({ sort_by: col, sort_desc: nextDesc });
   });
 
-  // Torrent selection, actions, and right-click context menu
+  // Torrent selection, double-click open folder, actions, and right-click context menu
   function handleTorrentRowClick(e) {
     const actBtn = e.target.closest("[data-card-act]");
     if (actBtn) {
@@ -3777,17 +4771,26 @@
       selectedHashes.add(hash);
       lastClickedHash = hash;
     }
-    selectedHash = selectedHashes.has(hash)
+    const nextHash = selectedHashes.has(hash)
       ? hash
       : (selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null);
+    selectTorrentHash(nextHash);
     const drawer = document.getElementById("detailsDrawer");
     if (drawer) {
       drawer.classList.toggle("collapsed", !selectedHash);
     }
     renderToolbarState();
     renderTorrentsList();
-    if (selectedHash) sendIpc("get_torrent_detail", { hash: selectedHash });
     renderDetailsDrawer();
+    requestAnimationFrame(() => redrawVisibleCanvases());
+  }
+
+  function handleTorrentRowDblClick(e) {
+    if (e.target.closest("button, a, input")) return;
+    const row = e.target.closest("[data-hash]");
+    if (!row) return;
+    const hash = row.getAttribute("data-hash");
+    if (hash) sendIpc("open_folder", { hash });
   }
 
   function handleTorrentContextMenu(e) {
@@ -3799,16 +4802,15 @@
       selectedHashes.clear();
       selectedHashes.add(hash);
     }
-    selectedHash = hash;
+    selectTorrentHash(hash);
     contextTargetHash = hash;
     renderToolbarState();
     renderTorrentsList();
-    sendIpc("get_torrent_detail", { hash });
 
     const menu = document.getElementById("contextMenu");
     menu.classList.remove("hidden");
     const mw = menu.offsetWidth || 230;
-    const mh = menu.offsetHeight || 360;
+    const mh = menu.offsetHeight || 420;
     const x = Math.min(e.clientX, window.innerWidth - mw - 10);
     const y = Math.min(e.clientY, window.innerHeight - mh - 10);
     menu.style.left = `${Math.max(6, x)}px`;
@@ -3817,6 +4819,8 @@
 
   document.getElementById("torrentCardsList").addEventListener("click", handleTorrentRowClick);
   document.getElementById("torrentTableBody").addEventListener("click", handleTorrentRowClick);
+  document.getElementById("torrentCardsList").addEventListener("dblclick", handleTorrentRowDblClick);
+  document.getElementById("torrentTableBody").addEventListener("dblclick", handleTorrentRowDblClick);
   document.getElementById("torrentCardsList").addEventListener("contextmenu", handleTorrentContextMenu);
   document.getElementById("torrentTableBody").addEventListener("contextmenu", handleTorrentContextMenu);
 
@@ -3839,6 +4843,10 @@
     else if (cmd === "move_location") sendIpc("browse_folder", { target: "move_location" });
     else if (cmd === "set_category") openActionModal("set_category", hash);
     else if (cmd === "add_tag") openActionModal("add_tag", hash);
+    else if (cmd === "queue_top") sendIpc("queue_action", { hashes, action: "top" });
+    else if (cmd === "queue_up") sendIpc("queue_action", { hashes, action: "up" });
+    else if (cmd === "queue_down") sendIpc("queue_action", { hashes, action: "down" });
+    else if (cmd === "queue_bottom") sendIpc("queue_action", { hashes, action: "bottom" });
     else if (cmd === "boost_trackers") sendIpc("boost_trackers", { hashes });
     else if (cmd === "recheck") sendIpc("recheck", { hashes });
     else if (cmd === "delete") requestDeleteTorrents(hashes);
@@ -3865,11 +4873,19 @@
     });
     const drawer = document.getElementById("detailsDrawer");
     if (drawer.classList.contains("collapsed")) drawer.classList.remove("collapsed");
+    if (selectedHash) sendIpc("set_selected_torrent", { hash: selectedHash });
     renderDetailsDrawer();
+    requestAnimationFrame(() => redrawVisibleCanvases());
   });
 
   document.getElementById("btnToggleDrawer").addEventListener("click", () => {
-    document.getElementById("detailsDrawer").classList.toggle("collapsed");
+    const drawer = document.getElementById("detailsDrawer");
+    drawer.classList.toggle("collapsed");
+    if (!drawer.classList.contains("collapsed") && selectedHash) {
+      selectTorrentHash(selectedHash);
+      renderDetailsDrawer();
+      requestAnimationFrame(() => redrawVisibleCanvases());
+    }
   });
 
   // Drawer drag-resize
@@ -3975,12 +4991,46 @@
     sendIpc("add_trackers", { hash: selectedHash, urls });
     document.getElementById("inpAddTracker").value = "";
   });
+  const btnAddTrackersDlg = document.getElementById("btnAddTrackersDialog");
+  if (btnAddTrackersDlg) {
+    btnAddTrackersDlg.addEventListener("click", () => {
+      if (selectedHash) openActionModal("add_trackers", selectedHash);
+    });
+  }
   document.getElementById("btnBoostTrackers").addEventListener("click", () => {
     if (selectedHash) sendIpc("boost_trackers", { hashes: [selectedHash] });
   });
   document.getElementById("btnReannounce").addEventListener("click", () => {
     if (selectedHash) sendIpc("reannounce", { hashes: [selectedHash] });
   });
+  const logFilterPills = document.getElementById("logFilterPills");
+  if (logFilterPills) {
+    logFilterPills.addEventListener("click", (e) => {
+      const btn = e.target.closest(".log-filter-btn[data-log-filter]");
+      if (!btn) return;
+      activeLogFilter = btn.getAttribute("data-log-filter") || "all";
+      logFilterPills.querySelectorAll(".log-filter-btn").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-log-filter") === activeLogFilter);
+      });
+      lastLogsKey = "";
+      renderLogsTab();
+    });
+  }
+  const btnCopyLogs = document.getElementById("btnCopyLogs");
+  if (btnCopyLogs) {
+    btnCopyLogs.addEventListener("click", () => {
+      const entries = getFilteredLogs();
+      const text = entries
+        .map((entry) => `[${formatTime(entry.timestamp)}] [${String(entry.level || "info").toUpperCase()}] ${entry.message || ""}`)
+        .join("\n");
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      sendIpc("copy_text", { text });
+      window.__stormToast("success", tr("logCopied"));
+    });
+  }
   document.getElementById("btnClearLogs").addEventListener("click", () => sendIpc("clear_logs", {}));
 
   // Add Torrent Modal
@@ -4632,7 +5682,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "storm-torrent-settings-1.2.2.json";
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "1.3.0"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -4696,6 +5746,12 @@
       const toRemove = editTagInitialTags.filter((x) => !nextTags.includes(x));
       if (toAdd.length > 0) sendIpc("add_tags", { hashes, tags: toAdd });
       if (toRemove.length > 0) sendIpc("remove_tags", { hashes, tags: toRemove });
+    } else if (mode === "add_trackers") {
+      const raw = (document.getElementById("renameTrackersTextarea") && document.getElementById("renameTrackersTextarea").value) || "";
+      const urls = raw.split(/\r?\n|\s+/).map((s) => s.trim()).filter(Boolean);
+      if (urls.length > 0 && hash) {
+        sendIpc("add_trackers", { hash, urls });
+      }
     } else {
       const name = document.getElementById("renameInput").value.trim();
       if (name) sendIpc("rename_torrent", { hash, name });
@@ -4798,12 +5854,53 @@
         e.preventDefault();
         selectedHashes.clear();
         list.forEach((t) => selectedHashes.add(t.hash));
-        selectedHash = list[0].hash;
+        selectTorrentHash(list[0].hash);
         lastClickedHash = list[0].hash;
         renderToolbarState();
         renderTorrentsList();
         renderDetailsDrawer();
       }
+      return;
+    }
+
+    const anyModalOpen = !!document.querySelector(".modal-backdrop:not(.hidden)");
+    if (anyModalOpen) return;
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const list = getFilteredTorrents();
+      if (list.length === 0) return;
+      e.preventDefault();
+      const curIdx = list.findIndex((t) => t.hash === selectedHash);
+      let nextIdx;
+      if (curIdx === -1) {
+        nextIdx = e.key === "ArrowDown" ? 0 : list.length - 1;
+      } else {
+        nextIdx = e.key === "ArrowDown"
+          ? Math.min(list.length - 1, curIdx + 1)
+          : Math.max(0, curIdx - 1);
+      }
+      const nextHash = list[nextIdx].hash;
+      selectedHashes.clear();
+      selectedHashes.add(nextHash);
+      lastClickedHash = nextHash;
+      selectTorrentHash(nextHash);
+      renderToolbarState();
+      renderTorrentsList();
+      renderDetailsDrawer();
+      const rowEl = document.querySelector(`[data-hash="${nextHash}"]`);
+      if (rowEl && typeof rowEl.scrollIntoView === "function") {
+        rowEl.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+
+    if (e.key === "Enter" && selectedHash) {
+      e.preventDefault();
+      const drawer = document.getElementById("detailsDrawer");
+      if (drawer) drawer.classList.remove("collapsed");
+      selectTorrentHash(selectedHash);
+      renderDetailsDrawer();
+      requestAnimationFrame(() => redrawVisibleCanvases());
       return;
     }
 
@@ -4851,6 +5948,8 @@
       stopDetailTimer();
     } else {
       startDetailTimer();
+      sendIpc("get_state", {});
+      requestAnimationFrame(() => redrawVisibleCanvases());
     }
   };
 
@@ -4859,19 +5958,21 @@
       stopDetailTimer();
     } else {
       startDetailTimer();
+      requestAnimationFrame(() => redrawVisibleCanvases());
     }
   });
 
   startDetailTimer();
 
   window.addEventListener("resize", () => {
+    clampVisibleModals();
     if (appState) {
       renderHeaderAndKpis();
       renderDetailsDrawer();
     }
   });
 
-  // Initialize Custom Dropdowns, Tag Pickers, Resizable/Draggable Modals
+  // Initialize Custom Dropdowns, Tag Pickers, Resizable/Draggable Modals, Canvas Observers & Hover
   upgradeDropdown(document.getElementById("sortSelect"), { inline: true, compact: true });
   upgradeDropdown(document.getElementById("addMgmtMode"));
   upgradeDropdown(document.getElementById("addStopCondition"));
@@ -4891,7 +5992,27 @@
   addTagPicker = createTagPicker("addTagPicker");
   editTagPicker = createTagPicker("editTagPicker");
   initResizableDraggableModals();
+  initCanvasResizeObservers();
+  bindChartHover(document.getElementById("speedChart"));
+  bindChartHover(document.getElementById("detailSpeedChart"));
+  bindPieceMapHover(document.getElementById("pieceMapCanvas"));
 
-  // Initial mount handshake
-  requestAnimationFrame(() => requestAnimationFrame(() => sendIpc("ui_ready", {})));
+  // Immediate synchronous startup mount handshake (never blocked by hidden WebView2 rAF suspension!)
+  sendIpc("ui_ready", {});
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => sendIpc("ui_ready", {}), { once: true });
+  }
+  requestAnimationFrame(() => {
+    sendIpc("ui_ready", {});
+    redrawVisibleCanvases();
+  });
+
+  // Resilient startup bootstrap pull until initial state arrives
+  [120, 400, 1000, 2200].forEach((delayMs) => {
+    setTimeout(() => {
+      if (!appState) {
+        sendIpc("get_state", {});
+      }
+    }, delayMs);
+  });
 })();

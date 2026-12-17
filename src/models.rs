@@ -369,6 +369,8 @@ pub struct TorrentTrackerView {
     pub last_announce: Option<i64>,
     pub next_announce: Option<i64>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -394,6 +396,10 @@ pub struct TorrentDetailView {
     pub trackers: Vec<TorrentTrackerView>,
     pub peers: Vec<TorrentPeerView>,
     pub piece_states: Vec<u8>,
+    #[serde(default)]
+    pub piece_map_mode: String,
+    #[serde(default)]
+    pub speed_history: Vec<SpeedSample>,
     pub comment: Option<String>,
     pub created_by: Option<String>,
     pub creation_date: Option<i64>,
@@ -456,6 +462,10 @@ pub struct MinervaStatus {
     pub indexed_items: u64,
     pub last_sync: Option<i64>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub error_code: String,
+    #[serde(default)]
+    pub status_code: Option<u16>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -535,6 +545,8 @@ pub struct FullAppState {
     pub magnet_associated: bool,
     pub torrent_associated: bool,
     pub minerva: MinervaStatus,
+    #[serde(default)]
+    pub minerva_error_code: String,
     pub update_info: UpdateInfo,
     pub system: SystemMetrics,
     pub logs: Vec<LogEntry>,
@@ -640,7 +652,7 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
 /// Convert `#RRGGBB` into Win32 `COLORREF` (`0x00BBGGRR`).
 pub fn parse_hex_colorref(hex: &str) -> Option<u32> {
     let s = hex.trim().strip_prefix('#')?;
-    if s.len() != 6 {
+    if s.len() != 6 || !s.is_ascii() {
         return None;
     }
     let r = u32::from_str_radix(&s[0..2], 16).ok()?;
@@ -693,5 +705,11 @@ mod tests {
         assert!(redacted.web_pin.is_empty());
         assert!(redacted.web_password_set);
         assert!(redacted.web_pin_set);
+    }
+
+    #[test]
+    fn parse_hex_colorref_handles_non_ascii_safely() {
+        assert!(parse_hex_colorref("#абв").is_none());
+        assert_eq!(parse_hex_colorref("#112233"), Some(0x00332211));
     }
 }

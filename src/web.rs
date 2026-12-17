@@ -405,6 +405,10 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/api/storm/disk-space", get(storm_disk_space))
         .route("/api/storm/minerva/sync", post(storm_minerva_sync))
         .route(
+            "/api/storm/minerva/test",
+            post(storm_minerva_test).get(storm_minerva_test),
+        )
+        .route(
             "/api/storm/stream-file/{hash}/{file_idx}",
             get(storm_stream_file),
         )
@@ -1143,7 +1147,7 @@ async fn qbit_torrents_trackers(
         .into_iter()
         .map(|tr| {
             let status_code = match tr.status.as_str() {
-                "disabled" => 0,
+                "disabled" | "paused" => 0,
                 "queued" => 1,
                 "working" => 2,
                 "updating" => 3,
@@ -1153,7 +1157,7 @@ async fn qbit_torrents_trackers(
                 "tier": tr.tier,
                 "url": tr.url,
                 "status": status_code,
-                "msg": tr.error.unwrap_or_default(),
+                "msg": tr.error.unwrap_or(tr.message),
                 "num_seeds": tr.seeds,
                 "num_peers": tr.peers,
                 "num_downloaded": 0
@@ -2608,13 +2612,61 @@ async fn storm_minerva_sync(
         return r;
     }
     match state.engine.sync_to_minerva().await {
-        Ok(status) => Json(status).into_response(),
-        Err(err) => (
-            StatusCode::BAD_GATEWAY,
-            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
-        )
-            .into_response(),
+        Ok(status) => Json(TorrentEngine::minerva_status_json(&status)).into_response(),
+        Err(err) => {
+            let mut status = state.engine.build_full_state().minerva;
+            if status.error.is_none() {
+                status.error = Some(format!("{err:#}"));
+            }
+            if status.error_code.is_empty() {
+                status.error_code = "network_error".to_string();
+            }
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(TorrentEngine::minerva_status_json(&status)),
+            )
+                .into_response()
+        }
     }
+}
+
+async fn storm_minerva_test(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let override_url = q
+        .get("url")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            if body.is_empty() {
+                return None;
+            }
+            serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("url").and_then(|u| u.as_str()).map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+        });
+    if let Some(url) = override_url {
+        let mut settings = state
+            .engine
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if settings.minerva_url != url {
+            settings.minerva_url = url;
+            let _ = state.engine.update_settings(settings);
+        }
+    }
+    let status = state.engine.check_minerva_status().await;
+    Json(TorrentEngine::minerva_status_json(&status)).into_response()
 }
 
 async fn storm_stream_file(
@@ -2793,7 +2845,7 @@ mod tests {
     #[test]
     fn compact_state_for_stream_strips_qr_and_icon_only() {
         let state = FullAppState {
-            version: "1.2.2".to_string(),
+            version: "1.3.0".to_string(),
             settings: AppSettings::default(),
             torrents: Vec::new(),
             categories: Vec::new(),
@@ -2812,6 +2864,7 @@ mod tests {
             magnet_associated: false,
             torrent_associated: false,
             minerva: MinervaStatus::default(),
+            minerva_error_code: String::new(),
             update_info: UpdateInfo::default(),
             system: SystemMetrics::default(),
             logs: Vec::new(),

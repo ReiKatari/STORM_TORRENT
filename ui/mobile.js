@@ -272,6 +272,56 @@
     return m[key] || MOBILE_I18N.en[key] || key;
   }
 
+  function inferMinervaErrorCode(errorCode, rawText) {
+    const explicit = String(errorCode || "").trim().toLowerCase();
+    if (explicit) return explicit;
+    const raw = String(rawText || "").toLowerCase();
+    if (!raw) return "network_error";
+    if (raw.includes("10061") || raw.includes("connection refused") || raw.includes("refused")) return "connection_refused";
+    if (raw.includes("timed out") || raw.includes("timeout")) return "timeout";
+    if (raw.includes("dns") || raw.includes("failed to lookup") || raw.includes("no such host")) return "dns_error";
+    if (raw.includes("csrf") || raw.includes("403")) return "csrf_error";
+    if (raw.includes("invalid url") || raw.includes("relative url") || raw.includes("parse")) return "invalid_url";
+    if (raw.includes("http ") || raw.includes("status ")) return "http_error";
+    if (raw.includes("error sending request") || raw.includes("connect") || raw.includes("unreachable") || raw.includes("network")) return "network_error";
+    return "network_error";
+  }
+
+  function formatMinervaError(errorCode, url, statusCode, rawFallback) {
+    const cleanUrl = String(url || state.appState?.minerva?.url || state.appState?.settings?.minerva_url || "http://127.0.0.1:3800").trim();
+    const code = inferMinervaErrorCode(errorCode, rawFallback);
+    const keyMap = {
+      connection_refused: "minervaErrConnectionRefused",
+      timeout: "minervaErrTimeout",
+      dns_error: "minervaErrDns",
+      http_error: "minervaErrHttp",
+      invalid_url: "minervaErrInvalidUrl",
+      csrf_error: "minervaErrCsrf",
+      network_error: "minervaErrNetwork"
+    };
+    const i18nKey = keyMap[code] || "minervaErrNetwork";
+    const statusStr = statusCode != null && statusCode !== "" ? String(statusCode) : "-";
+    return tr(i18nKey)
+      .replace(/\{url\}/g, cleanUrl)
+      .replace(/\{status\}/g, statusStr)
+      .replace(/\{code\}/g, statusStr);
+  }
+
+  function isActiveProgressState(t) {
+    if (!t) return false;
+    const raw = String(t.state || "").toLowerCase();
+    return (
+      raw === "downloading" ||
+      raw === "forceddl" ||
+      raw === "metadl" ||
+      raw === "checkingdl" ||
+      raw === "checkingup" ||
+      raw === "checking" ||
+      raw === "checkingresumedata" ||
+      (t.dl_speed_bps || 0) > 0
+    );
+  }
+
   function escapeHtml(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
@@ -368,6 +418,12 @@
     const saveEl = $("add-save-path");
     if (saveEl) saveEl.placeholder = tr("add_save_path");
     updateConnectionBadge(Boolean(state.appState));
+    if (state.appState) {
+      renderTorrents();
+      renderStats(state.appState);
+      renderMinervaStatus(state.appState.minerva);
+      if (state.selectedHash && state.detailData) renderDetailSheet();
+    }
   }
 
   function updateConnectionBadge(online) {
@@ -660,7 +716,8 @@
       .map((t) => {
         const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
         const bucket = mapStateBucket(t.state);
-        const fillCls = bucket === "error" ? " err" : Number(pct) >= 100 ? " done" : "";
+        const activeProg = bucket !== "error" && isActiveProgressState(t);
+        const fillCls = (bucket === "error" ? " err" : Number(pct) >= 100 ? " done" : "") + (activeProg ? " is-active" : "");
         return `
           <article class="torrent-card" data-hash="${escapeHtml(t.hash)}">
             <div class="tc-top">
@@ -770,10 +827,72 @@
     }
   }
 
+  function buildMobileDisplayPieceStates(pieceStates, progressFallback) {
+    if (Array.isArray(pieceStates) && pieceStates.length > 0) {
+      return pieceStates;
+    }
+    const bins = 120;
+    const p = Math.max(0, Math.min(1, Number(progressFallback) || 0));
+    const arr = new Array(bins).fill(0);
+    if (p >= 0.9999) {
+      arr.fill(2);
+      return arr;
+    }
+    if (p > 0) {
+      const done = Math.min(bins, Math.max(1, Math.round(p * bins)));
+      for (let i = 0; i < done; i += 1) arr[i] = 2;
+      if (done < bins) arr[done] = 1;
+    }
+    return arr;
+  }
+
+  function drawMobilePieceMap(canvas, pieceStates, progressFallback, mode) {
+    if (!canvas) return;
+    const states = buildMobileDisplayPieceStates(pieceStates, progressFallback);
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 4) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    const cw = rect.width;
+    const ch = rect.height;
+    ctx.clearRect(0, 0, cw, ch);
+    const total = states.length;
+    if (total === 0) {
+      ctx.restore();
+      return;
+    }
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6";
+    const isLight = document.body.classList.contains("theme-day");
+    const emptyColor = isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.09)";
+    const activeColor = String(mode || "").toLowerCase().includes("checking") ? "#f59e0b" : "#38bdf8";
+    const doneGrad = ctx.createLinearGradient(0, 0, cw, ch);
+    doneGrad.addColorStop(0, accent);
+    doneGrad.addColorStop(0.55, "#10b981");
+    doneGrad.addColorStop(1, "#34d399");
+    const segW = cw / total;
+    const gap = segW > 3.2 ? 1 : 0.35;
+    for (let i = 0; i < total; i += 1) {
+      const val = states[i];
+      ctx.fillStyle = val === 2 ? doneGrad : val === 1 ? activeColor : emptyColor;
+      ctx.fillRect(i * segW, 1, Math.max(1, segW - gap), Math.max(2, ch - 2));
+    }
+    ctx.restore();
+  }
+
   function renderDetailSheet() {
     const d = state.detailData;
     if (!d || !d.torrent) return;
-    const t = d.torrent;
+    const liveT = (state.appState?.torrents || []).find((x) => x.hash === d.torrent.hash);
+    const t = liveT ? Object.assign({}, d.torrent, liveT) : d.torrent;
     const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
 
     $("sheet-name").textContent = t.name;
@@ -839,6 +958,9 @@
         )
         .join("");
     } else {
+      const piecesTotal = Number(t.pieces_count) || 0;
+      const piecesDone = Number(t.pieces_completed) || 0;
+      const pieceMode = d.piece_map_mode || (String(t.state || "").toLowerCase().includes("checking") ? "checking" : (Array.isArray(d.piece_states) && d.piece_states.length > 0 ? "exact" : "estimated"));
       const rows = [
         [tr("detail_info_hash"), t.hash],
         [tr("detail_save_path"), t.save_path],
@@ -846,19 +968,30 @@
         [tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
         [tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
         [tr("meta_ratio"), Number(t.ratio || 0).toFixed(2)],
-        [tr("detail_pieces"), `${t.pieces_completed} / ${t.pieces_count} (${formatBytes(t.piece_length)})`],
+        [tr("detail_pieces"), `${piecesDone} / ${piecesTotal} (${formatBytes(t.piece_length)})`],
         [tr("detail_created_by"), d.created_by || "-"],
         [tr("detail_comment"), d.comment || "-"]
       ];
-      body.innerHTML = rows
-        .map(
-          ([k, v]) => `
+      body.innerHTML = `
+        <div class="mobile-piece-map-wrap">
+          <div class="mobile-piece-map-head">
+            <span>${escapeHtml(tr("detail_pieces"))}</span>
+            <span>${piecesDone} / ${piecesTotal} (${pct}%)</span>
+          </div>
+          <canvas id="mobile-piece-map-canvas" class="mobile-piece-map-canvas"></canvas>
+        </div>` +
+        rows
+          .map(
+            ([k, v]) => `
           <div class="kv-row">
             <span class="kv-k">${escapeHtml(k)}</span>
             <span class="kv-v">${escapeHtml(v)}</span>
           </div>`
-        )
-        .join("");
+          )
+          .join("");
+      requestAnimationFrame(() => {
+        drawMobilePieceMap($("mobile-piece-map-canvas"), d.piece_states, t.progress || 0, pieceMode);
+      });
     }
   }
 
@@ -1170,11 +1303,31 @@
   function renderMinervaStatus(minerva) {
     const badge = $("minerva-badge");
     const urlEl = $("minerva-url-text");
+    const errBox = $("minerva-error-box");
     if (!badge || !minerva) return;
-    const online = Boolean(minerva.connected);
+    const online = Boolean(minerva.connected || minerva.ok);
+    const minUrl = minerva.url || minerva.minerva_url || state.appState?.settings?.minerva_url || "http://127.0.0.1:3800";
     badge.className = `status-pill ${online ? "online" : "offline"}`;
     badge.textContent = online ? tr("minerva_status_online") : tr("minerva_status_offline");
-    urlEl.textContent = minerva.url || "";
+    if (urlEl) urlEl.textContent = minUrl;
+    if (errBox) {
+      if (online) {
+        const verSuffix = minerva.version ? ` (${minerva.version})` : "";
+        errBox.textContent = tr("minervaConnectedTo").replace(/\{url\}/g, minUrl) + verSuffix;
+        errBox.className = "minerva-error-box is-ok";
+      } else {
+        const errCode = minerva.error_code || state.appState?.minerva_error_code || "";
+        const rawErr = minerva.error || minerva.message || "";
+        const statusCode = minerva.status_code ?? null;
+        if (errCode || rawErr || statusCode != null) {
+          errBox.textContent = formatMinervaError(errCode, minUrl, statusCode, rawErr);
+          errBox.className = "minerva-error-box is-err";
+        } else {
+          errBox.textContent = "";
+          errBox.className = "minerva-error-box hidden";
+        }
+      }
+    }
   }
 
   // ============================================================================
@@ -1365,15 +1518,46 @@
     $("btn-minerva-sync").addEventListener("click", async () => {
       try {
         const res = await apiFetch("/api/storm/minerva/sync", { method: "POST" });
-        if (!res.ok) {
-          showToast(tr("toast_minerva_fail"), true);
+        const payload = await res.json().catch(() => null);
+        const minUrl = (payload && (payload.minerva_url || payload.url)) || state.appState?.settings?.minerva_url || "http://127.0.0.1:3800";
+        if (!res.ok || (payload && !payload.connected && payload.ok === false)) {
+          const errStatus = payload || {
+            connected: false,
+            url: minUrl,
+            error_code: "http_error",
+            status_code: res.status
+          };
+          if (state.appState) {
+            state.appState.minerva = Object.assign({}, state.appState.minerva || {}, errStatus);
+          }
+          renderMinervaStatus(errStatus);
+          showToast(formatMinervaError(errStatus.error_code, minUrl, errStatus.status_code ?? res.status, errStatus.error || errStatus.message), true);
           return;
         }
-        const status = await res.json();
+        const status = payload || { connected: true, url: minUrl };
+        if (state.appState) {
+          state.appState.minerva = Object.assign({}, state.appState.minerva || {}, status);
+        }
         renderMinervaStatus(status);
-        showToast(tr("toast_minerva_ok"));
+        const okMsg = tr("minervaConnectedTo").replace(/\{url\}/g, minUrl) + (status.version ? ` (${status.version})` : "");
+        showToast(okMsg || tr("toast_minerva_ok"));
       } catch (e) {
-        if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_minerva_fail"), true);
+        if (e.message !== "AUTH_REQUIRED") {
+          const minUrl = state.appState?.minerva?.url || state.appState?.settings?.minerva_url || "http://127.0.0.1:3800";
+          const errMsg = formatMinervaError("network_error", minUrl, null, e && e.message);
+          renderMinervaStatus({ connected: false, url: minUrl, error_code: "network_error", error: e && e.message });
+          showToast(errMsg, true);
+        }
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.selectedHash && state.detailData && state.detailTab === "info") {
+        const d = state.detailData;
+        const liveT = (state.appState?.torrents || []).find((x) => x.hash === d.torrent?.hash);
+        const t = liveT ? Object.assign({}, d.torrent || {}, liveT) : (d.torrent || {});
+        const mode = d.piece_map_mode || (String(t.state || "").toLowerCase().includes("checking") ? "checking" : (Array.isArray(d.piece_states) && d.piece_states.length > 0 ? "exact" : "estimated"));
+        drawMobilePieceMap($("mobile-piece-map-canvas"), d.piece_states, t.progress || 0, mode);
       }
     });
 

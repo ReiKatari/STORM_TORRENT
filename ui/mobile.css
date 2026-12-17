@@ -241,13 +241,19 @@ body.theme-day .top-header {
 .speed-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 5px 10px;
+  min-height: 28px;
+  padding: 4px 11px;
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .speed-pill span {
@@ -484,9 +490,12 @@ body.theme-day .top-header {
 }
 
 .filter-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   min-height: 34px;
-  padding: 0 14px;
+  padding: 5px 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -494,6 +503,9 @@ body.theme-day .top-header {
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-sizing: border-box;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -543,11 +555,18 @@ body.theme-day .top-header {
 }
 
 .state-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  padding: 3px 8px;
+  min-height: 24px;
+  padding: 3px 10px;
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-sizing: border-box;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   border: 1px solid transparent;
@@ -572,10 +591,27 @@ body.theme-day .progress-track {
 }
 
 .progress-fill {
+  position: relative;
+  overflow: hidden;
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--cyan));
-  transition: width 0.25s ease;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+}
+
+.progress-fill.is-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  transform: translateX(-100%);
+  animation: mobileShimmerSweep 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes mobileShimmerSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 
 .progress-fill.done {
@@ -955,23 +991,57 @@ body.theme-day .canvas-wrap {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+}
+
+.minerva-head > :first-child {
+  min-width: 0;
 }
 
 .status-pill {
-  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
   border-radius: 999px;
-  font-size: 11px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
 }
 
 .status-pill.online {
   background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.42);
   color: #34d399;
 }
 
 .status-pill.offline {
   background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.44);
   color: #fb7185;
+}
+
+body.theme-day .status-pill.online {
+  color: #047857;
+}
+
+body.theme-day .status-pill.offline {
+  color: #be123c;
 }
 
 .muted-note {
@@ -1396,4 +1466,82 @@ body.theme-day .bottom-nav {
 .toast.error {
   border-color: rgba(244, 63, 94, 0.65);
   color: #fda4af;
+}
+
+/* =====================================================================
+   STORM TORRENT 1.3.0 - MOBILE PIECE MAP & SHEET POLISH
+   ===================================================================== */
+
+.mobile-piece-map-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.mobile-piece-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-piece-map-canvas {
+  width: 100%;
+  height: 20px;
+  border-radius: 6px;
+  display: block;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+body.theme-day .mobile-piece-map-canvas {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+
+.minerva-error-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.minerva-error-box.is-ok {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+}
+
+.minerva-error-box.is-err {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.13);
+  color: #fda4af;
+}
+
+body.theme-day .minerva-error-box {
+  background: rgba(15, 23, 42, 0.05);
+  color: #1e293b;
+}
+
+body.theme-day .minerva-error-box.is-ok {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+
+body.theme-day .minerva-error-box.is-err {
+  background: rgba(244, 63, 94, 0.1);
+  color: #be123c;
 }
