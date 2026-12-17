@@ -1,11 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod automation;
 mod engine;
 mod models;
+mod network_guard;
+mod stats;
 mod storage;
 mod taskbar;
+mod torrent_creator;
 mod tray;
 mod web;
+mod win_features;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -51,9 +56,12 @@ use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{DragDropEvent, WebContext, WebView, WebViewBuilder};
 
 use crate::engine::TorrentEngine;
-use crate::models::{AddTorrentRequest, AppSettings};
+use crate::models::{
+    AddTorrentRequest, AppSettings, CreateTorrentRequest, RssAutoRule, TableColumnConfig,
+};
 use crate::tray::{TrayAction, TrayHandle};
 use crate::web::WebServerHandle;
+use crate::win_features::{FloatingWidgetAction, FloatingWidgetHandle};
 
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
@@ -100,6 +108,7 @@ enum UserEvent {
         tip: String,
     },
     Tray(TrayAction),
+    Widget(FloatingWidgetAction),
     ExternalArg(String),
     ExitApp,
 }
@@ -117,6 +126,7 @@ struct AppController {
     rt: Arc<tokio::runtime::Runtime>,
     proxy: EventLoopProxy<UserEvent>,
     tray: Arc<TrayHandle>,
+    widget: Arc<FloatingWidgetHandle>,
     web: Arc<WebServerHandle>,
     ui_ready: Arc<AtomicBool>,
     resize_save_gen: Arc<AtomicU64>,
@@ -503,6 +513,8 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
         prev_compact,
         prev_top,
         prev_alt,
+        prev_widget_enabled,
+        prev_widget_opacity,
     ) = {
         let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
         (
@@ -515,6 +527,8 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
             s.compact_mode,
             s.always_on_top,
             s.alt_speed_enabled,
+            s.floating_widget_enabled,
+            s.floating_widget_opacity,
         )
     };
 
@@ -527,6 +541,9 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
     let mode_changed =
         new_settings.compact_mode != prev_compact || new_settings.always_on_top != prev_top;
     let alt_changed = new_settings.alt_speed_enabled != prev_alt;
+    let widget_vis_changed = new_settings.floating_widget_enabled != prev_widget_enabled;
+    let widget_visual_changed =
+        appearance_changed || lang_changed || new_settings.floating_widget_opacity != prev_widget_opacity;
 
     let theme = new_settings.theme.clone();
     let accent = new_settings.accent.clone();
@@ -534,6 +551,7 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
     let compact = new_settings.compact_mode;
     let top = new_settings.always_on_top;
     let alt_active = new_settings.alt_speed_enabled;
+    let widget_enabled = new_settings.floating_widget_enabled;
 
     ctrl.engine.update_settings(new_settings)?;
 
@@ -555,6 +573,15 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
             compact,
             always_on_top: top,
         });
+    }
+    if widget_vis_changed {
+        ctrl.widget.set_visible(widget_enabled);
+        ctrl.engine.set_floating_widget_visible(widget_enabled);
+    }
+    if (widget_vis_changed && widget_enabled) || (widget_visual_changed && ctrl.widget.is_visible())
+    {
+        ctrl.widget
+            .update(ctrl.engine.build_floating_widget_snapshot());
     }
     ctrl.push_state();
     Ok(())
@@ -684,6 +711,7 @@ fn parse_add_request(payload: &Value) -> AddTorrentRequest {
             .unwrap_or(false),
         renamed_files,
         file_priorities,
+        web_seeds: parse_string_vec(payload.get("web_seeds")),
     }
 }
 
@@ -1167,8 +1195,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .get("value")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            ctrl.engine.set_force_start(&hashes, value);
-            ctrl.push_state();
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                c.engine.set_force_start(&hashes, value).await;
+                c.push_state();
+            });
         }
         "set_sequential" => {
             let hashes = extract_hashes(&msg.payload);
@@ -1991,6 +2022,694 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 })
                 .ok();
         }
+        "edit_tracker" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let old_url = msg
+                .payload
+                .get("old_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let new_url = msg
+                .payload
+                .get("new_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !hash.is_empty() && !old_url.is_empty() && !new_url.is_empty() {
+                match ctrl.engine.edit_tracker(hash, old_url, new_url) {
+                    Ok(()) => {
+                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
+                            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                                ctrl.eval_js(format!(
+                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                                ));
+                            }
+                        }
+                        ctrl.push_state();
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                }
+            }
+        }
+        "remove_tracker" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !hash.is_empty() && !url.is_empty() {
+                match ctrl.engine.remove_tracker(hash, url) {
+                    Ok(()) => {
+                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
+                            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                                ctrl.eval_js(format!(
+                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                                ));
+                            }
+                        }
+                        ctrl.push_state();
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                }
+            }
+        }
+        "add_web_seed" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !hash.is_empty() && !url.is_empty() {
+                match ctrl.engine.add_web_seed(hash, url) {
+                    Ok(()) => {
+                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
+                            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                                ctrl.eval_js(format!(
+                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                                ));
+                            }
+                        }
+                        ctrl.push_state();
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                }
+            }
+        }
+        "remove_web_seed" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !hash.is_empty() && !url.is_empty() {
+                match ctrl.engine.remove_web_seed(hash, url) {
+                    Ok(()) => {
+                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
+                            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                                ctrl.eval_js(format!(
+                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                                ));
+                            }
+                        }
+                        ctrl.push_state();
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                }
+            }
+        }
+        "test_web_seed" => {
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let res = c.engine.test_web_seed(&url).await;
+                c.eval_js(format!(
+                    "window.__stormWebSeedTestResult && window.__stormWebSeedTestResult({res});"
+                ));
+            });
+        }
+        "refresh_tracker_list" => {
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let res = c.engine.refresh_tracker_list_subscription().await;
+                let ok = res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                let msg_txt = res
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                c.eval_js(format!(
+                    "window.__stormTrackerListResult && window.__stormTrackerListResult({res});"
+                ));
+                if !msg_txt.is_empty() {
+                    c.send_toast(if ok { "success" } else { "error" }, msg_txt);
+                }
+                c.push_state();
+            });
+        }
+        "rename_file" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let new_path = msg
+                .payload
+                .get("new_path")
+                .or_else(|| msg.payload.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !hash.is_empty() && !new_path.trim().is_empty() {
+                let res = if let Some(idx) = msg
+                    .payload
+                    .get("file_idx")
+                    .or_else(|| msg.payload.get("index"))
+                    .and_then(|v| v.as_u64())
+                {
+                    ctrl.engine
+                        .rename_file_by_index(hash, idx as usize, new_path)
+                } else {
+                    let old_path = msg
+                        .payload
+                        .get("old_path")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    ctrl.engine.rename_file(hash, old_path, new_path)
+                };
+                match res {
+                    Ok(()) => {
+                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
+                            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                                ctrl.eval_js(format!(
+                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                                ));
+                            }
+                        }
+                        ctrl.push_state();
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                }
+            }
+        }
+        "rename_folder" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let old_path = msg
+                .payload
+                .get("old_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let new_path = msg
+                .payload
+                .get("new_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !hash.is_empty() && !old_path.trim().is_empty() && !new_path.trim().is_empty() {
+                match ctrl.engine.rename_folder(hash, old_path, new_path) {
+                    Ok(()) => {
+                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
+                            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                                ctrl.eval_js(format!(
+                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                                ));
+                            }
+                        }
+                        ctrl.push_state();
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                }
+            }
+        }
+        "create_torrent" => {
+            match serde_json::from_value::<CreateTorrentRequest>(msg.payload) {
+                Ok(req) => {
+                    ctrl.engine.start_create_torrent(req);
+                    ctrl.push_state();
+                }
+                Err(err) => ctrl.send_toast("error", format!("Invalid create_torrent request: {err}")),
+            }
+        }
+        "cancel_create_torrent" => {
+            ctrl.engine.cancel_create_torrent();
+            ctrl.push_state();
+        }
+        "pick_source_file" => {
+            let target = msg
+                .payload
+                .get("target")
+                .and_then(|v| v.as_str())
+                .unwrap_or("create_source_path")
+                .to_string();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-source-file-picker".to_string())
+                .spawn(move || {
+                    if let Some(file) = rfd::FileDialog::new().pick_file() {
+                        let path_str = file.to_string_lossy().to_string();
+                        if let (Ok(t_json), Ok(p_json)) =
+                            (serde_json::to_string(&target), serde_json::to_string(&path_str))
+                        {
+                            c.eval_js(format!(
+                                "window.__stormBrowseResult && window.__stormBrowseResult({t_json}, {p_json});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "pick_source_folder" => {
+            let target = msg
+                .payload
+                .get("target")
+                .and_then(|v| v.as_str())
+                .unwrap_or("create_source_path")
+                .to_string();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-source-folder-picker".to_string())
+                .spawn(move || {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        let path_str = folder.to_string_lossy().to_string();
+                        if let (Ok(t_json), Ok(p_json)) =
+                            (serde_json::to_string(&target), serde_json::to_string(&path_str))
+                        {
+                            c.eval_js(format!(
+                                "window.__stormBrowseResult && window.__stormBrowseResult({t_json}, {p_json});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "pick_save_torrent_file" => {
+            let default_name = msg
+                .payload
+                .get("default_name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("archive.torrent")
+                .to_string();
+            let target = msg
+                .payload
+                .get("target")
+                .and_then(|v| v.as_str())
+                .unwrap_or("create_output_path")
+                .to_string();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-save-torrent-picker".to_string())
+                .spawn(move || {
+                    if let Some(file) = rfd::FileDialog::new()
+                        .set_file_name(&default_name)
+                        .add_filter("Torrent", &["torrent"])
+                        .save_file()
+                    {
+                        let path_str = file.to_string_lossy().to_string();
+                        if let (Ok(t_json), Ok(p_json)) =
+                            (serde_json::to_string(&target), serde_json::to_string(&path_str))
+                        {
+                            c.eval_js(format!(
+                                "window.__stormBrowseResult && window.__stormBrowseResult({t_json}, {p_json});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "pick_blocklist_file" => {
+            let target = msg
+                .payload
+                .get("target")
+                .and_then(|v| v.as_str())
+                .unwrap_or("ip_blocklist_url")
+                .to_string();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-blocklist-picker".to_string())
+                .spawn(move || {
+                    if let Some(file) = rfd::FileDialog::new()
+                        .add_filter("IP Blocklist", &["p2p", "txt", "dat", "gz"])
+                        .pick_file()
+                    {
+                        let path_str = file.to_string_lossy().to_string();
+                        let count = network_guard::count_local_blocklist_entries(&path_str);
+                        if let (Ok(t_json), Ok(p_json)) =
+                            (serde_json::to_string(&target), serde_json::to_string(&path_str))
+                        {
+                            c.eval_js(format!(
+                                "window.__stormBrowseResult && window.__stormBrowseResult({t_json}, {p_json});"
+                            ));
+                        }
+                        if let Some(n) = count {
+                            let payload = json!({ "path": path_str, "entries": n });
+                            c.eval_js(format!(
+                                "window.__stormBlocklistInfo && window.__stormBlocklistInfo({payload});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "get_rss" => {
+            let store = ctrl.engine.get_rss_store();
+            if let Ok(json_rss) = serde_json::to_string(&store) {
+                ctrl.eval_js(format!(
+                    "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                ));
+            }
+        }
+        "add_rss_feed" => {
+            let name = msg
+                .payload
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let interval = msg
+                .payload
+                .get("poll_interval_mins")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(15) as u32;
+            match ctrl.engine.add_rss_feed(name, url, interval) {
+                Ok(feed) => {
+                    let store = ctrl.engine.get_rss_store();
+                    if let Ok(json_rss) = serde_json::to_string(&store) {
+                        ctrl.eval_js(format!(
+                            "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                        ));
+                    }
+                    let c = ctrl.clone();
+                    let fid = feed.id;
+                    ctrl.rt.spawn(async move {
+                        if let Ok(updated) = c.engine.refresh_rss_feed(Some(&fid)).await {
+                            if let Ok(json_rss) = serde_json::to_string(&updated) {
+                                c.eval_js(format!(
+                                    "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                                ));
+                            }
+                        }
+                        c.push_state();
+                    });
+                }
+                Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+            }
+        }
+        "remove_rss_feed" => {
+            let id = msg.payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            match ctrl.engine.remove_rss_feed(id) {
+                Ok(()) => {
+                    let store = ctrl.engine.get_rss_store();
+                    if let Ok(json_rss) = serde_json::to_string(&store) {
+                        ctrl.eval_js(format!(
+                            "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                        ));
+                    }
+                }
+                Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+            }
+        }
+        "toggle_rss_feed" => {
+            let id = msg.payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let enabled = msg
+                .payload
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            match ctrl.engine.toggle_rss_feed(id, enabled) {
+                Ok(()) => {
+                    let store = ctrl.engine.get_rss_store();
+                    if let Ok(json_rss) = serde_json::to_string(&store) {
+                        ctrl.eval_js(format!(
+                            "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                        ));
+                    }
+                }
+                Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+            }
+        }
+        "refresh_rss" => {
+            let id = msg
+                .payload
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                match c.engine.refresh_rss_feed(id.as_deref()).await {
+                    Ok(store) => {
+                        if let Ok(json_rss) = serde_json::to_string(&store) {
+                            c.eval_js(format!(
+                                "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                            ));
+                        }
+                    }
+                    Err(err) => c.send_toast("error", format!("{err:#}")),
+                }
+                c.push_state();
+            });
+        }
+        "save_rss_rule" => {
+            match serde_json::from_value::<RssAutoRule>(msg.payload) {
+                Ok(rule) => match ctrl.engine.update_rss_rule(rule) {
+                    Ok(_) => {
+                        let store = ctrl.engine.get_rss_store();
+                        if let Ok(json_rss) = serde_json::to_string(&store) {
+                            ctrl.eval_js(format!(
+                                "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                            ));
+                        }
+                    }
+                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+                },
+                Err(err) => ctrl.send_toast("error", format!("Invalid RSS rule: {err}")),
+            }
+        }
+        "remove_rss_rule" => {
+            let id = msg.payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            match ctrl.engine.remove_rss_rule(id) {
+                Ok(()) => {
+                    let store = ctrl.engine.get_rss_store();
+                    if let Ok(json_rss) = serde_json::to_string(&store) {
+                        ctrl.eval_js(format!(
+                            "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                        ));
+                    }
+                }
+                Err(err) => ctrl.send_toast("error", format!("{err:#}")),
+            }
+        }
+        "download_rss_item" => {
+            let feed_id = msg
+                .payload
+                .get("feed_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let guid = msg
+                .payload
+                .get("guid")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                match c.engine.download_rss_item(&feed_id, &guid).await {
+                    Ok(_) => {
+                        let store = c.engine.get_rss_store();
+                        if let Ok(json_rss) = serde_json::to_string(&store) {
+                            c.eval_js(format!(
+                                "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                            ));
+                        }
+                        let txt = if c.lang() == "ru" {
+                            "Торрент из RSS добавлен"
+                        } else {
+                            "RSS item added"
+                        };
+                        c.send_toast("success", txt);
+                    }
+                    Err(err) => c.send_toast("error", format!("{err:#}")),
+                }
+                c.push_state();
+            });
+        }
+        "list_network_interfaces" => {
+            let c = ctrl.clone();
+            ctrl.rt.spawn_blocking(move || {
+                let ifaces = c.engine.list_network_interfaces();
+                if let Ok(json_ifaces) = serde_json::to_string(&ifaces) {
+                    c.eval_js(format!(
+                        "window.__stormNetworkInterfaces && window.__stormNetworkInterfaces({json_ifaces});"
+                    ));
+                }
+            });
+        }
+        "diagnose_port" => {
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let res = c.engine.diagnose_port().await;
+                if let Ok(json_res) = serde_json::to_string(&res) {
+                    c.eval_js(format!(
+                        "window.__stormPortCheckResult && window.__stormPortCheckResult({json_res});"
+                    ));
+                }
+                c.push_state();
+            });
+        }
+        "reset_lifetime_stats" => {
+            ctrl.engine.reset_lifetime_stats();
+            ctrl.push_state();
+        }
+        "toggle_floating_widget" => {
+            let explicit = msg.payload.get("enabled").and_then(|v| v.as_bool());
+            let (next_enabled, updated_settings) = {
+                let mut s = ctrl
+                    .engine
+                    .settings
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                let next = explicit.unwrap_or(!s.floating_widget_enabled);
+                s.floating_widget_enabled = next;
+                (next, s.clone())
+            };
+            ctrl.widget.set_visible(next_enabled);
+            ctrl.engine.set_floating_widget_visible(next_enabled);
+            if next_enabled {
+                ctrl.widget
+                    .update(ctrl.engine.build_floating_widget_snapshot());
+            }
+            ctrl.rt.spawn_blocking(move || {
+                let _ = storage::save_settings(&updated_settings);
+            });
+            ctrl.push_state();
+        }
+        "export_full_backup" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-export-backup".to_string())
+                .spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("storm_torrent_backup.zip")
+                        .add_filter("ZIP Archive", &["zip"])
+                        .save_file()
+                    {
+                        match c.engine.export_full_backup(&path) {
+                            Ok(summary) => {
+                                let payload = json!({
+                                    "ok": true,
+                                    "action": "export",
+                                    "path": path.to_string_lossy().to_string(),
+                                    "summary": summary,
+                                });
+                                c.eval_js(format!(
+                                    "window.__stormBackupResult && window.__stormBackupResult({payload});"
+                                ));
+                                let txt = if c.lang() == "ru" {
+                                    format!(
+                                        "Резервная копия создана ({} файлов)",
+                                        summary.files_count
+                                    )
+                                } else {
+                                    format!("Backup exported ({} files)", summary.files_count)
+                                };
+                                c.send_toast("success", txt);
+                            }
+                            Err(err) => c.send_toast("error", format!("{err:#}")),
+                        }
+                    }
+                })
+                .ok();
+        }
+        "import_full_backup" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-import-backup".to_string())
+                .spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("ZIP Archive", &["zip"])
+                        .pick_file()
+                    {
+                        match c.engine.import_full_backup(&path) {
+                            Ok(summary) => {
+                                let snap = c
+                                    .engine
+                                    .settings
+                                    .read()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .clone();
+                                c.tray.update_theme(&snap.theme, &snap.accent);
+                                c.tray.update_language(&snap.language);
+                                c.tray.update_alt_speed_active(snap.alt_speed_enabled);
+                                c.widget.set_visible(snap.floating_widget_enabled);
+                                c.engine
+                                    .set_floating_widget_visible(snap.floating_widget_enabled);
+                                if snap.floating_widget_enabled {
+                                    c.widget
+                                        .update(c.engine.build_floating_widget_snapshot());
+                                }
+                                let _ = c.proxy.send_event(UserEvent::ApplyAppearance {
+                                    theme: snap.theme.clone(),
+                                });
+                                let payload = json!({
+                                    "ok": true,
+                                    "action": "import",
+                                    "path": path.to_string_lossy().to_string(),
+                                    "summary": summary,
+                                });
+                                c.eval_js(format!(
+                                    "window.__stormBackupResult && window.__stormBackupResult({payload});"
+                                ));
+                                let txt = if c.lang() == "ru" {
+                                    format!(
+                                        "Резервная копия восстановлена ({} файлов)",
+                                        summary.files_count
+                                    )
+                                } else {
+                                    format!("Backup restored ({} files)", summary.files_count)
+                                };
+                                c.send_toast("success", txt);
+                                c.push_state();
+                            }
+                            Err(err) => c.send_toast("error", format!("{err:#}")),
+                        }
+                    }
+                })
+                .ok();
+        }
+        "save_table_columns" => {
+            let cols_val = msg
+                .payload
+                .get("columns")
+                .cloned()
+                .unwrap_or(msg.payload);
+            if let Ok(cols) = serde_json::from_value::<Vec<TableColumnConfig>>(cols_val) {
+                if !cols.is_empty() {
+                    let snapshot = {
+                        let mut s = ctrl
+                            .engine
+                            .settings
+                            .write()
+                            .unwrap_or_else(|e| e.into_inner());
+                        s.table_columns = cols;
+                        s.clone()
+                    };
+                    ctrl.rt.spawn_blocking(move || {
+                        let _ = storage::save_settings(&snapshot);
+                    });
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -2134,6 +2853,20 @@ fn main() {
     ));
     tray.update_alt_speed_active(settings.alt_speed_enabled);
 
+    let widget_proxy = proxy.clone();
+    let widget = Arc::new(FloatingWidgetHandle::spawn_with_visibility(
+        settings.floating_widget_x,
+        settings.floating_widget_y,
+        settings.floating_widget_enabled,
+        Arc::new(move |action| {
+            let _ = widget_proxy.send_event(UserEvent::Widget(action));
+        }),
+    ));
+    engine.set_floating_widget_visible(widget.is_visible());
+    if widget.is_visible() {
+        widget.update(engine.build_floating_widget_snapshot());
+    }
+
     let tb_proxy = proxy.clone();
     engine.set_taskbar_callback(Arc::new(move |done, total, state, tip| {
         let _ = tb_proxy.send_event(UserEvent::TaskbarUpdate {
@@ -2189,6 +2922,7 @@ fn main() {
         rt: Arc::clone(&rt),
         proxy: proxy.clone(),
         tray: Arc::clone(&tray),
+        widget: Arc::clone(&widget),
         web: Arc::clone(&web),
         ui_ready: Arc::clone(&ui_ready),
         resize_save_gen: Arc::clone(&resize_save_gen),
@@ -2262,17 +2996,22 @@ fn main() {
         .build(&window)
         .expect("Failed to build WebView2");
 
-    // Subscribe to engine state broadcasts and push when window is visible
+    // Subscribe to engine state broadcasts: push to WebView when visible & update floating widget when shown
     let sub_engine = Arc::clone(&engine);
     let sub_proxy = proxy.clone();
+    let sub_widget = Arc::clone(&widget);
     rt.spawn(async move {
         let mut rx = sub_engine.subscribe();
+        let mut last_widget_update = Instant::now() - Duration::from_secs(5);
         loop {
             match rx.recv().await {
-                Ok(()) => {
-                    let _ = sub_proxy.send_event(UserEvent::StateDirty);
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if sub_widget.is_visible()
+                        && last_widget_update.elapsed() >= Duration::from_millis(900)
+                    {
+                        last_widget_update = Instant::now();
+                        sub_widget.update(sub_engine.build_floating_widget_snapshot());
+                    }
                     let _ = sub_proxy.send_event(UserEvent::StateDirty);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -2318,7 +3057,12 @@ fn main() {
                 event: WindowEvent::Focused(true),
                 ..
             } => {
-                if !is_visible && window.is_visible() {
+                let win_showing = window.is_visible() && !window.is_minimized();
+                let stale = last_push
+                    .lock()
+                    .map(|g| g.elapsed() >= Duration::from_secs(1))
+                    .unwrap_or(true);
+                if win_showing && (!is_visible || stale) {
                     is_visible = true;
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
                     push_state_and_selected_detail(
@@ -2427,14 +3171,8 @@ fn main() {
                         "window.__stormSetHidden && window.__stormSetHidden(true);",
                     );
                 } else {
-                    {
-                        let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
-                        let _ = storage::save_settings(&s);
-                    }
-                    {
-                        let m = ctrl.engine.meta.read().unwrap_or_else(|e| e.into_inner());
-                        let _ = storage::save_meta_store(&m);
-                    }
+                    ctrl.engine.graceful_shutdown();
+                    ctrl.widget.close();
                     ctrl.tray.destroy();
                     *control_flow = ControlFlow::Exit;
                 }
@@ -2553,10 +3291,9 @@ fn main() {
                     apply_dwm_attributes(win_hwnd, &theme);
                 }
                 UserEvent::StateDirty => {
-                    if !(is_visible || window.is_visible()) {
+                    if !is_visible || !window.is_visible() || window.is_minimized() {
                         return;
                     }
-                    is_visible = true;
                     let should_push = {
                         let mut guard = last_push.lock().unwrap_or_else(|e| e.into_inner());
                         if guard.elapsed() >= Duration::from_millis(250) {
@@ -2576,10 +3313,9 @@ fn main() {
                     }
                 }
                 UserEvent::PushStateNow => {
-                    if !(is_visible || window.is_visible()) {
+                    if !is_visible || !window.is_visible() || window.is_minimized() {
                         return;
                     }
-                    is_visible = true;
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
                     push_state_and_selected_detail(
@@ -2681,16 +3417,68 @@ fn main() {
                         let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
                     }
                 },
+                UserEvent::Widget(action) => match action {
+                    FloatingWidgetAction::RestoreMainWindow => {
+                        let _ = ctrl.proxy.send_event(UserEvent::ShowWindow);
+                    }
+                    FloatingWidgetAction::TogglePauseResumeAll => {
+                        let c = ctrl.clone();
+                        ctrl.rt.spawn(async move {
+                            let snap = c.engine.build_floating_widget_snapshot();
+                            if snap.active_count > 0 {
+                                let _ = c.engine.pause(&["all".to_string()]).await;
+                            } else {
+                                let _ = c.engine.resume(&["all".to_string()]).await;
+                            }
+                            if c.widget.is_visible() {
+                                c.widget.update(c.engine.build_floating_widget_snapshot());
+                            }
+                            c.push_state();
+                        });
+                    }
+                    FloatingWidgetAction::HideWidget => {
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            s.floating_widget_enabled = false;
+                            s.clone()
+                        };
+                        ctrl.widget.set_visible(false);
+                        ctrl.engine.set_floating_widget_visible(false);
+                        ctrl.rt.spawn_blocking(move || {
+                            let _ = storage::save_settings(&updated);
+                        });
+                        ctrl.push_state();
+                    }
+                    FloatingWidgetAction::PositionChanged(x, y) => {
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_x == Some(x) && s.floating_widget_y == Some(y) {
+                                None
+                            } else {
+                                s.floating_widget_x = Some(x);
+                                s.floating_widget_y = Some(y);
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                    }
+                },
                 UserEvent::ExitApp => {
                     is_quitting_from_tray = true;
-                    {
-                        let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
-                        let _ = storage::save_settings(&s);
-                    }
-                    {
-                        let m = ctrl.engine.meta.read().unwrap_or_else(|e| e.into_inner());
-                        let _ = storage::save_meta_store(&m);
-                    }
+                    ctrl.engine.graceful_shutdown();
+                    ctrl.widget.close();
                     ctrl.tray.destroy();
                     *control_flow = ControlFlow::Exit;
                 }

@@ -412,6 +412,16 @@ fn build_router(state: Arc<WebState>) -> Router {
             "/api/storm/stream-file/{hash}/{file_idx}",
             get(storm_stream_file),
         )
+        .route("/api/storm/stats", get(storm_stats))
+        .route(
+            "/api/storm/network/interfaces",
+            get(storm_network_interfaces),
+        )
+        .route(
+            "/api/storm/network/port-check",
+            get(storm_network_port_check).post(storm_network_port_check),
+        )
+        .route("/api/storm/rss", get(storm_rss))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BODY_BYTES))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -961,9 +971,16 @@ fn matches_qbit_filter(t: &TorrentView, filter: &str) -> bool {
         "" | "all" => true,
         "downloading" => matches!(
             t.state.as_str(),
-            "downloading" | "stalledDL" | "metaDL" | "queuedDL" | "checking"
+            "downloading"
+                | "forcedDL"
+                | "stalledDL"
+                | "metaDL"
+                | "queuedDL"
+                | "checking"
+                | "checkingDL"
+                | "checkingResumeData"
         ),
-        "seeding" => matches!(t.state.as_str(), "uploading" | "stalledUP"),
+        "seeding" => matches!(t.state.as_str(), "uploading" | "forcedUP" | "stalledUP"),
         "completed" => t.progress >= 1.0 - f64::EPSILON || t.completed_on > 0,
         "paused" | "stopped" => matches!(t.state.as_str(), "pausedDL" | "pausedUP"),
         "active" => t.dl_speed_bps > 0 || t.up_speed_bps > 0,
@@ -1381,6 +1398,7 @@ fn build_qbit_add_req(fields: &HashMap<String, String>) -> (Vec<String>, AddTorr
         add_to_top_of_queue,
         renamed_files: HashMap::new(),
         file_priorities: HashMap::new(),
+        web_seeds: Vec::new(),
     };
     (urls, req)
 }
@@ -1723,7 +1741,7 @@ async fn qbit_torrents_set_force_start(
         form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
     );
     let value = form.get("value").is_some_and(|v| parse_bool_str(v));
-    state.engine.set_force_start(&hashes, value);
+    state.engine.set_force_start(&hashes, value).await;
     (StatusCode::OK, "").into_response()
 }
 
@@ -2475,7 +2493,7 @@ async fn storm_action(
             Ok(serde_json::json!({ "ok": true }))
         }
         "set_force_start" => {
-            state.engine.set_force_start(&hashes, payload.value);
+            state.engine.set_force_start(&hashes, payload.value).await;
             Ok(serde_json::json!({ "ok": true }))
         }
         "set_sequential" => {
@@ -2828,6 +2846,79 @@ fn guess_mime_type(file_name: &str) -> &'static str {
     }
 }
 
+async fn storm_stats(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let stats = state.engine.get_lifetime_stats();
+    let flags = state.engine.get_runtime_flags();
+    Json(serde_json::json!({
+        "ok": true,
+        "lifetime_stats": stats,
+        "runtime_flags": flags,
+    }))
+    .into_response()
+}
+
+async fn storm_network_interfaces(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let engine = Arc::clone(&state.engine);
+    let interfaces = tokio::task::spawn_blocking(move || engine.list_network_interfaces())
+        .await
+        .unwrap_or_default();
+    Json(serde_json::json!({
+        "ok": true,
+        "interfaces": interfaces,
+    }))
+    .into_response()
+}
+
+async fn storm_network_port_check(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let result = state.engine.diagnose_port().await;
+    Json(serde_json::json!({
+        "ok": true,
+        "result": result,
+    }))
+    .into_response()
+}
+
+async fn storm_rss(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let store = state.engine.get_rss_store();
+    Json(serde_json::json!({
+        "ok": true,
+        "rss": store,
+    }))
+    .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2845,7 +2936,7 @@ mod tests {
     #[test]
     fn compact_state_for_stream_strips_qr_and_icon_only() {
         let state = FullAppState {
-            version: "1.3.0".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             settings: AppSettings::default(),
             torrents: Vec::new(),
             categories: Vec::new(),
@@ -2871,6 +2962,7 @@ mod tests {
             app_icon_data_uri: "data:image/png;base64,AAA".to_string(),
             completed_event_seq: 0,
             last_completed_name: None,
+            ..Default::default()
         };
         assert!(state.web_qr_svg.is_some());
         let compacted = compact_state_for_stream(state);

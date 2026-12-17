@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 1.3.0</title>
+  <title>STORM TORRENT 2.0.0</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -380,6 +380,645 @@
       white-space: nowrap;
       flex-shrink: 0;
     }
+
+    @layer storm-v2-base {
+      .runtime-badges-bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-right: 4px;
+        -webkit-app-region: no-drag;
+      }
+      .runtime-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 999px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: filter 0.15s ease, transform 0.12s ease;
+      }
+      .runtime-pill:hover { filter: brightness(1.12); }
+      .runtime-pill.is-game {
+        border-color: rgba(168, 85, 247, 0.55);
+        background: rgba(168, 85, 247, 0.18);
+        color: #d8b4fe;
+      }
+      .runtime-pill.is-vpn-alert {
+        border-color: rgba(244, 63, 94, 0.6);
+        background: rgba(244, 63, 94, 0.2);
+        color: #fda4af;
+      }
+      .runtime-pill.is-disk-alert {
+        border-color: rgba(245, 158, 11, 0.6);
+        background: rgba(245, 158, 11, 0.2);
+        color: #fcd34d;
+      }
+      .runtime-pill.is-sched {
+        border-color: rgba(56, 189, 248, 0.55);
+        background: rgba(56, 189, 248, 0.18);
+        color: #7dd3fc;
+      }
+      body.theme-day .runtime-pill.is-game { color: #6b21a8; }
+      body.theme-day .runtime-pill.is-vpn-alert { color: #be123c; }
+      body.theme-day .runtime-pill.is-disk-alert { color: #b45309; }
+      body.theme-day .runtime-pill.is-sched { color: #0369a1; }
+
+      .state-badge.state-checking {
+        border-color: rgba(245, 158, 11, 0.5);
+        background: rgba(245, 158, 11, 0.16);
+        color: #fbbf24;
+      }
+      .state-badge.state-forced {
+        border-color: rgba(168, 85, 247, 0.58);
+        background: rgba(168, 85, 247, 0.2);
+        color: #e9d5ff;
+      }
+      body.theme-day .state-badge.state-checking { color: #b45309; }
+      body.theme-day .state-badge.state-forced { color: #6b21a8; }
+
+      .col-picker-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+      .col-picker-popover {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        z-index: 260;
+        width: 240px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-solid);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .col-picker-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text);
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--border);
+      }
+      .col-picker-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 290px;
+        overflow-y: auto;
+      }
+      .col-picker-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--text);
+        cursor: pointer;
+        padding: 3px 4px;
+        border-radius: 6px;
+      }
+      .col-picker-item:hover { background: var(--hover); }
+
+      .torrent-table.resizable-table {
+        table-layout: fixed;
+        width: max-content;
+        min-width: 100%;
+      }
+      .torrent-table th {
+        position: relative;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        user-select: none;
+      }
+      .torrent-table td {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .col-resizer {
+        position: absolute;
+        top: 2px;
+        right: 0;
+        bottom: 2px;
+        width: 7px;
+        cursor: col-resize;
+        z-index: 4;
+      }
+      .col-resizer::after {
+        content: "";
+        position: absolute;
+        top: 20%;
+        bottom: 20%;
+        right: 2px;
+        width: 2px;
+        border-radius: 2px;
+        background: transparent;
+        transition: background 0.14s ease;
+      }
+      th:hover .col-resizer::after,
+      .col-resizer.is-resizing::after {
+        background: var(--accent);
+      }
+
+      /* Hierarchical File Tree */
+      .files-toolbar-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .files-toolbar-row .storm-input {
+        flex: 1;
+        min-width: 180px;
+      }
+      .tree-folder-row {
+        display: grid;
+        grid-template-columns: auto minmax(160px, 1fr) 110px 120px 126px auto;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+        font-size: 12px;
+      }
+      .tree-folder-main {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .tree-chevron-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
+      }
+      .tree-chevron-btn:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+      .tree-chevron-btn.expanded svg {
+        transform: rotate(90deg);
+      }
+      .tree-folder-name {
+        font-weight: 700;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tree-folder-count {
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .file-row-ext.tree-file-row {
+        grid-template-columns: auto minmax(160px, 1fr) 86px 120px 126px auto;
+      }
+      .file-row-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        justify-content: flex-end;
+      }
+      .tree-show-more-btn {
+        width: 100%;
+        justify-content: center;
+        margin-top: 2px;
+      }
+
+      /* Web Seeds Section */
+      .web-seeds-section {
+        margin-top: 14px;
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .web-seeds-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .web-seeds-title {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .web-seeds-add-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .web-seeds-add-row .storm-input {
+        flex: 1;
+        height: 34px;
+      }
+      .web-seeds-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .web-seed-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 10px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        font-size: 12px;
+      }
+      .web-seed-url {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-family: var(--mono-family);
+        color: var(--text);
+      }
+      .web-seed-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .tracker-row-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        justify-content: flex-end;
+      }
+
+      /* Shared Scrollable Modal Body */
+      .modal-body-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 14px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .creator-progress-box {
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .creator-progress-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      /* RSS Modal */
+      .rss-modal-body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 290px minmax(0, 1fr);
+        gap: 14px;
+        padding: 14px 18px;
+        overflow: hidden;
+      }
+      .rss-sidebar-col,
+      .rss-main-col {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .rss-list-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .rss-feed-card {
+        padding: 8px 10px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease;
+      }
+      .rss-feed-card:hover { background: var(--hover); }
+      .rss-feed-card.active {
+        border-color: var(--accent);
+        background: rgba(var(--accent-rgb), 0.14);
+      }
+      .rss-feed-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .rss-feed-name {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .rss-feed-meta {
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .rss-tabs-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 8px;
+      }
+      .rss-item-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+      .rss-item-info {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .rss-item-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .rss-item-meta {
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .rss-rule-card {
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .rss-rule-editor {
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .rss-feeds-checkwrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+
+      /* Lifetime Stats Modal */
+      .stats-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .stats-kpi-box {
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .stats-kpi-lbl {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .stats-kpi-val {
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--text);
+      }
+      .stats-kpi-sub {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .stats-chart-wrap {
+        height: 220px;
+        position: relative;
+        padding: 10px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--bg-2);
+      }
+      .stats-chart-wrap canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .stats-cat-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .stats-cat-row {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .stats-cat-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+      }
+      .stats-cat-track {
+        height: 7px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        overflow: hidden;
+      }
+      .stats-cat-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--accent), #10b981);
+      }
+
+      /* 7x24 Schedule Grid */
+      .schedule-brush-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .schedule-brushes {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .sched-brush-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .sched-brush-btn.active {
+        border-color: var(--accent);
+        color: var(--text);
+        box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.25);
+      }
+      .sched-swatch {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        display: inline-block;
+      }
+      .sched-swatch.m0 { background: rgba(148, 163, 184, 0.28); }
+      .sched-swatch.m1 { background: #38bdf8; }
+      .sched-swatch.m2 { background: #f43f5e; }
+      .sched-swatch.m3 { background: #10b981; }
+      .schedule-grid-wrap {
+        overflow-x: auto;
+        user-select: none;
+        touch-action: none;
+      }
+      .schedule-grid {
+        display: grid;
+        grid-template-columns: 36px repeat(24, minmax(16px, 1fr));
+        gap: 2px;
+        align-items: center;
+      }
+      .sched-hour-hdr {
+        font-size: 9.5px;
+        color: var(--muted);
+        text-align: center;
+        font-family: var(--mono-family);
+      }
+      .sched-day-lbl {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted);
+        padding-right: 4px;
+      }
+      .sched-cell {
+        height: 18px;
+        border-radius: 4px;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        cursor: crosshair;
+        transition: transform 0.08s ease;
+      }
+      .sched-cell:hover { transform: scale(1.1); z-index: 2; }
+      .sched-cell[data-mode="0"] { background: rgba(148, 163, 184, 0.16); }
+      .sched-cell[data-mode="1"] { background: rgba(56, 189, 248, 0.72); border-color: rgba(56, 189, 248, 0.9); }
+      .sched-cell[data-mode="2"] { background: rgba(244, 63, 94, 0.72); border-color: rgba(244, 63, 94, 0.9); }
+      .sched-cell[data-mode="3"] { background: rgba(16, 185, 129, 0.75); border-color: rgba(16, 185, 129, 0.95); }
+
+      /* Port Diagnostics & Opacity Slider */
+      .port-check-card {
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 12px;
+      }
+      .range-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .range-row input[type="range"] {
+        flex: 1;
+        accent-color: var(--accent);
+      }
+    }
   </style>
 </head>
 <body class="theme-midnight">
@@ -398,7 +1037,7 @@
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 1.3.0</span>
+        <span class="title-text" id="titleText">STORM TORRENT 2.0.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -409,12 +1048,14 @@
       <div class="titlebar-drag" data-drag-region></div>
 
       <div class="titlebar-actions">
+        <div class="runtime-badges-bar" id="runtimeBadgesBar"></div>
+
         <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">1.3.0</span>
+          <span id="updatePillText">2.0.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -434,6 +1075,13 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="3"/>
             <path d="M9 3v18"/>
+          </svg>
+        </button>
+
+        <button class="tb-icon-btn" id="btnToggleMiniWidget" type="button" title="Мини-виджет">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+            <rect x="11" y="10" width="7" height="6" rx="1.2"/>
           </svg>
         </button>
 
@@ -594,6 +1242,10 @@
               <span data-i18n="session_free_space">Свободно на диске</span>
               <strong id="healthDiskFree" class="tabular">0 ГБ</strong>
             </div>
+            <div class="sidebar-status-row disk-io-stat">
+              <span id="lblSideDiskIo">Диск I/O</span>
+              <strong id="sideDiskIo" class="tabular">R: 0 Б/с / W: 0 Б/с</strong>
+            </div>
             <button class="minerva-footer-pill" id="sidebarMinervaPill" type="button">
               <span class="minerva-footer-left">
                 <span class="minerva-dot" id="sidebarMinervaDot"></span>
@@ -665,6 +1317,33 @@
                 </svg>
                 <span data-i18n="remove_torrent">Удалить</span>
               </button>
+
+              <span class="toolbar-divider"></span>
+
+              <button class="btn-3d btn-ghost btn-sm" id="btnOpenCreator" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <path d="M12 12v6M9 15h6"/>
+                </svg>
+                <span id="lblBtnOpenCreator">Создать торрент</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnOpenRss" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 11a9 9 0 0 1 9 9"/>
+                  <path d="M4 4a16 16 0 0 1 16 16"/>
+                  <circle cx="5" cy="19" r="1.5"/>
+                </svg>
+                <span id="lblBtnOpenRss">RSS</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnOpenStats" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="20" x2="18" y2="10"/>
+                  <line x1="12" y1="20" x2="12" y2="4"/>
+                  <line x1="6" y1="20" x2="6" y2="14"/>
+                </svg>
+                <span id="lblBtnOpenStats">Статистика</span>
+              </button>
             </div>
 
             <div class="toolbar-group">
@@ -714,6 +1393,23 @@
                   </svg>
                   <span data-i18n="view_table">Таблица</span>
                 </button>
+              </div>
+
+              <div class="col-picker-wrap hidden" id="tableColumnsWrap">
+                <button class="btn-3d btn-ghost btn-sm" id="btnTableColumns" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2"/>
+                    <path d="M9 4v16M15 4v16"/>
+                  </svg>
+                  <span id="lblTableColumnsBtn">Колонки</span>
+                </button>
+                <div class="col-picker-popover hidden" id="colPickerPopover">
+                  <div class="col-picker-head">
+                    <span id="lblColPickerTitle">Колонки таблицы</span>
+                    <button class="btn-3d btn-ghost btn-sm" id="btnResetTableColumns" type="button">Сбросить</button>
+                  </div>
+                  <div class="col-picker-list" id="colPickerList"></div>
+                </div>
               </div>
 
               <button class="speed-limit-pill" id="btnToggleGraph" type="button">
@@ -826,21 +1522,9 @@
           <section id="torrentContainer">
             <div class="torrent-list" id="torrentCardsList"></div>
             <div class="torrent-table-wrap hidden" id="torrentTableWrap">
-              <table class="torrent-table">
+              <table class="torrent-table resizable-table" id="torrentTable">
                 <thead id="torrentTableHead">
-                  <tr>
-                    <th class="sortable" data-sort="name" data-col-sort="name"><span data-i18n="col_name">Название</span><span class="sort-arrow" aria-hidden="true"></span></th>
-                    <th class="num sortable" data-sort="size" data-col-sort="size"><span data-i18n="col_size">Размер</span><span class="sort-arrow" aria-hidden="true"></span></th>
-                    <th class="sortable" data-sort="progress" data-col-sort="progress"><span data-i18n="col_progress">Прогресс</span><span class="sort-arrow" aria-hidden="true"></span></th>
-                    <th data-i18n="col_status">Состояние</th>
-                    <th class="num sortable" data-sort="dl_speed" data-col-sort="dl_speed"><span data-i18n="col_download_speed">Скорость загрузки</span><span class="sort-arrow" aria-hidden="true"></span></th>
-                    <th class="num sortable" data-sort="ul_speed" data-col-sort="ul_speed"><span data-i18n="col_upload_speed">Скорость отдачи</span><span class="sort-arrow" aria-hidden="true"></span></th>
-                    <th class="num" data-i18n="col_eta">Осталось времени</th>
-                    <th class="num" data-i18n="col_peers">Пиры</th>
-                    <th class="num" data-i18n="col_seeds">Сиды</th>
-                    <th class="num sortable" data-sort="ratio" data-col-sort="ratio"><span data-i18n="col_ratio">Коэффициент</span><span class="sort-arrow" aria-hidden="true"></span></th>
-                    <th class="num" data-i18n="col_actions">Действия</th>
-                  </tr>
+                  <tr></tr>
                 </thead>
                 <tbody id="torrentTableBody"></tbody>
               </table>
@@ -993,7 +1677,13 @@
 
             <!-- Files -->
             <div class="details-pane" id="paneFiles">
-              <div class="file-filter-row" id="detailFileFilterRow">
+              <div class="file-filter-row files-toolbar-row" id="detailFileFilterRow">
+                <div class="files-view-toggle" id="detailFilesViewToggle">
+                  <button class="is-active" id="btnDetailFilesTree" type="button">Дерево</button>
+                  <button id="btnDetailFilesList" type="button">Список</button>
+                </div>
+                <button class="btn-3d btn-ghost btn-sm" id="btnDetailFilesExpandAll" type="button">Развернуть все</button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnDetailFilesCollapseAll" type="button">Свернуть все</button>
                 <input class="storm-input" id="detailFileFilterInput" type="text" placeholder="Поиск файлов в раздаче..."/>
                 <button class="btn-3d btn-ghost btn-sm" id="btnDetailSelectFiltered" type="button" data-i18n="select_filtered">Выбрать найденные</button>
                 <button class="btn-3d btn-ghost btn-sm" id="btnDetailDeselectFiltered" type="button" data-i18n="deselect_filtered">Снять найденные</button>
@@ -1023,6 +1713,13 @@
                   </svg>
                   <span id="lblBoostTrackers">Ускорить публичными трекерами</span>
                 </button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnRefreshTrackerList" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                    <polyline points="21 3 21 9 15 9"/>
+                  </svg>
+                  <span id="lblRefreshTrackerList">Обновить список трекеров</span>
+                </button>
                 <input class="storm-input" id="inpAddTracker" type="text" placeholder="udp://tracker.opentrackr.org:1337/announce"/>
                 <button class="btn-3d btn-ghost btn-sm" id="btnAddTracker" type="button" data-i18n="btn_add">Добавить</button>
               </div>
@@ -1035,10 +1732,23 @@
                     <th class="num" data-i18n="tracker_peers">Пиры</th>
                     <th data-i18n="tracker_next_announce">Следующий анонс</th>
                     <th id="thTrackerMessage">Сообщение</th>
+                    <th class="num" id="thTrackerActions" data-i18n="col_actions">Действия</th>
                   </tr>
                 </thead>
                 <tbody id="detailTrackersBody"></tbody>
               </table>
+
+              <div class="web-seeds-section" id="detailWebSeedsSection">
+                <div class="web-seeds-head">
+                  <span class="web-seeds-title" id="lblWebSeedsTitle">Веб-сиды (HTTP/HTTPS)</span>
+                  <span class="pill-tag tabular" id="detailWebSeedsCount">0</span>
+                </div>
+                <div class="web-seeds-add-row">
+                  <input class="storm-input" id="inpAddWebSeed" type="text" placeholder="https://cdn.example.com/files/"/>
+                  <button class="btn-3d btn-ghost btn-sm" id="btnAddWebSeed" type="button" data-i18n="btn_add">Добавить</button>
+                </div>
+                <div class="web-seeds-list" id="detailWebSeedsList"></div>
+              </div>
             </div>
 
             <!-- Peers -->
@@ -1586,13 +2296,14 @@
       </div>
 
       <div class="settings-tabs" id="settingsTabs">
-        <button class="settings-tab active" data-stab="appearance" type="button" data-i18n="stab_appearance">Оформление</button>
-        <button class="settings-tab" data-stab="downloads" type="button" data-i18n="stab_downloads">Загрузки</button>
-        <button class="settings-tab" data-stab="speed" type="button" data-i18n="stab_speed">Скорость и очередь</button>
-        <button class="settings-tab" data-stab="network" type="button" data-i18n="stab_network">Сеть</button>
-        <button class="settings-tab" data-stab="mobile" type="button" data-i18n="stab_mobile">Мобильный доступ и веб</button>
-        <button class="settings-tab" data-stab="minerva" type="button" data-i18n="stab_minerva">STORM MINERVA</button>
-        <button class="settings-tab" data-stab="system" type="button" data-i18n="stab_system">Система</button>
+        <button class="settings-tab active" data-stab="appearance" data-settings-tab="appearance" type="button" data-i18n="stab_appearance">Оформление</button>
+        <button class="settings-tab" data-stab="downloads" data-settings-tab="downloads" type="button" data-i18n="stab_downloads">Загрузки</button>
+        <button class="settings-tab" data-stab="speed" data-settings-tab="speed" type="button" data-i18n="stab_speed">Скорость и очередь</button>
+        <button class="settings-tab" data-stab="automation" data-settings-tab="automation" type="button" id="tabBtnAutomation">Автоматизация</button>
+        <button class="settings-tab" data-stab="network" data-settings-tab="network" type="button" data-i18n="stab_network">Сеть</button>
+        <button class="settings-tab" data-stab="mobile" data-settings-tab="mobile" type="button" data-i18n="stab_mobile">Мобильный доступ и веб</button>
+        <button class="settings-tab" data-stab="minerva" data-settings-tab="minerva" type="button" data-i18n="stab_minerva">STORM MINERVA</button>
+        <button class="settings-tab" data-stab="system" data-settings-tab="system" type="button" data-i18n="stab_system">Система</button>
       </div>
 
       <div class="settings-panels-scroll">
@@ -1854,7 +2565,106 @@
           </div>
         </div>
 
-        <!-- 4. Network & BitTorrent -->
+        <!-- 4. Automation (Game Mode, 7x24 Schedule Grid, Post-Download Actions, Disk Guard) -->
+        <div class="settings-panel" id="stabAutomation">
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <span class="sys-status-title" id="lblGameModeTitle">Игровой режим</span>
+              <span class="pill-tag" id="badgeGameModeLive">Выключено</span>
+            </div>
+            <div class="settings-grid">
+              <label class="toggle-label">
+                <input type="checkbox" id="setGameModeEnabled"/>
+                <span id="lblGameModeEnabled">Включить игровой режим</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setGameModeFullscreen"/>
+                <span id="lblGameModeFullscreen">Автоопределение полноэкранных приложений</span>
+              </label>
+            </div>
+            <div class="form-row-3">
+              <div class="form-row">
+                <label class="form-label" id="lblGameModeAction">Действие при запуске игры</label>
+                <select class="storm-select" id="setGameModeAction">
+                  <option value="limit" id="optGameModeLimit">Снизить скорость</option>
+                  <option value="pause" id="optGameModePause">Пауза</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" id="lblGameModeDl">Лимит загрузки (КБ/с)</label>
+                <input class="storm-input" id="setGameModeDlLimit" type="number" min="0"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" id="lblGameModeUl">Лимит отдачи (КБ/с)</label>
+                <input class="storm-input" id="setGameModeUlLimit" type="number" min="0"/>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblGameModeProcesses">Игровые процессы (через запятую или с новой строки)</label>
+              <textarea class="storm-textarea" id="setGameModeProcesses" style="min-height:70px;" placeholder="cs2.exe, dota2.exe, Cyberpunk2077.exe"></textarea>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="setScheduleGridEnabled"/>
+                <span class="sys-status-title" id="lblScheduleGridTitle">Планировщик скорости 7x24</span>
+              </label>
+              <span class="pill-tag" id="badgeScheduleModeLive">Обычный</span>
+            </div>
+            <div class="schedule-brush-bar">
+              <div class="schedule-brushes" id="scheduleBrushBar">
+                <button class="schedule-brush-btn mode-0 active" data-sched-brush="0" type="button"><span id="lblSchedMode0">Обычный</span></button>
+                <button class="schedule-brush-btn mode-1" data-sched-brush="1" type="button"><span id="lblSchedMode1">Тихий лимит</span></button>
+                <button class="schedule-brush-btn mode-2" data-sched-brush="2" type="button"><span id="lblSchedMode2">Пауза</span></button>
+                <button class="schedule-brush-btn mode-3" data-sched-brush="3" type="button"><span id="lblSchedMode3">Турбо</span></button>
+              </div>
+              <button class="btn-3d btn-ghost btn-sm" id="btnClearScheduleGrid" type="button">Очистить</button>
+            </div>
+            <div class="schedule-grid-wrap">
+              <table class="schedule-grid-table" id="scheduleGridContainer"></table>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <span class="sys-status-title" id="lblPostActionsTitle">Действия после загрузки</span>
+            <div class="settings-grid">
+              <label class="toggle-label">
+                <input type="checkbox" id="setAutoMoveCompleted"/>
+                <span id="lblAutoMoveCompleted">Автоматически перемещать завершённые загрузки</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setAutoExtractArchives"/>
+                <span id="lblAutoExtractArchives">Автораспаковка архивов (.zip / .7z)</span>
+              </label>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setPostCmdEnabled"/>
+              <span id="lblPostCmdEnabled">Запускать пользовательскую команду после завершения</span>
+            </label>
+            <div class="form-row">
+              <input class="storm-input mono" id="setPostCmd" type="text" placeholder="powershell -File C:\scripts\done.ps1 &quot;%N&quot; &quot;%F&quot;"/>
+              <div class="sys-status-desc" id="lblPostCmdHint">Переменные: %N (имя), %F (путь к файлу/папке), %D (папка сохранения), %I (инфо-хеш), %C (категория), %T (теги)</div>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="setDiskGuardEnabled"/>
+                <span class="sys-status-title" id="lblDiskGuardTitle">Защита диска</span>
+              </label>
+              <span class="pill-tag" id="badgeDiskGuardLive">OK</span>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblDiskGuardMinGb">Минимальный запас свободного места (ГБ)</label>
+              <input class="storm-input" id="setDiskGuardMinGb" type="number" min="1" max="2048" style="max-width:180px;"/>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Network & BitTorrent -->
         <div class="settings-panel" id="stabNetwork">
           <div class="settings-grid">
             <div class="form-row">
@@ -1895,6 +2705,106 @@
             <label class="toggle-label">
               <input type="checkbox" id="setDisableUpload"/>
               <span id="lblSetDisableUpload">Отключить отдачу (только скачивание)</span>
+            </label>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <span class="sys-status-title" id="lblVpnBindTitle">Привязка к интерфейсу и VPN Kill Switch</span>
+              <span class="pill-tag" id="badgeVpnInterfaceLive">-</span>
+            </div>
+            <div class="folder-picker-row">
+              <select class="storm-select" id="setBindInterface">
+                <option value="">Любой сетевой интерфейс</option>
+              </select>
+              <button class="btn-3d btn-ghost btn-sm" id="btnRefreshNetInterfaces" type="button">Обновить</button>
+            </div>
+            <div class="settings-grid">
+              <label class="toggle-label">
+                <input type="checkbox" id="setVpnKillSwitch"/>
+                <span id="lblVpnKillSwitch">VPN Kill Switch (пауза при обрыве интерфейса)</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setVpnAutoResume"/>
+                <span id="lblVpnAutoResume">Автовозобновление при восстановлении VPN</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <label class="toggle-label">
+              <input type="checkbox" id="setProxyEnabled"/>
+              <span class="sys-status-title" id="lblProxyTitle">Прокси-сервер (SOCKS5 / HTTP)</span>
+            </label>
+            <div class="form-row-3">
+              <div class="form-row">
+                <label class="form-label" id="lblProxyType">Тип прокси</label>
+                <select class="storm-select" id="setProxyType">
+                  <option value="socks5">SOCKS5</option>
+                  <option value="http">HTTP</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" id="lblProxyHost">Хост</label>
+                <input class="storm-input" id="setProxyHost" type="text" placeholder="127.0.0.1"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" id="lblProxyPort">Порт</label>
+                <input class="storm-input" id="setProxyPort" type="number" min="1" max="65535"/>
+              </div>
+            </div>
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" id="lblProxyUser">Логин</label>
+                <input class="storm-input" id="setProxyUser" type="text" autocomplete="off"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" id="lblProxyPass">Пароль</label>
+                <input class="storm-input" id="setProxyPass" type="password" autocomplete="new-password"/>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="setIpBlocklistEnabled"/>
+                <span class="sys-status-title" id="lblIpBlocklistTitle">IP-фильтр (блоклист)</span>
+              </label>
+              <span class="pill-tag tabular" id="lblBlocklistInfo">-</span>
+            </div>
+            <div class="folder-picker-row">
+              <input class="storm-input" id="setIpBlocklistUrl" type="text" placeholder="URL или путь к файлу (.p2p, .dat, .txt, .gz)"/>
+              <button class="btn-3d btn-ghost btn-sm" id="btnPickBlocklistFile" type="button" data-i18n="browse">Обзор</button>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <span class="sys-status-title" id="lblPortDiagTitle">Диагностика входящего порта (NAT / UPnP)</span>
+              <button class="btn-3d btn-primary btn-sm" id="btnDiagnosePort" type="button">Проверить порт</button>
+            </div>
+            <div class="port-diag-card hidden" id="portCheckResultBox">
+              <div class="toolbar-group">
+                <span class="port-diag-badge" id="portCheckStatusBadge">-</span>
+                <span class="mono" id="portCheckExternalIp">-</span>
+              </div>
+              <span class="card-sub" id="portCheckMessage"></span>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <span class="sys-status-title" id="lblTrackerSubTitle">Автоподписка на список трекеров</span>
+              <span class="card-sub" id="lblTrackerListStatus"></span>
+            </div>
+            <div class="folder-picker-row">
+              <input class="storm-input" id="setTrackerListUrl" type="text" placeholder="https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt"/>
+              <button class="btn-3d btn-ghost btn-sm" id="btnSettingsRefreshTrackers" type="button">Обновить сейчас</button>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setTrackerListAutoUpdate"/>
+              <span id="lblTrackerListAutoUpdate">Автоматически обновлять список трекеров</span>
             </label>
           </div>
         </div>
@@ -2080,11 +2990,42 @@
               <input type="checkbox" id="setCheckUpdates"/>
               <span id="lblCheckUpdates">Проверять обновления автоматически</span>
             </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setWindowsToasts"/>
+              <span id="lblWindowsToasts">Нативные системные уведомления Windows Toast</span>
+            </label>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="setFloatingWidgetEnabled"/>
+                <span class="sys-status-title" id="lblFloatingWidgetTitle">Плавающий мини-виджет скорости</span>
+              </label>
+              <span class="pill-tag tabular" id="lblFloatingWidgetOpacityVal">92%</span>
+            </div>
+            <div class="range-row">
+              <span class="form-label" id="lblFloatingWidgetOpacity" style="min-width:110px;">Прозрачность</span>
+              <input id="setFloatingWidgetOpacity" type="range" min="45" max="100" step="1" value="92"/>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <div class="sys-status-meta">
+                <span class="sys-status-title" id="lblFullBackupTitle">Полная резервная копия (.zip)</span>
+                <span class="sys-status-desc" id="lblBackupResult">Экспорт и восстановление всех настроек, RSS, метаданных и статистики</span>
+              </div>
+              <div class="backup-actions-row">
+                <button class="btn-3d btn-primary btn-sm" id="btnExportFullBackup" type="button">Экспорт бэкапа</button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnImportFullBackup" type="button">Импорт бэкапа</button>
+              </div>
+            </div>
           </div>
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 1.3.0</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.0.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -2147,6 +3088,8 @@
       <form id="renameForm" class="modal-form" style="text-align:left;">
         <input type="hidden" id="renameMode"/>
         <input type="hidden" id="renameHash"/>
+        <input type="hidden" id="renameOldVal"/>
+        <input type="hidden" id="renameFileIdx"/>
         <div class="form-row" id="renameTextGroup">
           <label class="form-label" id="renameFieldLabel" data-i18n="col_name">Название</label>
           <input class="storm-input" id="renameInput" type="text"/>
@@ -2193,6 +3136,298 @@
           <button class="btn-3d btn-ghost" data-close-modal="confirmDeleteModal" type="button" data-i18n="btn_cancel">Отмена</button>
           <button class="btn-3d btn-danger" id="btnConfirmDelete" type="button" data-i18n="btn_delete">Удалить</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Torrent Creator Modal -->
+  <div class="modal-backdrop hidden" id="createTorrentModal">
+    <div class="modal-card modal-lg create-torrent-modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="lblCreateTorrentTitle">Создать торрент (.torrent)</h3>
+        <button class="btn-icon-sm" data-close-modal="createTorrentModal" type="button" aria-label="Close">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-body-scroll">
+        <div class="form-row">
+          <label class="form-label" id="lblCreateSource">Исходный файл или папка</label>
+          <div class="creator-source-row">
+            <input class="storm-input" id="createSourcePath" type="text" placeholder="Выберите файл или папку..."/>
+            <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateSourceFile" type="button">Файл</button>
+            <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateSourceFolder" type="button">Папка</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-label" id="lblCreateOutput">Путь сохранения .torrent</label>
+          <div class="creator-source-row">
+            <input class="storm-input" id="createOutputPath" type="text" placeholder="C:\path\archive.torrent"/>
+            <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateOutput" type="button" data-i18n="browse">Обзор</button>
+          </div>
+        </div>
+        <div class="creator-grid">
+          <div class="form-row">
+            <label class="form-label" id="lblCreatePieceLength">Размер фрагмента</label>
+            <select class="storm-select" id="createPieceLength">
+              <option value="0">Авто</option>
+              <option value="16384">16 КБ</option>
+              <option value="32768">32 КБ</option>
+              <option value="65536">64 КБ</option>
+              <option value="131072">128 КБ</option>
+              <option value="262144">256 КБ</option>
+              <option value="524288">512 КБ</option>
+              <option value="1048576">1 МБ</option>
+              <option value="2097152">2 МБ</option>
+              <option value="4194304">4 МБ</option>
+              <option value="8388608">8 МБ</option>
+              <option value="16777216">16 МБ</option>
+              <option value="33554432">32 МБ</option>
+              <option value="67108864">64 МБ</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="form-label" data-i18n="add_category">Категория</label>
+            <select class="storm-select" id="createCategory"></select>
+          </div>
+        </div>
+        <div class="creator-grid">
+          <label class="toggle-label">
+            <input type="checkbox" id="createPrivate"/>
+            <span id="lblCreatePrivate">Приватный торрент (отключить DHT/PEX)</span>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="createStartSeeding" checked/>
+            <span id="lblCreateStartSeeding">Начать раздачу после создания</span>
+          </label>
+        </div>
+        <div class="creator-grid">
+          <div class="form-row">
+            <label class="form-label" id="lblCreateTags">Теги (через запятую)</label>
+            <input class="storm-input" id="createTags" type="text" placeholder="games, archive"/>
+          </div>
+          <div class="form-row">
+            <label class="form-label" id="lblCreateComment">Комментарий</label>
+            <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.0.0"/>
+          </div>
+        </div>
+        <div class="creator-grid">
+          <div class="form-row">
+            <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
+            <textarea class="storm-textarea" id="createTrackers" style="min-height:84px;"></textarea>
+          </div>
+          <div class="form-row">
+            <label class="form-label" id="lblCreateWebSeeds">Веб-сиды (HTTP/HTTPS, по одному в строке)</label>
+            <textarea class="storm-textarea" id="createWebSeeds" style="min-height:84px;" placeholder="https://cdn.example.com/files/"></textarea>
+          </div>
+        </div>
+        <div class="creator-progress-box hidden" id="createProgressWrap">
+          <div class="creator-progress-head">
+            <span id="createProgressStatus">Хеширование...</span>
+            <span class="tabular" id="createProgressText">0%</span>
+          </div>
+          <div class="creator-progress-bar">
+            <div class="creator-progress-fill" id="createProgressFill" style="width:0%;"></div>
+          </div>
+          <div class="card-sub mono" id="createProgressMeta"></div>
+        </div>
+      </div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-ghost" id="btnCancelCreateTorrent" type="button" data-i18n="btn_cancel">Отмена</button>
+        <button class="btn-3d btn-primary" id="btnStartCreateTorrent" type="button">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RSS Feeds & Auto-Download Modal -->
+  <div class="modal-backdrop hidden" id="rssModal">
+    <div class="modal-card modal-xl rss-modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="lblRssModalTitle">RSS-ленты и правила автозагрузки</h3>
+        <div class="toolbar-group">
+          <button class="btn-3d btn-ghost btn-sm" id="btnRssRefreshAll" type="button">Обновить все</button>
+          <button class="btn-icon-sm" data-close-modal="rssModal" type="button" aria-label="Close">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="rss-layout" style="padding:14px 18px;">
+        <div class="rss-feeds-col">
+          <div class="settings-box">
+            <div class="form-row">
+              <input class="storm-input" id="rssNewName" type="text" placeholder="Название ленты"/>
+            </div>
+            <div class="form-row">
+              <input class="storm-input" id="rssNewUrl" type="text" placeholder="https://example.com/rss.xml"/>
+            </div>
+            <div class="folder-picker-row">
+              <input class="storm-input" id="rssNewInterval" type="number" min="1" max="1440" value="15" title="Интервал опроса (мин)"/>
+              <button class="btn-3d btn-primary btn-sm" id="btnRssAddFeed" type="button" data-i18n="btn_add">Добавить</button>
+            </div>
+          </div>
+          <div class="rss-list-scroll" id="rssFeedsList"></div>
+        </div>
+
+        <div class="rss-main-col">
+          <div class="rss-tabs rss-tabs-bar">
+            <button class="settings-tab active" id="btnRssTabItems" data-rss-tab="items" type="button">Лента выпусков</button>
+            <button class="settings-tab" id="btnRssTabRules" data-rss-tab="rules" type="button">Правила автозагрузки</button>
+          </div>
+
+          <div id="rssPaneItems" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;">
+            <input class="storm-input" id="rssItemFilter" type="text" placeholder="Фильтр выпусков..."/>
+            <div class="rss-list-scroll" id="rssItemsList"></div>
+          </div>
+
+          <div id="rssPaneRules" class="hidden" style="display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow-y:auto;">
+            <div style="display:flex;flex-direction:column;gap:6px;" id="rssRulesList"></div>
+            <form class="rss-rule-editor rss-rule-form" id="rssRuleForm">
+              <input type="hidden" id="rssRuleId"/>
+              <div class="sys-status-row" style="grid-column:1 / -1;">
+                <span class="sys-status-title" id="lblRssRuleEditorTitle">Редактор правила автозагрузки</span>
+                <button class="btn-3d btn-ghost btn-sm" id="btnRssNewRule" type="button">Новое правило</button>
+              </div>
+              <div class="settings-grid" style="grid-column:1 / -1;">
+                <div class="form-row">
+                  <label class="form-label" id="lblRssRuleName">Название правила</label>
+                  <input class="storm-input" id="rssRuleName" type="text" required/>
+                </div>
+                <div class="form-row" style="justify-content:flex-end;">
+                  <label class="toggle-label" style="height:36px;">
+                    <input type="checkbox" id="rssRuleEnabled" checked/>
+                    <span id="lblRssRuleEnabled">Правило активно</span>
+                  </label>
+                </div>
+              </div>
+              <div class="form-row" style="grid-column:1 / -1;">
+                <label class="form-label" id="lblRssRuleFeeds">Ленты (пусто - все ленты)</label>
+                <div class="rss-feeds-checkwrap" id="rssRuleFeedsWrap"></div>
+              </div>
+              <div class="settings-grid" style="grid-column:1 / -1;">
+                <div class="form-row">
+                  <label class="form-label" id="lblRssRuleMust">Должно содержать</label>
+                  <input class="storm-input" id="rssRuleMustContain" type="text" placeholder="1080p, Repack"/>
+                </div>
+                <div class="form-row">
+                  <label class="form-label" id="lblRssRuleMustNot">Исключить</label>
+                  <input class="storm-input" id="rssRuleMustNotContain" type="text" placeholder="CAM, TS"/>
+                </div>
+              </div>
+              <div class="settings-grid" style="grid-column:1 / -1;">
+                <div class="form-row">
+                  <label class="form-label" data-i18n="add_category">Категория</label>
+                  <select class="storm-select" id="rssRuleCategory"></select>
+                </div>
+                <div class="form-row">
+                  <label class="form-label" id="lblRssRuleTags">Теги (через запятую)</label>
+                  <input class="storm-input" id="rssRuleTags" type="text"/>
+                </div>
+              </div>
+              <div class="form-row" style="grid-column:1 / -1;">
+                <label class="form-label" data-i18n="add_save_path">Папка назначения</label>
+                <div class="folder-picker-row">
+                  <input class="storm-input" id="rssRuleSavePath" type="text" placeholder="По умолчанию"/>
+                  <button class="btn-3d btn-ghost btn-sm" id="btnBrowseRssRulePath" type="button" data-i18n="browse">Обзор</button>
+                </div>
+              </div>
+              <div class="settings-grid" style="grid-column:1 / -1;">
+                <label class="toggle-label">
+                  <input type="checkbox" id="rssRuleUseRegex"/>
+                  <span id="lblRssRuleRegex">Использовать регулярные выражения (Regex)</span>
+                </label>
+                <label class="toggle-label">
+                  <input type="checkbox" id="rssRulePaused"/>
+                  <span id="lblRssRulePaused">Добавлять на паузе</span>
+                </label>
+                <label class="toggle-label">
+                  <input type="checkbox" id="rssRuleApply1g1r"/>
+                  <span id="lblRssRule1g1r">Применять фильтр ROM (1G1R / 1GAR)</span>
+                </label>
+                <div class="form-row">
+                  <select class="storm-select" id="rssRuleRomMode">
+                    <option value="1g1r">1G1R</option>
+                    <option value="1gar">1GAR</option>
+                  </select>
+                </div>
+              </div>
+              <div class="modal-actions" style="grid-column:1 / -1;">
+                <button class="btn-3d btn-primary btn-sm" id="btnRssSaveRule" type="submit">Сохранить правило</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-primary" data-close-modal="rssModal" type="button" data-i18n="btn_done">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lifetime Statistics Modal -->
+  <div class="modal-backdrop hidden" id="statsModal">
+    <div class="modal-card modal-xl stats-modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="lblStatsModalTitle">Статистика за всё время</h3>
+        <button class="btn-icon-sm" data-close-modal="statsModal" type="button" aria-label="Close">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="stats-body modal-body-scroll">
+        <div class="stats-kpi-grid tabular">
+          <div class="stats-kpi-box">
+            <span class="stats-kpi-lbl" id="lblStatTotalDl">Всего загружено</span>
+            <span class="stats-kpi-val" id="statTotalDl">0 Б</span>
+          </div>
+          <div class="stats-kpi-box">
+            <span class="stats-kpi-lbl" id="lblStatTotalUl">Всего отдано</span>
+            <span class="stats-kpi-val" id="statTotalUl">0 Б</span>
+          </div>
+          <div class="stats-kpi-box">
+            <span class="stats-kpi-lbl" id="lblStatRatio">Общий рейтинг</span>
+            <span class="stats-kpi-val" id="statOverallRatio">0.00</span>
+          </div>
+          <div class="stats-kpi-box">
+            <span class="stats-kpi-lbl" id="lblStatPeakDl">Пик загрузки</span>
+            <span class="stats-kpi-val" id="statPeakDl">0 Б/с</span>
+          </div>
+          <div class="stats-kpi-box">
+            <span class="stats-kpi-lbl" id="lblStatPeakUl">Пик отдачи</span>
+            <span class="stats-kpi-val" id="statPeakUl">0 Б/с</span>
+          </div>
+          <div class="stats-kpi-box">
+            <span class="stats-kpi-lbl" id="lblStatCompleted">Завершено / Время работы</span>
+            <span class="stats-kpi-val" id="statCompletedActive">0</span>
+            <span class="stats-kpi-sub" id="statActiveTimeSub">0м</span>
+          </div>
+        </div>
+
+        <div class="settings-box stats-chart-box">
+          <div class="sys-status-row">
+            <span class="sys-status-title" id="lblStatsDailyTitle">Трафик за последние 30 дней</span>
+            <div class="speed-chart-legend">
+              <span class="legend-item"><span class="legend-dot dl"></span><span data-i18n="chart_download">Загрузка</span></span>
+              <span class="legend-item"><span class="legend-dot ul"></span><span data-i18n="chart_upload">Отдача</span></span>
+            </div>
+          </div>
+          <div class="stats-chart-wrap">
+            <canvas id="statsDailyChart"></canvas>
+          </div>
+        </div>
+
+        <div class="settings-box">
+          <span class="sys-status-title" id="lblStatsCategoriesTitle">Распределение по категориям</span>
+          <div class="stats-cat-list" id="statsCategoryList"></div>
+        </div>
+      </div>
+      <div class="modal-actions modal-foot" style="justify-content:space-between;">
+        <div class="toolbar-group">
+          <button class="btn-3d btn-danger btn-sm" id="btnResetLifetimeStats" type="button">Сбросить статистику</button>
+          <div class="toolbar-group hidden" id="statsResetConfirmRow">
+            <span class="card-sub" id="lblStatsResetConfirm">Сбросить всю статистику?</span>
+            <button class="btn-3d btn-danger btn-sm" id="btnConfirmResetStats" type="button" data-i18n="btn_confirm">Подтвердить</button>
+            <button class="btn-3d btn-ghost btn-sm" id="btnCancelResetStats" type="button" data-i18n="btn_cancel">Отмена</button>
+          </div>
+        </div>
+        <button class="btn-3d btn-primary" data-close-modal="statsModal" type="button" data-i18n="btn_done">Готово</button>
       </div>
     </div>
   </div>

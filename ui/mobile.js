@@ -21,7 +21,17 @@
       no_files: "Метаданные ещё не получены",
       no_trackers: "Трекеры отсутствуют",
       no_peers: "Нет подключённых пиров",
-      conn_offline: "ОФФЛАЙН"
+      conn_offline: "ОФФЛАЙН",
+      lifetime_stats_title: "Статистика за всё время",
+      stat_all_dl: "Всего загружено",
+      stat_all_ul: "Всего отдано",
+      stat_all_ratio: "Общий рейтинг",
+      stat_completed: "Завершено",
+      stat_peak_dl: "Пик загрузки",
+      stat_peak_ul: "Пик отдачи",
+      state_checking_pct: "Проверка: {pct}%",
+      state_forced_dl: "Принудительная загрузка",
+      state_forced_up: "Принудительная раздача"
     },
     en: {
       login_subtitle: "Remote Control Access",
@@ -42,7 +52,17 @@
       no_files: "Metadata is not resolved yet",
       no_trackers: "No trackers",
       no_peers: "No connected peers",
-      conn_offline: "OFFLINE"
+      conn_offline: "OFFLINE",
+      lifetime_stats_title: "Lifetime Statistics",
+      stat_all_dl: "All-Time DL",
+      stat_all_ul: "All-Time UL",
+      stat_all_ratio: "Overall Ratio",
+      stat_completed: "Completed",
+      stat_peak_dl: "Peak DL",
+      stat_peak_ul: "Peak UL",
+      state_checking_pct: "Checking: {pct}%",
+      state_forced_dl: "Forced Download",
+      state_forced_up: "Forced Seeding"
     },
     de: {
       login_subtitle: "Fernzugriff",
@@ -256,14 +276,16 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function tr(key) {
+  function tr(key, fallback) {
     const lang = window.STORM_CURRENT_LANG || "en";
     if (typeof window.STORM_TR === "function") {
       const val = window.STORM_TR(key, lang);
       if (val && val !== key) return val;
     }
     const m = MOBILE_I18N[lang] || MOBILE_I18N.en;
-    return m[key] || MOBILE_I18N.en[key] || key;
+    if (m[key]) return m[key];
+    if (MOBILE_I18N.en[key]) return MOBILE_I18N.en[key];
+    return fallback !== undefined ? fallback : key;
   }
 
   function mtr(key) {
@@ -636,17 +658,32 @@
   // Torrents List
   // ============================================================================
 
-  function mapStateBucket(st) {
-    switch (st) {
+  function isTorrentChecking(t) {
+    if (!t) return false;
+    if (t.checking_progress != null && Number.isFinite(Number(t.checking_progress))) return true;
+    const raw = String(t.state || "").toLowerCase();
+    return raw === "checking" || raw === "checkingdl" || raw === "checkingup" || raw === "checkingresumedata";
+  }
+
+  function mapStateBucket(st, t) {
+    if (t && isTorrentChecking(t)) return "checking";
+    const raw = String(st || "").toLowerCase();
+    switch (raw) {
+      case "forceddl":
+      case "forcedup":
+        return "forced";
       case "downloading":
-      case "stalledDL":
-      case "metaDL":
-      case "queuedDL":
+      case "stalleddl":
+      case "metadl":
+      case "queueddl":
         return "downloading";
       case "uploading":
-      case "stalledUP":
+      case "stalledup":
         return "seeding";
       case "checking":
+      case "checkingdl":
+      case "checkingup":
+      case "checkingresumedata":
         return "checking";
       case "error":
         return "error";
@@ -655,19 +692,34 @@
     }
   }
 
-  function localizeTorrentState(st) {
-    switch (st) {
+  function localizeTorrentState(st, t) {
+    if (t && isTorrentChecking(t)) {
+      if (t.checking_progress != null && Number.isFinite(Number(t.checking_progress))) {
+        const pct = Math.min(100, Math.max(0, Number(t.checking_progress) * 100)).toFixed(1);
+        return tr("stateCheckingPct", mtr("state_checking_pct")).replace("{pct}", pct);
+      }
+      return tr("state_checking");
+    }
+    const raw = String(st || "").toLowerCase();
+    switch (raw) {
+      case "forceddl":
+        return tr("stateForcedDl", mtr("state_forced_dl"));
+      case "forcedup":
+        return tr("stateForcedUp", mtr("state_forced_up"));
       case "downloading":
-      case "stalledDL":
+      case "stalleddl":
         return tr("state_downloading");
-      case "metaDL":
+      case "metadl":
         return tr("state_metadata");
-      case "queuedDL":
+      case "queueddl":
         return tr("state_queued");
       case "uploading":
-      case "stalledUP":
+      case "stalledup":
         return tr("state_seeding");
       case "checking":
+      case "checkingdl":
+      case "checkingup":
+      case "checkingresumedata":
         return tr("state_checking");
       case "error":
         return tr("state_error");
@@ -682,12 +734,13 @@
       const hay = `${t.name} ${t.category} ${(t.tags || []).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
-    const bucket = mapStateBucket(t.state);
+    const raw = String(t.state || "").toLowerCase();
+    const bucket = mapStateBucket(t.state, t);
     switch (state.filter) {
       case "downloading":
-        return bucket === "downloading" || bucket === "checking";
+        return bucket === "downloading" || bucket === "checking" || raw === "forceddl";
       case "seeding":
-        return bucket === "seeding";
+        return bucket === "seeding" || raw === "forcedup";
       case "completed":
         return (t.progress || 0) >= 0.9999 || (t.completed_on || 0) > 0;
       case "paused":
@@ -715,20 +768,29 @@
     listEl.innerHTML = items
       .map((t) => {
         const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
-        const bucket = mapStateBucket(t.state);
+        const bucket = mapStateBucket(t.state, t);
+        const checking = isTorrentChecking(t);
+        const badgeCls = bucket === "checking"
+          ? "state-badge st-checking state-checking"
+          : bucket === "forced"
+            ? "state-badge st-forced state-forced"
+            : `state-badge st-${bucket}`;
         const activeProg = bucket !== "error" && isActiveProgressState(t);
         const fillCls = (bucket === "error" ? " err" : Number(pct) >= 100 ? " done" : "") + (activeProg ? " is-active" : "");
+        const sizeLabel = checking
+          ? `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`
+          : formatBytes(t.size_bytes);
         return `
           <article class="torrent-card" data-hash="${escapeHtml(t.hash)}">
             <div class="tc-top">
               <div class="tc-name">${escapeHtml(t.name)}</div>
-              <span class="state-badge st-${bucket}">${escapeHtml(localizeTorrentState(t.state))}</span>
+              <span class="${badgeCls}">${escapeHtml(localizeTorrentState(t.state, t))}</span>
             </div>
             <div class="progress-track">
               <div class="progress-fill${fillCls}" style="width:${pct}%"></div>
             </div>
             <div class="tc-meta tabular">
-              <span>${pct}% - ${formatBytes(t.size_bytes)} - R ${Number(t.ratio || 0).toFixed(2)}</span>
+              <span>${pct}% - ${sizeLabel} - R ${Number(t.ratio || 0).toFixed(2)}</span>
               <span class="tc-speeds">
                 <span class="dl">D ${formatSpeed(t.dl_speed_bps)}</span>
                 <span class="ul">U ${formatSpeed(t.up_speed_bps)}</span>
@@ -896,7 +958,7 @@
     const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
 
     $("sheet-name").textContent = t.name;
-    $("sheet-sub").textContent = `${localizeTorrentState(t.state)} - ${pct}% - ${formatBytes(t.size_bytes)} - D ${formatSpeed(t.dl_speed_bps)} | U ${formatSpeed(t.up_speed_bps)}`;
+    $("sheet-sub").textContent = `${localizeTorrentState(t.state, t)} - ${pct}% - ${formatBytes(t.size_bytes)} - D ${formatSpeed(t.dl_speed_bps)} | U ${formatSpeed(t.up_speed_bps)}`;
 
     const body = $("sheet-body");
     if (state.detailTab === "files") {
@@ -1159,6 +1221,20 @@
     $("st-port").textContent = String(data.listen_port || 0);
     $("st-ram").textContent = formatBytes(data.system?.process_memory_bytes || 0);
     $("st-disk").textContent = formatBytes(data.system?.disk_free_bytes || 0);
+
+    const ls = data.lifetime_stats;
+    const lifeCard = $("mobile-lifetime-card");
+    if (lifeCard && ls) {
+      const lifeDl = Number(ls.total_downloaded_bytes) || 0;
+      const lifeUl = Number(ls.total_uploaded_bytes) || 0;
+      const lifeRatio = lifeDl > 0 ? (lifeUl / lifeDl).toFixed(2) : "0.00";
+      $("st-life-dl").textContent = formatBytes(lifeDl);
+      $("st-life-ul").textContent = formatBytes(lifeUl);
+      $("st-life-ratio").textContent = lifeRatio;
+      $("st-life-completed").textContent = String(ls.total_completed || 0);
+      $("st-life-peak-dl").textContent = formatSpeed(ls.peak_dl_bps || 0);
+      $("st-life-peak-ul").textContent = formatSpeed(ls.peak_ul_bps || 0);
+    }
 
     if (state.activeTab === "stats") {
       drawSpeedChart(data.speed_history || []);

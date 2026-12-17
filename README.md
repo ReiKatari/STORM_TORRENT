@@ -14,23 +14,20 @@
 
 ## **Ключевые возможности**
 
-- **Сверхлегкое ядро Rust + `librqbit`**: минимальная нагрузка на ОЗУ и ЦП даже при десятках активных раздач и высокой скорости канала, полная поддержка **DHT**, **PEX**, **LSD**, **uTP**, **UPnP** и мгновенного восстановления состояния **Fastresume**.
-- **2-колоночное окно добавления и работа с ROM-коллекциями**: встроенный фильтр **1G1R / 1GAR / DAT** (`.dat` / `.xml`) с пресетами регионов, локальный **сканер недостающих ROM**, **пакетное и строчное переименование файлов**, выборочная загрузка, живой поиск по дереву файлов, индикатор свободного места на целевом диске, локальный HTTP-стриминг медиа и **виртуализированная таблица на 11 000+ файлов** без подвисаний.
-- **Неблокирующее добавление мега-торрентов**: разбор и индексация крупных `.torrent`-файлов выполняются асинхронно без блокировки интерфейса, позволяя мгновенно открывать и ставить в очередь многогигабайтные раздачи.
-- **Удаление исходных `.torrent` мимо корзины, профили скорости и защита от сна**: поддержка безвозвратного удаления `.torrent`-файлов и загруженных данных напрямую с диска в обход Корзины Windows, домашние профили ограничения скорости и автоматическое предотвращение перехода Windows в спящий режим во время активных передач.
-- **Единый дизайн и полная локализация**: **9 тем оформления** (`MIDNIGHT`, `NIGHT (OLED)`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, `STORM`), **13 акцентных палитр**, **10 шрифтов** и **11 языков интерфейса** (`ru`, `en`, `de`, `fr`, `zh`, `ko`, `ja`, `es`, `it`, `pt`, `hi`).
-- **Стилизованные элементы и гибкая геометрия окна**: кастомные тематические выпадающие списки, мультивыбор тегов плашками (чипами), 8-стороннее изменение размеров главного окна и модальных диалогов, а также изменяемая ширина сайдбара и высота нижней панели деталей.
-- **Управление со смартфона (Mobile PWA + QR-код)**: встроенный мобильный веб-интерфейс, доступный по локальной сети через живой QR-код прямо в настольном окне.
-- **WebUI API v2 (`/api/v2/*`) и нативная интеграция со STORM MINERVA**: готовый REST-интерфейс для скриптов, индексаторов и автоматизации, а также двусторонняя проверка синхронизации и статуса со **`STORM MINERVA`**.
-- **Снятие ограничения Windows `MAX_PATH` (> 260 символов)**: нативная поддержка длинных путей (`\\?\` и `LongPathsEnabled`) для корректной записи глубоких каталогов и длинных имен релизов.
-- **Системная интеграция Windows**: настройка правил брандмауэра Windows (для приложения, порта BitTorrent `51413` и веб-порта `18090`), регистрация системных ассоциаций `magnet:` и `.torrent`, индикатор прогресса на панели задач и режим **Close-to-Tray** с фирменным тематическим Win32-меню.
+- **Сверхлегкое ядро Rust + `librqbit`**: минимальная нагрузка на ОЗУ и ЦП при десятках активных раздач и высокой скорости канала, полная поддержка **DHT**, **PEX**, **LSD**, **uTP**, **UPnP**, мгновенного восстановления **Fastresume**, **веб-сидов (Web Seeds)** и **автоподписки на списки трекеров**.
+- **Создание торрентов и работа с файлами**: встроенный **мастер создания `.torrent`-файлов**, **иерархическое дерево каталогов** с выборочной загрузкой, **пакетное и строчное переименование файлов и папок**, встроенный фильтр **1G1R / 1GAR / DAT** (`.dat` / `.xml`), локальный **сканер недостающих ROM**, живой поиск, локальный HTTP-стриминг медиа и **виртуализированная таблица на 11 000+ файлов** без подвисаний.
+- **Автоматизация, расписание и защита диска**: **сетка расписания 7x24** по часам с режимами скорости, **Игровой режим (Game Mode)** с автоопределением полноэкранных игр, **автоперемещение завершенных загрузок**, **автораспаковка архивов**, запуск **пользовательских команд после загрузки**, **Disk Guard** (автопауза при нехватке места) и телеметрия **Disk I/O** в реальном времени.
+- **RSS-автозагрузка и настраиваемая аналитика**: встроенный менеджер **RSS-лент** с гибкими правилами фильтрации (включая регулярные выражения и `1G1R`), **настраиваемая таблица из 15 столбцов**, расширенная **накопленная статистика** за все время и графики скорости.
+- **Сеть и приватность**: **VPN Kill Switch** с привязкой к конкретному сетевому интерфейсу, поддержка **SOCKS5 / HTTP прокси**, **IP-блоклист** и встроенная **диагностика открытости порта**.
+- **Единый дизайн, виджет и уведомления**: **9 тем оформления** (`MIDNIGHT`, `NIGHT (OLED)`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, `STORM`), **13 акцентных палитр**, **10 шрифтов**, **11 языков интерфейса**, **полупрозрачный плавающий Win32 мини-виджет** поверх окон, **уведомления Windows Toast**, индикатор прогресса на панели задач и режим **Close-to-Tray**.
+- **Управление со смартфона, API и резервное копирование**: встроенный **Mobile PWA** по QR-коду, **WebUI REST API** (`/api/v2/*`), нативная двусторонняя синхронизация со **`STORM MINERVA`**, полный **экспорт и импорт резервных копий в `.zip`**, снятие ограничения Windows `MAX_PATH` (> 260 символов) и настройка правил брандмауэра Windows.
 
 ---
 
 ## **Установка и запуск**
 
-- **Установщик Windows (`Standard` / `Portable`)**: запустите `STORM_TORRENT_<версия>_Setup.exe`. В режиме стандартной установки создаются ярлыки, ассоциации `magnet:` / `.torrent` и исключения брандмауэра Windows; при выборе портативного режима все настройки и состояние сохраняются локально рядом с исполняемым файлом.
-- **Переносная версия (Portable)**: распакуйте архив `STORM_TORRENT_<версия>_Portable.zip` в любую папку и запустите `STORM TORRENT.exe` (конфигурация и данные хранятся в каталоге `data/` при наличии маркера `.portable`).
+- **Установщик Windows (`Standard` / `Portable`)**: запустите файл установщика `STORM_TORRENT_<версия>_Setup.exe`. В стандартном режиме создаются ярлыки, ассоциации `magnet:` / `.torrent` и правила брандмауэра Windows; в портативном режиме данные хранятся рядом с исполняемым файлом.
+- **Переносная версия (Portable)**: распакуйте архив `STORM_TORRENT_<версия>_Portable.zip` в любую папку и запустите `STORM TORRENT.exe` (при наличии маркера `.portable` все данные сохраняются в каталог `data/`).
 - **Горячие клавиши**:
   - `Ctrl+O` - открыть окно добавления `.torrent`-файла
   - `Ctrl+V` - вставить magnet-ссылку или путь из буфера обмена
@@ -45,14 +42,14 @@
 
 ```powershell
 $env:CARGO_BUILD_JOBS = "4"
-cargo build --release
+cargo build --release -j 4
 ```
 
 ---
 
 ## **Благодарности**
 
-- **qBittorrent** - за открытую спецификацию WebUI API v2 и вдохновение для стандартного протокола управления торрент-клиентами.
+- **qBittorrent** - за открытую спецификацию WebUI REST API и вдохновение для стандартного протокола управления торрент-клиентами.
 - **librqbit** - за быстрый и надежный BitTorrent-движок на Rust.
 - **tokio**, **tao / wry**, **axum** - за асинхронную среду исполнения, нативный WebView2-контейнер и встроенный веб-сервер.
 - **STORM MINERVA** - за тесную двустороннюю интеграцию с локальным каталогом и системой верификации коллекций.
@@ -63,20 +60,22 @@ cargo build --release
 
 **STORM TORRENT** is a fast, ultra-lightweight BitTorrent client for Windows built in **Rust** on top of the **`librqbit`** engine in the unified **STORM** ecosystem design.
 
-- **Rust + `librqbit` Core**: Low RAM/CPU footprint with full DHT, PEX, LSD, uTP, UPnP, and Fastresume support.
-- **2-Column Add Modal & Collection Tools**: 1G1R / 1GAR / DAT ROM filtering, local missing-ROM scanner, batch and inline file renaming, live file search, target disk free-space meter, local HTTP media streaming, and a virtualized file table built for 11,000+ files.
-- **Non-Blocking Mega-Torrents & Disk Safety**: Async mega-torrent parsing without UI freezes, permanent deletion of source `.torrent` files and payloads bypassing the Recycle Bin, home speed profiles, and Windows sleep prevention during active transfers.
-- **Unified UI & Customization**: 9 STORM themes, 13 accent palettes, 10 UI fonts, 11 languages, custom themed dropdowns, chip-based multi-select tags, and 8-way window/sidebar/dialog resizing.
-- **Mobile PWA, API & Windows Integration**: LAN Mobile Web UI via live QR code, WebUI API v2 (`/api/v2/*`) with native **STORM MINERVA** sync, Windows `MAX_PATH` (> 260 chars) support, Windows Firewall exclusions, `magnet:`/`.torrent` associations, Standard/Portable installer, and Close-to-Tray with a themed Win32 menu.
+- **Rust + `librqbit` Core**: Low RAM/CPU footprint with full DHT, PEX, LSD, uTP, UPnP, Fastresume, **Web Seeds**, and **auto-subscribed tracker lists**.
+- **Torrent Creator & File Management**: Built-in **Torrent Creator**, **hierarchical folder tree**, **batch and inline file/folder renaming**, 1G1R / 1GAR / DAT filtering, missing-ROM scanner, live search, HTTP media streaming, and a virtualized table built for 11,000+ files.
+- **Automation, Scheduling & Disk Safety**: **7x24 hourly schedule grid**, **Game Mode**, **auto-move completed downloads**, **auto-extract archives**, **post-download commands**, **Disk Guard**, and live **Disk I/O** telemetry.
+- **RSS, Table & Lifetime Stats**: **RSS auto-download** with regex and 1G1R rules, **customizable 15-column table**, and **lifetime traffic statistics**.
+- **Networking & Privacy**: **VPN Kill Switch** with network interface binding, **SOCKS5 / HTTP proxy**, **IP blocklist**, and **port reachability diagnostics**.
+- **Unified UI, Mini-Widget & Notifications**: 9 STORM themes, 13 accent palettes, 10 UI fonts, 11 languages, **translucent Win32 floating mini-widget**, **Windows Toast notifications**, taskbar progress, and Close-to-Tray.
+- **Mobile PWA, API & Backup**: LAN Mobile Web UI via QR code, WebUI REST API (`/api/v2/*`), native **STORM MINERVA** two-way sync, **full `.zip` backup export/import**, Windows `MAX_PATH` (> 260 chars) support, and Windows Firewall integration.
 
 ```powershell
 $env:CARGO_BUILD_JOBS = "4"
-cargo build --release
+cargo build --release -j 4
 ```
 
 ## **Acknowledgments**
 
-- **qBittorrent** - for the open WebUI API v2 specification and inspiration for standard torrent client control protocols.
+- **qBittorrent** - for the open WebUI REST API specification and inspiration for standard torrent client control protocols.
 - **librqbit** - for the fast and reliable Rust BitTorrent engine.
-- **tokio**, **tao / wry**, **axum** - for the async runtime, native WebView2 desktop shell, and embedded HTTP/WebSocket server.
+- **tokio**, **tao**, **wry**, **axum** - for the async runtime, native WebView2 desktop shell, and embedded HTTP/WebSocket server.
 - **STORM MINERVA** - for tight two-way integration with local archive management and collection verification.

@@ -172,8 +172,13 @@ fn decrypt_settings_secrets(settings: &mut AppSettings) {
     if !settings.web_pin.is_empty() {
         settings.web_pin = dpapi_decrypt(&settings.web_pin).unwrap_or_default();
     }
+    if !settings.proxy_password_enc.is_empty() {
+        settings.proxy_password_enc =
+            dpapi_decrypt(&settings.proxy_password_enc).unwrap_or_default();
+    }
     settings.web_password_set = !settings.web_password.is_empty();
     settings.web_pin_set = !settings.web_pin.is_empty();
+    settings.proxy_password_set = !settings.proxy_password_enc.is_empty();
 }
 
 fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, String> {
@@ -184,8 +189,12 @@ fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, Strin
     if !persisted.web_pin.is_empty() {
         persisted.web_pin = dpapi_encrypt(&persisted.web_pin)?;
     }
+    if !persisted.proxy_password_enc.is_empty() {
+        persisted.proxy_password_enc = dpapi_encrypt(&persisted.proxy_password_enc)?;
+    }
     persisted.web_password_set = !settings.web_password.is_empty();
     persisted.web_pin_set = !settings.web_pin.is_empty();
+    persisted.proxy_password_set = !settings.proxy_password_enc.is_empty();
     Ok(persisted)
 }
 
@@ -1549,5 +1558,26 @@ mod tests {
         assert!(parsed.contains("zelda & link (usa)"));
         assert!(parsed.contains("metroid (europe).gba"));
         assert!(parsed.contains("metroid (europe)"));
+    }
+
+    #[test]
+    fn proxy_password_enc_roundtrips_with_dpapi() {
+        let dir = TempTestDir::new("proxy_dpapi");
+        let mut settings = AppSettings::default();
+        settings.proxy_enabled = true;
+        settings.proxy_host = "127.0.0.1".to_string();
+        settings.proxy_password_enc = "S3cr3tProxyPass!".to_string();
+
+        save_settings_in_dir(&dir.path, &settings).expect("save settings with proxy pass");
+
+        let raw_on_disk = fs::read_to_string(dir.path.join("settings.json")).unwrap();
+        assert!(
+            !raw_on_disk.contains("S3cr3tProxyPass!"),
+            "plaintext proxy password must not appear on disk"
+        );
+
+        let loaded = load_settings_in_dir(&dir.path);
+        assert_eq!(loaded.proxy_password_enc, "S3cr3tProxyPass!");
+        assert!(loaded.proxy_password_set);
     }
 }

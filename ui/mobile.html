@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#8B5CF6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>STORM TORRENT 1.3.0</title>
+  <title>STORM TORRENT 2.0.0</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/icon.png" />
   <link rel="apple-touch-icon" href="/icon.png" />
@@ -21,7 +21,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT 1.3.0</div>
+          <div class="login-title">STORM TORRENT 2.0.0</div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -63,7 +63,7 @@
       <div class="header-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="header-icon" />
         <div class="header-title-wrap">
-          <div class="header-title">STORM TORRENT 1.3.0</div>
+          <div class="header-title">STORM TORRENT 2.0.0</div>
           <div class="header-conn">
             <span id="conn-dot" class="pulse-dot"></span>
             <span id="conn-label" class="conn-label">LIVE</span>
@@ -230,6 +230,36 @@
           <div class="stat-tile">
             <div class="stat-label" data-i18n="session_free_space">Disk Free</div>
             <div class="stat-value" id="st-disk">0 GB</div>
+          </div>
+        </div>
+
+        <div class="panel-card" id="mobile-lifetime-card" style="margin-top:12px;">
+          <h2 class="panel-title" data-i18n="statsTitle">Lifetime Statistics</h2>
+          <div class="mobile-stats-grid tabular">
+            <div class="mobile-stat-box">
+              <div class="stat-label" data-i18n="statsAllTimeDl">All-Time DL</div>
+              <div class="stat-value" id="st-life-dl">0 B</div>
+            </div>
+            <div class="mobile-stat-box">
+              <div class="stat-label" data-i18n="statsAllTimeUl">All-Time UL</div>
+              <div class="stat-value" id="st-life-ul">0 B</div>
+            </div>
+            <div class="mobile-stat-box">
+              <div class="stat-label" data-i18n="statsAllTimeRatio">Overall Ratio</div>
+              <div class="stat-value" id="st-life-ratio">0.00</div>
+            </div>
+            <div class="mobile-stat-box">
+              <div class="stat-label" data-i18n="statsCompleted">Completed</div>
+              <div class="stat-value" id="st-life-completed">0</div>
+            </div>
+            <div class="mobile-stat-box">
+              <div class="stat-label" data-i18n="statsPeakDl">Peak DL</div>
+              <div class="stat-value" id="st-life-peak-dl">0 B/s</div>
+            </div>
+            <div class="mobile-stat-box">
+              <div class="stat-label" data-i18n="statsPeakUl">Peak UL</div>
+              <div class="stat-value" id="st-life-peak-ul">0 B/s</div>
+            </div>
           </div>
         </div>
       </section>

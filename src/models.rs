@@ -43,6 +43,91 @@ fn default_torrent_management_mode() -> String {
     "manual".to_string()
 }
 
+fn default_game_mode_action() -> String {
+    "limit".to_string()
+}
+
+fn default_game_mode_dl_limit_kbps() -> u64 {
+    512
+}
+
+fn default_game_mode_ul_limit_kbps() -> u64 {
+    128
+}
+
+pub fn default_game_mode_processes() -> Vec<String> {
+    vec![
+        "cs2.exe".to_string(),
+        "dota2.exe".to_string(),
+        "Cyberpunk2077.exe".to_string(),
+        "eldenring.exe".to_string(),
+        "GTA5.exe".to_string(),
+        "Valorant.exe".to_string(),
+        "witcher3.exe".to_string(),
+    ]
+}
+
+pub fn default_schedule_grid() -> Vec<Vec<u8>> {
+    vec![vec![0u8; 24]; 7]
+}
+
+fn default_disk_guard_min_gb() -> u64 {
+    5
+}
+
+pub fn default_tracker_list_url() -> String {
+    "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt".to_string()
+}
+
+fn default_proxy_type() -> String {
+    "socks5".to_string()
+}
+
+fn default_proxy_port() -> u16 {
+    1080
+}
+
+fn default_floating_widget_opacity() -> u8 {
+    92
+}
+
+pub fn default_table_columns() -> Vec<TableColumnConfig> {
+    vec![
+        TableColumnConfig { id: "name".to_string(), visible: true, width: 260 },
+        TableColumnConfig { id: "state".to_string(), visible: true, width: 110 },
+        TableColumnConfig { id: "progress".to_string(), visible: true, width: 140 },
+        TableColumnConfig { id: "size".to_string(), visible: true, width: 96 },
+        TableColumnConfig { id: "remaining".to_string(), visible: true, width: 96 },
+        TableColumnConfig { id: "dl_speed".to_string(), visible: true, width: 104 },
+        TableColumnConfig { id: "up_speed".to_string(), visible: true, width: 104 },
+        TableColumnConfig { id: "eta".to_string(), visible: true, width: 88 },
+        TableColumnConfig { id: "peers".to_string(), visible: true, width: 84 },
+        TableColumnConfig { id: "ratio".to_string(), visible: true, width: 72 },
+        TableColumnConfig { id: "category".to_string(), visible: true, width: 110 },
+        TableColumnConfig { id: "added_on".to_string(), visible: true, width: 130 },
+        TableColumnConfig { id: "avg_speed".to_string(), visible: false, width: 104 },
+        TableColumnConfig { id: "availability".to_string(), visible: false, width: 88 },
+        TableColumnConfig { id: "save_path".to_string(), visible: false, width: 220 },
+    ]
+}
+
+#[allow(dead_code)]
+fn default_rss_poll_interval_mins() -> u32 {
+    15
+}
+
+fn default_schedule_mode() -> String {
+    "normal".to_string()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TableColumnConfig {
+    pub id: String,
+    pub visible: bool,
+    pub width: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -150,6 +235,84 @@ pub struct AppSettings {
     pub skip_add_dialog: bool,
     #[serde(default = "default_torrent_management_mode")]
     pub torrent_management_mode: String,
+    // Game Mode (STORM LIMITS style)
+    #[serde(default)]
+    pub game_mode_enabled: bool,
+    #[serde(default = "default_true")]
+    pub game_mode_detect_fullscreen: bool,
+    #[serde(default = "default_game_mode_action")]
+    pub game_mode_action: String,
+    #[serde(default = "default_game_mode_dl_limit_kbps")]
+    pub game_mode_dl_limit_kbps: u64,
+    #[serde(default = "default_game_mode_ul_limit_kbps")]
+    pub game_mode_ul_limit_kbps: u64,
+    #[serde(default = "default_game_mode_processes")]
+    pub game_mode_processes: Vec<String>,
+    // 7x24 Visual Schedule Grid
+    #[serde(default)]
+    pub schedule_grid_enabled: bool,
+    #[serde(default = "default_schedule_grid")]
+    pub schedule_grid: Vec<Vec<u8>>,
+    // Auto-Move & Post-Download Actions
+    #[serde(default)]
+    pub auto_move_completed: bool,
+    #[serde(default)]
+    pub auto_extract_archives: bool,
+    #[serde(default)]
+    pub post_download_cmd_enabled: bool,
+    #[serde(default)]
+    pub post_download_cmd: String,
+    // Disk Space Guard
+    #[serde(default = "default_true")]
+    pub disk_guard_enabled: bool,
+    #[serde(default = "default_disk_guard_min_gb")]
+    pub disk_guard_min_gb: u64,
+    // Tracker Auto-Subscription
+    #[serde(default = "default_tracker_list_url")]
+    pub tracker_list_url: String,
+    #[serde(default)]
+    pub tracker_list_auto_update: bool,
+    #[serde(default)]
+    pub tracker_list_last_updated: i64,
+    // Network Security (Interface Binding / VPN Kill Switch / Proxy / IP Filter)
+    #[serde(default)]
+    pub bind_interface: String,
+    #[serde(default)]
+    pub vpn_kill_switch: bool,
+    #[serde(default = "default_true")]
+    pub vpn_auto_resume: bool,
+    #[serde(default)]
+    pub proxy_enabled: bool,
+    #[serde(default = "default_proxy_type")]
+    pub proxy_type: String,
+    #[serde(default)]
+    pub proxy_host: String,
+    #[serde(default = "default_proxy_port")]
+    pub proxy_port: u16,
+    #[serde(default)]
+    pub proxy_username: String,
+    #[serde(default)]
+    pub proxy_password_enc: String,
+    #[serde(default)]
+    pub proxy_password_set: bool,
+    #[serde(default)]
+    pub ip_blocklist_enabled: bool,
+    #[serde(default)]
+    pub ip_blocklist_url: String,
+    // Floating Mini-Widget & Native Windows Toasts
+    #[serde(default)]
+    pub floating_widget_enabled: bool,
+    #[serde(default = "default_floating_widget_opacity")]
+    pub floating_widget_opacity: u8,
+    #[serde(default)]
+    pub floating_widget_x: Option<i32>,
+    #[serde(default)]
+    pub floating_widget_y: Option<i32>,
+    #[serde(default = "default_true")]
+    pub windows_toast_notifications: bool,
+    // Customizable Table Columns
+    #[serde(default = "default_table_columns")]
+    pub table_columns: Vec<TableColumnConfig>,
 }
 
 impl Default for AppSettings {
@@ -242,18 +405,55 @@ impl Default for AppSettings {
             default_category: String::new(),
             skip_add_dialog: false,
             torrent_management_mode: default_torrent_management_mode(),
+            game_mode_enabled: false,
+            game_mode_detect_fullscreen: default_true(),
+            game_mode_action: default_game_mode_action(),
+            game_mode_dl_limit_kbps: default_game_mode_dl_limit_kbps(),
+            game_mode_ul_limit_kbps: default_game_mode_ul_limit_kbps(),
+            game_mode_processes: default_game_mode_processes(),
+            schedule_grid_enabled: false,
+            schedule_grid: default_schedule_grid(),
+            auto_move_completed: false,
+            auto_extract_archives: false,
+            post_download_cmd_enabled: false,
+            post_download_cmd: String::new(),
+            disk_guard_enabled: default_true(),
+            disk_guard_min_gb: default_disk_guard_min_gb(),
+            tracker_list_url: default_tracker_list_url(),
+            tracker_list_auto_update: false,
+            tracker_list_last_updated: 0,
+            bind_interface: String::new(),
+            vpn_kill_switch: false,
+            vpn_auto_resume: default_true(),
+            proxy_enabled: false,
+            proxy_type: default_proxy_type(),
+            proxy_host: String::new(),
+            proxy_port: default_proxy_port(),
+            proxy_username: String::new(),
+            proxy_password_enc: String::new(),
+            proxy_password_set: false,
+            ip_blocklist_enabled: false,
+            ip_blocklist_url: String::new(),
+            floating_widget_enabled: false,
+            floating_widget_opacity: default_floating_widget_opacity(),
+            floating_widget_x: None,
+            floating_widget_y: None,
+            windows_toast_notifications: default_true(),
+            table_columns: default_table_columns(),
         }
     }
 }
 
 impl AppSettings {
-    /// Returns a clone with `web_password` and `web_pin` cleared for safe UI/API serialization.
+    /// Returns a clone with `web_password`, `web_pin`, and `proxy_password_enc` cleared for safe UI/API serialization.
     pub fn redacted_for_ui(&self) -> Self {
         let mut copy = self.clone();
         copy.web_password_set = !self.web_password.is_empty();
         copy.web_pin_set = !self.web_pin.is_empty();
+        copy.proxy_password_set = !self.proxy_password_enc.is_empty();
         copy.web_password.clear();
         copy.web_pin.clear();
+        copy.proxy_password_enc.clear();
         copy
     }
 }
@@ -293,6 +493,32 @@ pub struct TorrentMeta {
     pub stop_condition: Option<String>,
     #[serde(default)]
     pub temp_path: Option<String>,
+    #[serde(default)]
+    pub last_downloaded_bytes: u64,
+    #[serde(default)]
+    pub last_size_bytes: u64,
+    #[serde(default)]
+    pub last_pieces_completed: usize,
+    #[serde(default)]
+    pub last_pieces_count: usize,
+    #[serde(default)]
+    pub web_seeds: Vec<String>,
+    #[serde(default)]
+    pub removed_trackers: Vec<String>,
+    #[serde(default)]
+    pub moved_on_complete: bool,
+    #[serde(default)]
+    pub extracted_on_complete: bool,
+    #[serde(default)]
+    pub paused_by_kill_switch: bool,
+    #[serde(default)]
+    pub paused_by_disk_guard: bool,
+    #[serde(default)]
+    pub paused_by_game_mode: bool,
+    #[serde(default)]
+    pub paused_by_schedule: bool,
+    #[serde(default)]
+    pub active_download_secs: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -342,6 +568,16 @@ pub struct TorrentView {
     pub paused_by_queue: bool,
     pub source_uri: String,
     pub magnet_uri: String,
+    #[serde(default)]
+    pub checking_progress: Option<f64>,
+    #[serde(default)]
+    pub remaining_bytes: u64,
+    #[serde(default)]
+    pub avg_dl_speed_bps: u64,
+    #[serde(default)]
+    pub availability: f64,
+    #[serde(default)]
+    pub web_seeds_count: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -390,6 +626,14 @@ pub struct TorrentPeerView {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+pub struct WebSeedView {
+    pub url: String,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TorrentDetailView {
     pub torrent: TorrentView,
     pub files: Vec<TorrentFileView>,
@@ -404,6 +648,8 @@ pub struct TorrentDetailView {
     pub created_by: Option<String>,
     pub creation_date: Option<i64>,
     pub private: bool,
+    #[serde(default)]
+    pub web_seeds: Vec<WebSeedView>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -433,6 +679,8 @@ pub struct TorrentInspectPreview {
     pub source_uri: String,
     #[serde(default)]
     pub source_path: Option<String>,
+    #[serde(default)]
+    pub web_seeds: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -501,6 +749,8 @@ pub struct AddTorrentRequest {
     pub add_to_top_of_queue: bool,
     pub renamed_files: HashMap<usize, String>,
     pub file_priorities: HashMap<usize, u8>,
+    #[serde(default)]
+    pub web_seeds: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -523,7 +773,230 @@ pub struct SystemMetrics {
     pub torrent_associated: bool,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkInterfaceInfo {
+    pub name: String,
+    pub description: String,
+    pub ipv4: Vec<String>,
+    pub ipv6: Vec<String>,
+    pub is_up: bool,
+    pub is_vpn: bool,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PortCheckResult {
+    pub checked_at: i64,
+    pub listen_port: u16,
+    pub local_listening: bool,
+    pub external_ip: String,
+    pub port_open: Option<bool>,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct DailyStatEntry {
+    pub date: String,
+    pub downloaded_bytes: u64,
+    pub uploaded_bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CategoryStatEntry {
+    pub category: String,
+    pub count: usize,
+    pub total_bytes: u64,
+    pub downloaded_bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LifetimeStats {
+    pub total_downloaded_bytes: u64,
+    pub total_uploaded_bytes: u64,
+    pub peak_dl_bps: u64,
+    pub peak_ul_bps: u64,
+    pub total_completed: u64,
+    pub total_sessions: u64,
+    pub total_active_secs: u64,
+    pub daily: Vec<DailyStatEntry>,
+    pub by_category: Vec<CategoryStatEntry>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RssFeedItem {
+    pub guid: String,
+    pub title: String,
+    pub link: String,
+    pub published: String,
+    pub size_bytes: u64,
+    pub downloaded: bool,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RssFeed {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_rss_poll_interval_mins")]
+    pub poll_interval_mins: u32,
+    pub last_checked: i64,
+    pub last_error: String,
+    pub items: Vec<RssFeedItem>,
+}
+
+impl Default for RssFeed {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            url: String::new(),
+            enabled: default_true(),
+            poll_interval_mins: default_rss_poll_interval_mins(),
+            last_checked: 0,
+            last_error: String::new(),
+            items: Vec::new(),
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RssAutoRule {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    pub feed_ids: Vec<String>,
+    pub must_contain: String,
+    pub must_not_contain: String,
+    pub use_regex: bool,
+    pub category: String,
+    pub tags: Vec<String>,
+    pub save_path: String,
+    pub apply_1g1r: bool,
+    pub rom_mode: String,
+    pub paused: bool,
+    pub matched_count: u64,
+}
+
+impl Default for RssAutoRule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            enabled: default_true(),
+            feed_ids: Vec::new(),
+            must_contain: String::new(),
+            must_not_contain: String::new(),
+            use_regex: false,
+            category: String::new(),
+            tags: Vec::new(),
+            save_path: String::new(),
+            apply_1g1r: false,
+            rom_mode: String::new(),
+            paused: false,
+            matched_count: 0,
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RssStore {
+    pub feeds: Vec<RssFeed>,
+    pub rules: Vec<RssAutoRule>,
+    pub seen_guids: Vec<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CreateTorrentRequest {
+    pub source_path: String,
+    pub output_path: String,
+    pub name: Option<String>,
+    pub piece_length: u32,
+    pub trackers: Vec<String>,
+    pub web_seeds: Vec<String>,
+    pub comment: String,
+    pub private: bool,
+    pub start_seeding: bool,
+    pub category: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CreateTorrentProgress {
+    pub active: bool,
+    pub done: bool,
+    pub progress: f64,
+    pub pieces_hashed: usize,
+    pub total_pieces: usize,
+    pub output_path: String,
+    pub info_hash: String,
+    pub error: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RuntimeStatusFlags {
+    #[serde(default)]
+    pub game_mode_active: bool,
+    #[serde(default)]
+    pub game_mode_reason: String,
+    #[serde(default = "default_schedule_mode")]
+    pub schedule_mode: String,
+    #[serde(default)]
+    pub vpn_kill_switch_active: bool,
+    #[serde(default)]
+    pub vpn_interface_up: bool,
+    #[serde(default)]
+    pub vpn_interface_ip: String,
+    #[serde(default)]
+    pub disk_guard_triggered: bool,
+    #[serde(default)]
+    pub disk_read_bps: u64,
+    #[serde(default)]
+    pub disk_write_bps: u64,
+    #[serde(default)]
+    pub floating_widget_visible: bool,
+}
+
+impl Default for RuntimeStatusFlags {
+    fn default() -> Self {
+        Self {
+            game_mode_active: false,
+            game_mode_reason: String::new(),
+            schedule_mode: default_schedule_mode(),
+            vpn_kill_switch_active: false,
+            vpn_interface_up: false,
+            vpn_interface_ip: String::new(),
+            disk_guard_triggered: false,
+            disk_read_bps: 0,
+            disk_write_bps: 0,
+            floating_widget_visible: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FullAppState {
     pub version: String,
@@ -555,6 +1028,91 @@ pub struct FullAppState {
     pub completed_event_seq: u64,
     #[serde(default)]
     pub last_completed_name: Option<String>,
+    #[serde(default)]
+    pub game_mode_active: bool,
+    #[serde(default)]
+    pub game_mode_reason: String,
+    #[serde(default = "default_schedule_mode")]
+    pub schedule_mode: String,
+    #[serde(default)]
+    pub vpn_kill_switch_active: bool,
+    #[serde(default)]
+    pub vpn_interface_up: bool,
+    #[serde(default)]
+    pub vpn_interface_ip: String,
+    #[serde(default)]
+    pub disk_guard_triggered: bool,
+    #[serde(default)]
+    pub disk_read_bps: u64,
+    #[serde(default)]
+    pub disk_write_bps: u64,
+    #[serde(default)]
+    pub floating_widget_visible: bool,
+    #[serde(default)]
+    pub lifetime_stats: LifetimeStats,
+    #[serde(default)]
+    pub create_torrent_progress: CreateTorrentProgress,
+}
+
+impl Default for FullAppState {
+    fn default() -> Self {
+        Self {
+            version: String::new(),
+            settings: AppSettings::default(),
+            torrents: Vec::new(),
+            categories: Vec::new(),
+            tags: Vec::new(),
+            speed_history: Vec::new(),
+            total_dl_bps: 0,
+            total_up_bps: 0,
+            session_downloaded_bytes: 0,
+            session_uploaded_bytes: 0,
+            dht_nodes: 0,
+            listen_port: 0,
+            external_ip: None,
+            lan_ip: None,
+            web_url: None,
+            web_qr_svg: None,
+            magnet_associated: false,
+            torrent_associated: false,
+            minerva: MinervaStatus::default(),
+            minerva_error_code: String::new(),
+            update_info: UpdateInfo::default(),
+            system: SystemMetrics::default(),
+            logs: Vec::new(),
+            app_icon_data_uri: String::new(),
+            completed_event_seq: 0,
+            last_completed_name: None,
+            game_mode_active: false,
+            game_mode_reason: String::new(),
+            schedule_mode: default_schedule_mode(),
+            vpn_kill_switch_active: false,
+            vpn_interface_up: false,
+            vpn_interface_ip: String::new(),
+            disk_guard_triggered: false,
+            disk_read_bps: 0,
+            disk_write_bps: 0,
+            floating_widget_visible: false,
+            lifetime_stats: LifetimeStats::default(),
+            create_torrent_progress: CreateTorrentProgress::default(),
+        }
+    }
+}
+
+impl FullAppState {
+    #[allow(dead_code)]
+    pub fn apply_runtime_flags(&mut self, flags: &RuntimeStatusFlags) {
+        self.game_mode_active = flags.game_mode_active;
+        self.game_mode_reason = flags.game_mode_reason.clone();
+        self.schedule_mode = flags.schedule_mode.clone();
+        self.vpn_kill_switch_active = flags.vpn_kill_switch_active;
+        self.vpn_interface_up = flags.vpn_interface_up;
+        self.vpn_interface_ip = flags.vpn_interface_ip.clone();
+        self.disk_guard_triggered = flags.disk_guard_triggered;
+        self.disk_read_bps = flags.disk_read_bps;
+        self.disk_write_bps = flags.disk_write_bps;
+        self.floating_widget_visible = flags.floating_widget_visible;
+    }
 }
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
@@ -693,6 +1251,75 @@ mod tests {
         assert!(parsed.default_category.is_empty());
         assert!(!parsed.skip_add_dialog);
         assert_eq!(parsed.torrent_management_mode, "manual");
+        // 2.0.0 settings backward compatibility
+        assert!(!parsed.game_mode_enabled);
+        assert!(parsed.game_mode_detect_fullscreen);
+        assert_eq!(parsed.game_mode_action, "limit");
+        assert_eq!(parsed.game_mode_dl_limit_kbps, 512);
+        assert_eq!(parsed.game_mode_ul_limit_kbps, 128);
+        assert!(!parsed.game_mode_processes.is_empty());
+        assert!(!parsed.schedule_grid_enabled);
+        assert_eq!(parsed.schedule_grid.len(), 7);
+        assert_eq!(parsed.schedule_grid[0].len(), 24);
+        assert!(!parsed.auto_move_completed);
+        assert!(!parsed.auto_extract_archives);
+        assert!(!parsed.post_download_cmd_enabled);
+        assert!(parsed.post_download_cmd.is_empty());
+        assert!(parsed.disk_guard_enabled);
+        assert_eq!(parsed.disk_guard_min_gb, 5);
+        assert!(parsed.tracker_list_url.contains("trackers_best.txt"));
+        assert!(!parsed.tracker_list_auto_update);
+        assert_eq!(parsed.tracker_list_last_updated, 0);
+        assert!(parsed.bind_interface.is_empty());
+        assert!(!parsed.vpn_kill_switch);
+        assert!(parsed.vpn_auto_resume);
+        assert!(!parsed.proxy_enabled);
+        assert_eq!(parsed.proxy_type, "socks5");
+        assert!(parsed.proxy_host.is_empty());
+        assert_eq!(parsed.proxy_port, 1080);
+        assert!(parsed.proxy_username.is_empty());
+        assert!(parsed.proxy_password_enc.is_empty());
+        assert!(!parsed.ip_blocklist_enabled);
+        assert!(parsed.ip_blocklist_url.is_empty());
+        assert!(!parsed.floating_widget_enabled);
+        assert_eq!(parsed.floating_widget_opacity, 92);
+        assert!(parsed.floating_widget_x.is_none());
+        assert!(parsed.floating_widget_y.is_none());
+        assert!(parsed.windows_toast_notifications);
+        assert_eq!(parsed.table_columns.len(), 15);
+        assert!(parsed.table_columns[0].visible);
+        assert!(!parsed.table_columns.last().unwrap().visible);
+    }
+
+    #[test]
+    fn meta_legacy_deserializes_with_defaults() {
+        let old_meta = r#"{"hash":"abc123","category":"Games","added_on":1700000000}"#;
+        let parsed: TorrentMeta = serde_json::from_str(old_meta).expect("parse legacy meta");
+        assert_eq!(parsed.hash, "abc123");
+        assert_eq!(parsed.category, "Games");
+        assert_eq!(parsed.last_downloaded_bytes, 0);
+        assert_eq!(parsed.last_size_bytes, 0);
+        assert_eq!(parsed.last_pieces_completed, 0);
+        assert_eq!(parsed.last_pieces_count, 0);
+        assert!(parsed.web_seeds.is_empty());
+        assert!(parsed.removed_trackers.is_empty());
+        assert!(!parsed.moved_on_complete);
+        assert!(!parsed.extracted_on_complete);
+        assert!(!parsed.paused_by_kill_switch);
+        assert!(!parsed.paused_by_disk_guard);
+        assert!(!parsed.paused_by_game_mode);
+        assert!(!parsed.paused_by_schedule);
+        assert_eq!(parsed.active_download_secs, 0);
+    }
+
+    #[test]
+    fn full_app_state_and_runtime_flags_defaults() {
+        let state: FullAppState = serde_json::from_str("{}").expect("parse empty state");
+        assert_eq!(state.schedule_mode, "normal");
+        assert!(!state.game_mode_active);
+        assert!(!state.vpn_kill_switch_active);
+        assert!(!state.disk_guard_triggered);
+        assert!(!state.create_torrent_progress.active);
     }
 
     #[test]
@@ -700,11 +1327,14 @@ mod tests {
         let mut s = AppSettings::default();
         s.web_password = "secret".to_string();
         s.web_pin = "1234".to_string();
+        s.proxy_password_enc = "enc_blob".to_string();
         let redacted = s.redacted_for_ui();
         assert!(redacted.web_password.is_empty());
         assert!(redacted.web_pin.is_empty());
+        assert!(redacted.proxy_password_enc.is_empty());
         assert!(redacted.web_password_set);
         assert!(redacted.web_pin_set);
+        assert!(redacted.proxy_password_set);
     }
 
     #[test]
