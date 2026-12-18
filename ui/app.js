@@ -2826,7 +2826,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.0.1";
+    const ver = appState.version || "2.0.2";
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -4276,7 +4276,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.0.1";
+    const ver = appState.version || "2.0.2";
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -7901,7 +7901,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.0.1"}.json`;
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.0.2"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

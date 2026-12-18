@@ -1389,6 +1389,14 @@ fn build_qbit_add_req(fields: &HashMap<String, String>) -> (Vec<String>, AddTorr
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let flatten_files = fields
+        .get("flatten_files")
+        .or_else(|| fields.get("flattenFiles"))
+        .is_some_and(|v| parse_bool_str(v))
+        || content_layout
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("Flatten"));
+
     let stop_condition = fields
         .get("stopCondition")
         .or_else(|| fields.get("stop_condition"))
@@ -1426,6 +1434,7 @@ fn build_qbit_add_req(fields: &HashMap<String, String>) -> (Vec<String>, AddTorr
         renamed_files: HashMap::new(),
         file_priorities: HashMap::new(),
         web_seeds: Vec::new(),
+        flatten_files,
     };
     (urls, req)
 }

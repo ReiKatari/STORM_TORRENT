@@ -77,7 +77,7 @@ public sealed class VolumetricButton : Button
 public sealed class InstallerForm : Form
 {
     private const string AppDisplayName = "STORM TORRENT";
-    private const string AppVersion = "2.0.1";
+    private const string AppVersion = "2.0.2";
     private const string AppFolderName = "STORM TORRENT";
     private const string ExeName = "STORM TORRENT.exe";
     private const string UninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_TORRENT";

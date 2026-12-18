@@ -490,6 +490,8 @@ pub struct TorrentMeta {
     #[serde(default)]
     pub content_layout: Option<String>,
     #[serde(default)]
+    pub flatten_files: bool,
+    #[serde(default)]
     pub stop_condition: Option<String>,
     #[serde(default)]
     pub temp_path: Option<String>,
@@ -751,6 +753,8 @@ pub struct AddTorrentRequest {
     pub file_priorities: HashMap<usize, u8>,
     #[serde(default)]
     pub web_seeds: Vec<String>,
+    #[serde(default)]
+    pub flatten_files: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

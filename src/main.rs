@@ -2,6 +2,7 @@
 
 mod automation;
 mod engine;
+mod flat_storage;
 mod models;
 mod network_guard;
 mod stats;
@@ -764,6 +765,11 @@ fn parse_add_request(payload: &Value) -> AddTorrentRequest {
         renamed_files,
         file_priorities,
         web_seeds: parse_string_vec(payload.get("web_seeds")),
+        flatten_files: payload
+            .get("flatten_files")
+            .or_else(|| payload.get("flattenFiles"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     }
 }
 
@@ -3689,7 +3695,7 @@ mod tests {
     #[test]
     fn main_window_title_filter_ignores_auxiliary_windows() {
         assert!(is_main_storm_window_title("STORM TORRENT"));
-        assert!(is_main_storm_window_title("STORM TORRENT 2.0.1"));
+        assert!(is_main_storm_window_title("STORM TORRENT 2.0.2"));
         assert!(is_main_storm_window_title("STORM TORRENT 2.1.0"));
         assert!(!is_main_storm_window_title("STORM TORRENT Tray"));
         assert!(!is_main_storm_window_title("STORM TORRENT Menu"));

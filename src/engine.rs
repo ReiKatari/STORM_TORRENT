@@ -14,6 +14,7 @@ use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::DhtPersistenceConfig;
 use librqbit::http_api_types::PeerStatsFilter;
 use librqbit::limits::LimitsConfig;
+use librqbit::storage::StorageFactoryExt;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ConnectionOptions, DhtSessionConfig,
     ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
@@ -24,6 +25,7 @@ use tokio::sync::broadcast;
 use url::Url;
 
 use crate::automation::{self, GameModeCheck, ProcessIoSampler};
+use crate::flat_storage::{self, FlatModeRegistry, FlatTargetConfig, StormStorageFactory};
 use crate::models::{
     AddTorrentRequest, AppSettings, CategoryInfo, CreateTorrentProgress, CreateTorrentRequest,
     EngineMetaStore, FullAppState, InspectFileEntry, LifetimeStats, LogEntry, MinervaStatus,
@@ -138,6 +140,7 @@ pub struct TorrentEngine {
     tracker_refresh_in_flight: Arc<AtomicBool>,
     disk_guard_toast_sent: AtomicBool,
     game_mode_check: RwLock<GameModeCheck>,
+    flat_registry: FlatModeRegistry,
 }
 
 impl TorrentEngine {
@@ -198,6 +201,33 @@ impl TorrentEngine {
             settings.listen_port
         };
 
+        let flat_registry = flat_storage::new_flat_registry();
+        {
+            let mut reg = flat_registry.write().unwrap_or_else(|e| e.into_inner());
+            for (h, tm) in &meta.torrents {
+                let save_str = tm.save_path.trim();
+                if save_str.is_empty() && tm.temp_path.as_deref().unwrap_or("").trim().is_empty() {
+                    continue;
+                }
+                let effective_out = resolve_effective_output_folder(
+                    save_str,
+                    tm.temp_path.as_deref(),
+                    tm.content_layout.as_deref(),
+                    tm.custom_name.as_deref().unwrap_or(""),
+                    0,
+                );
+                if !effective_out.trim().is_empty() {
+                    reg.insert(
+                        h.to_lowercase(),
+                        FlatTargetConfig {
+                            output_folder: PathBuf::from(effective_out),
+                            flatten_files: tm.flatten_files,
+                        },
+                    );
+                }
+            }
+        }
+
         let mut started_tier: u8 = 1;
         let mut used_port: u16 = tier1_port;
         let mut used_dht_mode: DhtMode = tier1_dht;
@@ -205,7 +235,9 @@ impl TorrentEngine {
         let mut session_opt: Option<Arc<Session>> = None;
 
         // Tier 1: Full user settings (DHT always uses port: Some(0) to avoid stale Hyper-V port conflicts)
-        let opts_t1 = build_session_options(&settings, tier1_port, tier1_dht);
+        let mut opts_t1 = build_session_options(&settings, tier1_port, tier1_dht);
+        opts_t1.default_storage_factory =
+            Some(StormStorageFactory::new(flat_registry.clone()).boxed());
         match Session::new_with_opts(download_dir.clone(), opts_t1).await {
             Ok(s) => {
                 session_opt = Some(s);
@@ -228,7 +260,9 @@ impl TorrentEngine {
         safe_t2.proxy_enabled = false;
         safe_t2.ip_blocklist_enabled = false;
         if session_opt.is_none() {
-            let opts_t2 = build_session_options(&safe_t2, 0, tier1_dht);
+            let mut opts_t2 = build_session_options(&safe_t2, 0, tier1_dht);
+            opts_t2.default_storage_factory =
+                Some(StormStorageFactory::new(flat_registry.clone()).boxed());
             match Session::new_with_opts(download_dir.clone(), opts_t2).await {
                 Ok(s) => {
                     started_tier = 2;
@@ -257,7 +291,9 @@ impl TorrentEngine {
             } else {
                 DhtMode::EphemeralNoFile
             };
-            let opts_t3 = build_session_options(&safe_t3, 0, tier3_dht);
+            let mut opts_t3 = build_session_options(&safe_t3, 0, tier3_dht);
+            opts_t3.default_storage_factory =
+                Some(StormStorageFactory::new(flat_registry.clone()).boxed());
             match Session::new_with_opts(download_dir.clone(), opts_t3).await {
                 Ok(s) => {
                     started_tier = 3;
@@ -283,7 +319,9 @@ impl TorrentEngine {
         safe_t4.enable_upnp = false;
         safe_t4.enable_lsd = false;
         if session_opt.is_none() {
-            let opts_t4 = build_session_options(&safe_t4, 0, DhtMode::Disabled);
+            let mut opts_t4 = build_session_options(&safe_t4, 0, DhtMode::Disabled);
+            opts_t4.default_storage_factory =
+                Some(StormStorageFactory::new(flat_registry.clone()).boxed());
             match Session::new_with_opts(download_dir.clone(), opts_t4).await {
                 Ok(s) => {
                     started_tier = 4;
@@ -327,6 +365,8 @@ impl TorrentEngine {
 
             let build_tier5_opts = |with_persistence: bool| {
                 let mut opts = build_session_options(&safe_t4, 0, DhtMode::Disabled);
+                opts.default_storage_factory =
+                    Some(StormStorageFactory::new(flat_registry.clone()).boxed());
                 opts.listen = None;
                 opts.dht = None;
                 opts.ipv4_only = true;
@@ -425,6 +465,14 @@ impl TorrentEngine {
             }
             if entry.save_path.is_empty() {
                 entry.save_path = folder;
+            }
+            if flat_registry
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&hash)
+                .is_some_and(|c| c.flatten_files)
+            {
+                entry.flatten_files = true;
             }
             if entry.web_seeds.is_empty() {
                 if let Some(m) = handle.metadata.load().as_ref() {
@@ -559,6 +607,7 @@ impl TorrentEngine {
             tracker_refresh_in_flight: Arc::new(AtomicBool::new(false)),
             disk_guard_toast_sent: AtomicBool::new(false),
             game_mode_check: RwLock::new(GameModeCheck::default()),
+            flat_registry,
         });
 
         for (level, msg) in startup_logs {
@@ -1109,6 +1158,7 @@ impl TorrentEngine {
             only_files,
             merged_trackers,
             peer_limit,
+            flatten_files_flag,
         ) = {
             let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
             let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
@@ -1128,6 +1178,8 @@ impl TorrentEngine {
             let stop_condition = tmeta
                 .and_then(|m| m.stop_condition.clone())
                 .or_else(|| pending.req.stop_condition.clone());
+            let flatten_files_flag =
+                tmeta.is_some_and(|m| m.flatten_files) || pending.req.flatten_files;
 
             let only_files = if !pending.files.is_empty() {
                 let selected: Vec<usize> = (0..pending.files.len())
@@ -1169,6 +1221,7 @@ impl TorrentEngine {
                 only_files,
                 trackers,
                 settings.max_peers_per_torrent,
+                flatten_files_flag,
             )
         };
 
@@ -1181,10 +1234,41 @@ impl TorrentEngine {
         );
         let _ = storage::ensure_dir_long_path(Path::new(&effective_output_folder));
 
+        let pending_rel_paths: Vec<String> = pending
+            .files
+            .iter()
+            .map(|f| f.relative_path.clone())
+            .collect();
+        let effective_flatten = flatten_files_flag
+            || flat_storage::should_auto_flatten_strings(
+                Path::new(&effective_output_folder),
+                &pending_rel_paths,
+            );
+        {
+            let mut reg = self
+                .flat_registry
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            reg.insert(
+                hash.clone(),
+                FlatTargetConfig {
+                    output_folder: PathBuf::from(&effective_output_folder),
+                    flatten_files: effective_flatten,
+                },
+            );
+        }
+        if effective_flatten && !flatten_files_flag {
+            let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = meta.torrents.get_mut(&hash) {
+                entry.flatten_files = true;
+                let _ = storage::save_meta_store(&meta);
+            }
+        }
+
         let opts = AddTorrentOptions {
             paused: false,
             overwrite: true,
-            output_folder: Some(effective_output_folder),
+            output_folder: Some(effective_output_folder.clone()),
             only_files,
             trackers: if merged_trackers.is_empty() {
                 None
@@ -1192,6 +1276,14 @@ impl TorrentEngine {
                 Some(merged_trackers)
             },
             peer_limit: Some(peer_limit),
+            storage_factory: Some(
+                StormStorageFactory::new_with_override(
+                    self.flat_registry.clone(),
+                    PathBuf::from(&effective_output_folder),
+                    effective_flatten,
+                )
+                .boxed(),
+            ),
             ..Default::default()
         };
 
@@ -1429,9 +1521,33 @@ impl TorrentEngine {
         if !source_uri.is_empty() {
             entry.source_uri = source_uri.to_string();
         }
+        let effective_out = resolve_effective_output_folder(
+            save_path,
+            req.temp_path.as_deref(),
+            req.content_layout.as_deref(),
+            req.rename.as_deref().unwrap_or(""),
+            files.len(),
+        );
+        let file_rels: Vec<String> = files.iter().map(|f| f.relative_path.clone()).collect();
+        let effective_flatten = req.flatten_files
+            || flat_storage::should_auto_flatten_strings(Path::new(&effective_out), &file_rels);
         entry.content_layout = req.content_layout.clone();
+        entry.flatten_files = effective_flatten;
         entry.stop_condition = req.stop_condition.clone();
         entry.temp_path = req.temp_path.clone();
+        {
+            let mut reg = self
+                .flat_registry
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            reg.insert(
+                hash.to_lowercase(),
+                FlatTargetConfig {
+                    output_folder: PathBuf::from(&effective_out),
+                    flatten_files: effective_flatten,
+                },
+            );
+        }
 
         for (idx, new_rel) in &req.renamed_files {
             let trimmed_new = new_rel.trim();
@@ -1486,7 +1602,7 @@ impl TorrentEngine {
         let opts = AddTorrentOptions {
             paused,
             overwrite: true,
-            output_folder: Some(effective_out),
+            output_folder: Some(effective_out.clone()),
             only_files: req.only_files.clone(),
             trackers: if trackers.is_empty() {
                 None
@@ -1494,6 +1610,14 @@ impl TorrentEngine {
                 Some(trackers.clone())
             },
             peer_limit: Some(settings.max_peers_per_torrent),
+            storage_factory: Some(
+                StormStorageFactory::new_with_override(
+                    self.flat_registry.clone(),
+                    PathBuf::from(&effective_out),
+                    req.flatten_files,
+                )
+                .boxed(),
+            ),
             ..Default::default()
         };
 
@@ -1584,9 +1708,27 @@ impl TorrentEngine {
             if !source_uri.is_empty() {
                 entry.source_uri = source_uri.to_string();
             }
+            let auto_flat = handle.metadata.load().as_ref().is_some_and(|m| {
+                flat_storage::should_auto_flatten_file_infos(handle.output_folder(), &m.file_infos)
+            });
+            let effective_flatten = req.flatten_files || auto_flat;
             entry.content_layout = req.content_layout;
+            entry.flatten_files = effective_flatten;
             entry.stop_condition = req.stop_condition;
             entry.temp_path = req.temp_path;
+            {
+                let mut reg = self
+                    .flat_registry
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                reg.insert(
+                    hash.clone(),
+                    FlatTargetConfig {
+                        output_folder: handle.output_folder().to_path_buf(),
+                        flatten_files: effective_flatten,
+                    },
+                );
+            }
             if let Some(only) = &req.only_files {
                 let selected: HashSet<usize> = only.iter().copied().collect();
                 let count = handle
@@ -2246,7 +2388,14 @@ impl TorrentEngine {
         hash: &str,
     ) -> anyhow::Result<(String, PathBuf, Vec<String>)> {
         if let Some((h, handle)) = self.find_handle(hash) {
-            let files: Vec<String> = handle
+            let is_flat = self
+                .meta
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .torrents
+                .get(&h)
+                .is_some_and(|tm| tm.flatten_files);
+            let raw_files: Vec<String> = handle
                 .metadata
                 .load()
                 .as_ref()
@@ -2257,6 +2406,11 @@ impl TorrentEngine {
                         .collect()
                 })
                 .unwrap_or_default();
+            let files = if is_flat {
+                flat_storage::compute_flat_relative_strings(&raw_files)
+            } else {
+                raw_files
+            };
             return Ok((h, handle.output_folder().to_path_buf(), files));
         }
 
@@ -2269,17 +2423,21 @@ impl TorrentEngine {
             .get(&norm)
             .with_context(|| format!("Torrent {hash} not found"))?;
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
-        let dir = meta
-            .torrents
-            .get(&norm)
+        let tm = meta.torrents.get(&norm);
+        let dir = tm
             .map(|m| m.save_path.clone())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| p.save_path.clone());
-        let files: Vec<String> = p
+        let raw_files: Vec<String> = p
             .files
             .iter()
             .map(|f| f.relative_path.replace('\\', "/"))
             .collect();
+        let files = if tm.is_some_and(|m| m.flatten_files) {
+            flat_storage::compute_flat_relative_strings(&raw_files)
+        } else {
+            raw_files
+        };
         Ok((norm, PathBuf::from(dir), files))
     }
 
@@ -2359,11 +2517,22 @@ impl TorrentEngine {
         let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
         for (hash, handle) in &targets {
             let old_dir = handle.output_folder().to_path_buf();
+            let is_flat = meta.torrents.get(hash).is_some_and(|tm| tm.flatten_files);
             if old_dir != target_dir {
                 if let Some(m) = handle.metadata.load().as_ref() {
-                    for fi in &m.file_infos {
-                        let src = storage::to_long_path(&old_dir.join(&fi.relative_filename));
-                        let dst = storage::to_long_path(&target_dir.join(&fi.relative_filename));
+                    let rels: Vec<PathBuf> = if is_flat {
+                        flat_storage::compute_flat_relative_names(
+                            m.file_infos.iter().map(|fi| fi.relative_filename.as_path()),
+                        )
+                    } else {
+                        m.file_infos
+                            .iter()
+                            .map(|fi| fi.relative_filename.clone())
+                            .collect()
+                    };
+                    for rel in rels {
+                        let src = storage::to_long_path(&old_dir.join(&rel));
+                        let dst = storage::to_long_path(&target_dir.join(&rel));
                         if src.exists() && !dst.exists() {
                             if let Some(parent) = dst.parent() {
                                 let _ = storage::ensure_dir_long_path(parent);
@@ -2376,6 +2545,19 @@ impl TorrentEngine {
                         }
                     }
                 }
+            }
+            if is_flat {
+                let mut reg = self
+                    .flat_registry
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                reg.insert(
+                    hash.clone(),
+                    FlatTargetConfig {
+                        output_folder: target_dir.clone(),
+                        flatten_files: true,
+                    },
+                );
             }
             let entry = meta
                 .torrents
@@ -3987,17 +4169,35 @@ impl TorrentEngine {
             let torrent = precomputed_view
                 .unwrap_or_else(|| build_pending_torrent_view(1_000_000, p, &meta));
 
+            let is_flat_pending = tmeta.is_some_and(|tm| tm.flatten_files);
+            let pending_raw_rels: Vec<String> = p
+                .files
+                .iter()
+                .map(|f| f.relative_path.replace('\\', "/"))
+                .collect();
+            let pending_effective_rels = if is_flat_pending {
+                flat_storage::compute_flat_relative_strings(&pending_raw_rels)
+            } else {
+                pending_raw_rels
+            };
+
             let files: Vec<TorrentFileView> = p
                 .files
                 .iter()
-                .map(|f| {
-                    let rel = f.relative_path.replace('\\', "/");
+                .enumerate()
+                .map(|(pos, f)| {
+                    let orig_rel = f.relative_path.replace('\\', "/");
+                    let rel = pending_effective_rels
+                        .get(pos)
+                        .cloned()
+                        .unwrap_or_else(|| orig_rel.clone());
                     let idx_key = f.index.to_string();
                     let display_rel = tmeta
                         .and_then(|tm| {
                             tm.renamed_files
                                 .get(&idx_key)
                                 .or_else(|| tm.renamed_files.get(&rel))
+                                .or_else(|| tm.renamed_files.get(&orig_rel))
                         })
                         .cloned()
                         .unwrap_or_else(|| rel.clone());
@@ -4117,15 +4317,31 @@ impl TorrentEngine {
 
         let (files, comment, created_by, creation_date, private, total_torrent_pieces) =
             if let Some(m) = handle.metadata.load().as_ref() {
+                let is_flat_live = tmeta.is_some_and(|tm| tm.flatten_files);
+                let live_raw_rels: Vec<String> = m
+                    .file_infos
+                    .iter()
+                    .map(|fi| fi.relative_filename.to_string_lossy().replace('\\', "/"))
+                    .collect();
+                let live_effective_rels = if is_flat_live {
+                    flat_storage::compute_flat_relative_strings(&live_raw_rels)
+                } else {
+                    live_raw_rels
+                };
                 let mut fviews = Vec::with_capacity(m.file_infos.len());
                 for (idx, fi) in m.file_infos.iter().enumerate() {
-                    let rel = fi.relative_filename.to_string_lossy().replace('\\', "/");
+                    let orig_rel = fi.relative_filename.to_string_lossy().replace('\\', "/");
+                    let rel = live_effective_rels
+                        .get(idx)
+                        .cloned()
+                        .unwrap_or_else(|| orig_rel.clone());
                     let idx_key = idx.to_string();
                     let display_rel = tmeta
                         .and_then(|tm| {
                             tm.renamed_files
                                 .get(&idx_key)
                                 .or_else(|| tm.renamed_files.get(&rel))
+                                .or_else(|| tm.renamed_files.get(&orig_rel))
                         })
                         .cloned()
                         .unwrap_or_else(|| rel.clone());
@@ -8155,7 +8371,7 @@ mod tests {
     #[test]
     fn version_parsing_strips_v_and_compares() {
         assert_eq!(strip_version_prefix("v1.2.3"), "1.2.3");
-        assert_eq!(strip_version_prefix("V2.0.1"), "2.0.1");
+        assert_eq!(strip_version_prefix("V2.0.2"), "2.0.2");
         assert!(is_newer_version("v1.0.1", "1.0.0"));
         assert!(is_newer_version("1.1.0", "1.0.9"));
         assert!(!is_newer_version("v1.0.0", "1.0.0"));
@@ -8441,7 +8657,7 @@ mod tests {
         assert!(is_local_or_lan_url("http://172.16.0.1:3800"));
         assert!(is_local_or_lan_url("http://172.31.255.254:3800"));
         assert!(is_local_or_lan_url("http://minerva.local:3800"));
-        assert!(!is_local_or_lan_url("http://172.32.0.1:3800"));
+        assert!(!is_local_or_lan_url("http://172.32.0.2:3800"));
         assert!(!is_local_or_lan_url("https://stormminerva.ru"));
         assert!(!is_local_or_lan_url("https://api.github.com"));
         assert!(!is_local_or_lan_url(""));
@@ -8851,5 +9067,108 @@ mod tests {
         assert!(meta_forced);
 
         engine.delete(&[hash], false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn flat_storage_verifies_existing_files_directly_without_nested_subdirs() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_flat_e2e_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let src_root = base_tmp.join("Minerva_Myrient");
+        let nested_dir = src_root
+            .join("No-Intro")
+            .join("Sega - Mega Drive - Genesis");
+        std::fs::create_dir_all(&nested_dir).unwrap();
+        let data0 = vec![0x42u8; 32 * 1024];
+        let data1 = vec![0x99u8; 32 * 1024];
+        std::fs::write(nested_dir.join("10 Super Jogos (Brazil) (En).zip"), &data0).unwrap();
+        std::fs::write(
+            nested_dir.join("16t (Japan) (Game no Kanzume Vol. 2).zip"),
+            &data1,
+        )
+        .unwrap();
+
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let created = librqbit::create_torrent(
+            &src_root,
+            librqbit::CreateTorrentOptions {
+                name: Some("Minerva_Myrient"),
+                piece_length: Some(16 * 1024),
+                ..Default::default()
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+
+        // Target flat destination matching Q:\CONSOLES\Sega Genesis\DOWNLOADS\No-Intro
+        let target_dir = base_tmp.join("DOWNLOADS").join("No-Intro");
+        std::fs::create_dir_all(&target_dir).unwrap();
+        std::fs::write(target_dir.join("10 Super Jogos (Brazil) (En).zip"), &data0).unwrap();
+
+        let settings = AppSettings {
+            download_dir: target_dir.to_string_lossy().to_string(),
+            listen_port: 0,
+            enable_dht: false,
+            enable_lsd: false,
+            enable_upnp: false,
+            auto_boost_trackers: false,
+            extra_trackers: Vec::new(),
+            ..Default::default()
+        };
+        let engine = TorrentEngine::new(settings, EngineMetaStore::default())
+            .await
+            .unwrap();
+
+        let req = AddTorrentRequest {
+            save_path: Some(target_dir.to_string_lossy().to_string()),
+            paused: false,
+            only_files: Some(vec![0]),
+            content_layout: Some("NoSubfolder".to_string()),
+            flatten_files: true,
+            ..Default::default()
+        };
+        let hash = engine
+            .add_torrent_bytes(torrent_bytes, req)
+            .await
+            .unwrap();
+
+        // Wait for background materialization + initial hash-check
+        let mut verified = false;
+        for _ in 0..80 {
+            if let Some((_, handle)) = engine.find_handle(&hash) {
+                let st = handle.stats();
+                if st.progress_bytes >= data0.len() as u64 && st.finished {
+                    verified = true;
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            verified,
+            "Flat storage must verify existing file directly inside target_dir without nested subdirs"
+        );
+        assert!(
+            !target_dir.join("No-Intro").exists(),
+            "Must NOT create duplicate No-Intro/Sega - Mega Drive - Genesis directory"
+        );
+        assert!(
+            !target_dir
+                .join("16t (Japan) (Game no Kanzume Vol. 2).zip")
+                .exists(),
+            "Unselected file must NOT be created as 0-byte garbage on disk"
+        );
+        let detail = engine.get_torrent_detail(&hash).unwrap();
+        assert_eq!(
+            detail.files[0].relative_path,
+            "10 Super Jogos (Brazil) (En).zip"
+        );
+
+        engine.delete(&[hash], false).await.unwrap();
+        let _ = std::fs::remove_dir_all(&base_tmp);
     }
 }
