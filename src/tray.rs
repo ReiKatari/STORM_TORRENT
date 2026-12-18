@@ -25,9 +25,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ShowWindow, TranslateMessage, CW_USEDEFAULT, GWLP_USERDATA, HICON, HWND_TOPMOST, IDC_ARROW,
     IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, LR_SHARED, MSG, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CONTEXTMENU, WM_DESTROY,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    WM_ENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WNDCLASSW, WS_CLIPSIBLINGS,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::models::{theme_tray_colors, TrayThemeColors};
@@ -79,6 +79,7 @@ pub enum TrayAction {
     PauseAll,
     ResumeAll,
     ToggleAltSpeed,
+    SystemShutdown,
     Exit,
 }
 
@@ -909,6 +910,18 @@ unsafe extern "system" fn tray_wnd_proc(
                     );
                 }
                 InvalidateRect(ctx.menu_hwnd, ptr::null(), 0);
+            }
+            0
+        }
+        WM_QUERYENDSESSION => {
+            // Return TRUE (1) immediately so Windows reboot/logoff is never blocked.
+            1
+        }
+        WM_ENDSESSION => {
+            if wparam != 0 && !ctx_ptr.is_null() {
+                let ctx = &*ctx_ptr;
+                (ctx.on_action)(TrayAction::SystemShutdown);
+                Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
             }
             0
         }

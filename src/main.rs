@@ -49,8 +49,8 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, EnumWindows, GetWindowTextW, IsIconic, SetForegroundWindow,
-    ShowWindow, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW,
+    ChangeWindowMessageFilterEx, EnumWindows, GetWindowTextW, IsIconic, MessageBoxW,
+    SetForegroundWindow, ShowWindow, MB_ICONERROR, MB_OK, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW,
 };
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{DragDropEvent, WebContext, WebView, WebViewBuilder};
@@ -190,25 +190,43 @@ fn extract_cli_open_arg() -> (Option<String>, bool) {
     (open_arg, minimized)
 }
 
-fn forward_arg_to_running_instance(arg: &str, web_port: u16) {
-    let port = if web_port == 0 { 18090 } else { web_port };
-    let url = format!("http://127.0.0.1:{port}/api/storm/open-arg");
-    let body = json!({ "arg": arg });
-
-    if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        rt.block_on(async {
-            if let Ok(client) = reqwest::Client::builder()
-                .no_proxy()
-                .timeout(Duration::from_millis(1500))
-                .build()
-            {
-                let _ = client.post(&url).json(&body).send().await;
-            }
-        });
+fn is_main_storm_window_title(title: &str) -> bool {
+    if title == "STORM TORRENT" {
+        return true;
     }
+    title.starts_with("STORM TORRENT ")
+        && !matches!(
+            title,
+            "STORM TORRENT Tray" | "STORM TORRENT Menu" | "STORM TORRENT Mini"
+        )
+}
+
+fn activate_existing_main_window() -> bool {
+    let mut activated = false;
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let mut buf = [0u16; 128];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if is_main_storm_window_title(&title) {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(hwnd, SW_SHOW);
+                }
+                SetForegroundWindow(hwnd);
+                if lp != 0 {
+                    *(lp as *mut bool) = true;
+                }
+                return 0;
+            }
+        }
+        1
+    }
+    unsafe {
+        EnumWindows(Some(enum_proc), &mut activated as *mut bool as LPARAM);
+    }
+    activated
 }
 
 fn acquire_single_instance_or_activate(cli_arg: Option<&str>) -> Option<SingleInstanceGuard> {
@@ -219,29 +237,63 @@ fn acquire_single_instance_or_activate(cli_arg: Option<&str>) -> Option<SingleIn
             if !handle.is_null() {
                 CloseHandle(handle);
             }
-            if let Some(arg) = cli_arg {
-                let settings = storage::load_settings();
-                forward_arg_to_running_instance(arg, settings.web_port);
-            }
+            let settings = storage::load_settings();
+            let port = if settings.web_port == 0 {
+                18090
+            } else {
+                settings.web_port
+            };
+            let url = format!("http://127.0.0.1:{port}/api/storm/open-arg");
+            let body = json!({
+                "arg": cli_arg.unwrap_or(""),
+                "show": true,
+            });
+            let should_try_http = settings.web_enabled || cli_arg.is_some();
+            let rt = if should_try_http {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .ok()
+            } else {
+                None
+            };
+            let client = if should_try_http {
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .connect_timeout(Duration::from_millis(350))
+                    .timeout(Duration::from_millis(750))
+                    .build()
+                    .ok()
+            } else {
+                None
+            };
 
-            unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
-                let mut buf = [0u16; 128];
-                let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-                if len > 0 {
-                    let title = String::from_utf16_lossy(&buf[..len as usize]);
-                    if title.starts_with("STORM TORRENT") {
-                        if IsIconic(hwnd) != 0 {
-                            ShowWindow(hwnd, SW_RESTORE);
-                        } else {
-                            ShowWindow(hwnd, SW_SHOW);
-                        }
-                        SetForegroundWindow(hwnd);
-                        return 0;
+            let mut http_delivered = !should_try_http;
+            let mut win_activated = false;
+            for attempt in 0..5 {
+                if attempt > 0 {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                if !http_delivered {
+                    if let (Some(rt), Some(client)) = (&rt, &client) {
+                        http_delivered = rt.block_on(async {
+                            client
+                                .post(&url)
+                                .json(&body)
+                                .send()
+                                .await
+                                .map(|r| r.status().is_success())
+                                .unwrap_or(false)
+                        });
                     }
                 }
-                1
+                if !win_activated {
+                    win_activated = activate_existing_main_window();
+                }
+                if http_delivered && win_activated {
+                    break;
+                }
             }
-            EnumWindows(Some(enum_proc), 0);
             return None;
         }
         Some(SingleInstanceGuard { handle })
@@ -423,11 +475,11 @@ impl AppController {
 
     fn handle_external_arg(&self, raw_arg: &str) {
         let arg = raw_arg.trim();
+        let _ = self.proxy.send_event(UserEvent::ShowWindow);
+        self.push_state();
         if arg.is_empty() {
             return;
         }
-        let _ = self.proxy.send_event(UserEvent::ShowWindow);
-        self.push_state();
 
         let lower = arg.to_ascii_lowercase();
         if lower.starts_with("magnet:")
@@ -2762,12 +2814,49 @@ fn snapshot_selected_hash(cell: &RefCell<Option<String>>) -> Option<String> {
     cell.try_borrow().ok().and_then(|g| g.clone())
 }
 
+fn append_crash_log(entry: &str) -> std::path::PathBuf {
+    let log_path = storage::app_data_dir().join("crash.log");
+    if let Some(parent) = log_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+    {
+        use std::io::Write;
+        let _ = file.write_all(entry.as_bytes());
+        let _ = file.flush();
+    }
+    log_path
+}
+
+fn log_fatal_and_show_dialog(title: &str, details: &str) {
+    let ts = chrono::Utc::now().to_rfc3339();
+    let entry = format!(
+        "[{ts}] version={} fatal={} details={details}\n---\n",
+        env!("CARGO_PKG_VERSION"),
+        title
+    );
+    let log_path = append_crash_log(&entry);
+    let message = format!(
+        "STORM TORRENT could not start cleanly.\n\n{details}\n\nDiagnostic log saved to:\n{}",
+        log_path.display()
+    );
+    let wide_msg = to_wide(&message);
+    let wide_title = to_wide(title);
+    unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            wide_msg.as_ptr(),
+            wide_title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
-        let log_path = storage::app_data_dir().join("crash.log");
-        if let Some(parent) = log_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
         let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
             (*s).to_string()
         } else if let Some(s) = info.payload().downcast_ref::<String>() {
@@ -2787,16 +2876,101 @@ fn install_panic_hook() {
             "[{ts}] version={} thread={thread_name} location={location} panic={payload}\nbacktrace:\n{bt}\n---\n",
             env!("CARGO_PKG_VERSION")
         );
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-        {
-            use std::io::Write;
-            let _ = file.write_all(entry.as_bytes());
-            let _ = file.flush();
-        }
+        let _ = append_crash_log(&entry);
     }));
+}
+
+fn build_webview_with_retry(
+    web_context: &mut WebContext,
+    window: &Window,
+    ctrl: &AppController,
+    theme: &str,
+) -> Result<WebView, String> {
+    let mut last_err = String::new();
+    for attempt in 1..=3 {
+        let ipc_ctrl = ctrl.clone();
+        let dnd_ctrl = ctrl.clone();
+        let res = WebViewBuilder::new_with_web_context(web_context)
+            .with_background_color(models::theme_bg_rgba(theme))
+            .with_custom_protocol("storm".to_string(), move |_id, request| {
+                let path = request.uri().path();
+                let (mime, body): (&str, Vec<u8>) = match path {
+                    "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
+                    "/i18n.js" => (
+                        "application/javascript; charset=utf-8",
+                        UI_I18N_JS.as_bytes().to_vec(),
+                    ),
+                    "/one-g-one-r.js" => (
+                        "application/javascript; charset=utf-8",
+                        UI_ONE_G_ONE_R_JS.as_bytes().to_vec(),
+                    ),
+                    "/app.js" => (
+                        "application/javascript; charset=utf-8",
+                        UI_APP_JS.as_bytes().to_vec(),
+                    ),
+                    "/icon.png" => ("image/png", ICON_PNG_BYTES.to_vec()),
+                    _ => ("text/html; charset=utf-8", UI_INDEX_HTML.as_bytes().to_vec()),
+                };
+                Response::builder()
+                    .status(200)
+                    .header(CONTENT_TYPE, mime)
+                    .body(body.into())
+                    .unwrap_or_else(|_| Response::new(Vec::new().into()))
+            })
+            .with_url("http://storm.localhost/index.html")
+            .with_drag_drop_handler(move |event| match event {
+                DragDropEvent::Enter { .. } => {
+                    let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(true));
+                    true
+                }
+                DragDropEvent::Over { .. } => true,
+                DragDropEvent::Leave => {
+                    let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
+                    true
+                }
+                DragDropEvent::Drop { paths, .. } => {
+                    let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
+                    if let Some(torrent_path) = paths.into_iter().find(|p| {
+                        p.is_file()
+                            && p.extension()
+                                .and_then(|e| e.to_str())
+                                .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+                    }) {
+                        let c = dnd_ctrl.clone();
+                        dnd_ctrl.rt.spawn_blocking(move || {
+                            dispatch_torrent_file_preview(&c, &torrent_path);
+                        });
+                    }
+                    true
+                }
+                _ => true,
+            })
+            .with_ipc_handler(move |req| {
+                let body = req.body();
+                let Ok(msg) = serde_json::from_str::<IpcMessage>(body) else {
+                    return;
+                };
+                handle_ipc(&ipc_ctrl, msg);
+            })
+            .build(window);
+
+        match res {
+            Ok(wv) => return Ok(wv),
+            Err(err) => {
+                last_err = err.to_string();
+                ctrl.engine.log(
+                    "warn",
+                    format!(
+                        "WebView2 initialization attempt {attempt}/3 failed: {last_err}"
+                    ),
+                );
+                if attempt < 3 {
+                    std::thread::sleep(Duration::from_millis(600));
+                }
+            }
+        }
+    }
+    Err(last_err)
 }
 
 fn main() {
@@ -2818,36 +2992,63 @@ fn main() {
     let start_hidden_to_tray =
         (settings.start_minimized || cli_minimized) && initial_cli_arg.is_none();
 
-    let rt = Arc::new(
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(4)
-            .enable_all()
-            .build()
-            .expect("Failed to start Tokio runtime"),
-    );
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => Arc::new(rt),
+        Err(err) => {
+            log_fatal_and_show_dialog(
+                "STORM TORRENT - Startup Error",
+                &format!("Failed to start async runtime: {err}"),
+            );
+            return;
+        }
+    };
 
-    let engine = rt
-        .block_on(TorrentEngine::new(settings.clone(), meta))
-        .expect("Failed to initialize TorrentEngine");
+    let engine = match rt.block_on(TorrentEngine::new(settings.clone(), meta)) {
+        Ok(engine) => engine,
+        Err(err) => {
+            log_fatal_and_show_dialog(
+                "STORM TORRENT - Startup Error",
+                &format!("Failed to initialize BitTorrent engine: {err:#}"),
+            );
+            return;
+        }
+    };
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
     let ext_proxy = proxy.clone();
     let on_external_arg: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |arg: String| {
-        let _ = ext_proxy.send_event(UserEvent::ExternalArg(arg));
+        if arg.trim().is_empty() {
+            let _ = ext_proxy.send_event(UserEvent::ShowWindow);
+        } else {
+            let _ = ext_proxy.send_event(UserEvent::ExternalArg(arg));
+        }
     });
     let web = Arc::new(WebServerHandle::spawn(
         Arc::clone(&engine),
         Some(on_external_arg),
     ));
 
+    let shutdown_flushed = Arc::new(AtomicBool::new(false));
     let tray_proxy = proxy.clone();
+    let tray_shutdown_engine = Arc::clone(&engine);
+    let tray_shutdown_flushed = Arc::clone(&shutdown_flushed);
     let tray = Arc::new(tray::spawn_tray(
         &settings.language,
         &settings.theme,
         &settings.accent,
         move |action| {
+            if action == TrayAction::SystemShutdown
+                && !tray_shutdown_flushed.swap(true, Ordering::SeqCst)
+            {
+                // Flush synchronously inside WM_ENDSESSION before returning 0 to Windows.
+                tray_shutdown_engine.graceful_shutdown();
+            }
             let _ = tray_proxy.send_event(UserEvent::Tray(action));
         },
     ));
@@ -2900,7 +3101,19 @@ fn main() {
     if let Some(icon) = load_window_icon() {
         wb = wb.with_window_icon(Some(icon));
     }
-    let window = wb.build(&event_loop).expect("Failed to create main window");
+    let window = match wb.build(&event_loop) {
+        Ok(w) => w,
+        Err(err) => {
+            engine.graceful_shutdown();
+            widget.close();
+            tray.destroy();
+            log_fatal_and_show_dialog(
+                "STORM TORRENT - Startup Error",
+                &format!("Failed to create main window: {err}"),
+            );
+            return;
+        }
+    };
     let win_hwnd = window.hwnd();
 
     apply_dwm_attributes(win_hwnd, &settings.theme);
@@ -2928,73 +3141,23 @@ fn main() {
         resize_save_gen: Arc::clone(&resize_save_gen),
     };
 
-    let ipc_ctrl = ctrl.clone();
-    let dnd_ctrl = ctrl.clone();
     let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
-    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_background_color(models::theme_bg_rgba(&settings.theme))
-        .with_custom_protocol("storm".to_string(), move |_id, request| {
-            let path = request.uri().path();
-            let (mime, body): (&str, Vec<u8>) = match path {
-                "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
-                "/i18n.js" => (
-                    "application/javascript; charset=utf-8",
-                    UI_I18N_JS.as_bytes().to_vec(),
+    let webview = match build_webview_with_retry(&mut web_context, &window, &ctrl, &settings.theme)
+    {
+        Ok(wv) => wv,
+        Err(err) => {
+            engine.graceful_shutdown();
+            widget.close();
+            tray.destroy();
+            log_fatal_and_show_dialog(
+                "STORM TORRENT - WebView2 Error",
+                &format!(
+                    "Failed to initialize Microsoft Edge WebView2 after 3 attempts: {err}\n\nMake sure Microsoft Edge WebView2 Runtime is installed and not blocked by antivirus."
                 ),
-                "/one-g-one-r.js" => (
-                    "application/javascript; charset=utf-8",
-                    UI_ONE_G_ONE_R_JS.as_bytes().to_vec(),
-                ),
-                "/app.js" => (
-                    "application/javascript; charset=utf-8",
-                    UI_APP_JS.as_bytes().to_vec(),
-                ),
-                "/icon.png" => ("image/png", ICON_PNG_BYTES.to_vec()),
-                _ => ("text/html; charset=utf-8", UI_INDEX_HTML.as_bytes().to_vec()),
-            };
-            Response::builder()
-                .status(200)
-                .header(CONTENT_TYPE, mime)
-                .body(body.into())
-                .unwrap_or_else(|_| Response::new(Vec::new().into()))
-        })
-        .with_url("http://storm.localhost/index.html")
-        .with_drag_drop_handler(move |event| match event {
-            DragDropEvent::Enter { .. } => {
-                let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(true));
-                true
-            }
-            DragDropEvent::Over { .. } => true,
-            DragDropEvent::Leave => {
-                let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
-                true
-            }
-            DragDropEvent::Drop { paths, .. } => {
-                let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
-                if let Some(torrent_path) = paths.into_iter().find(|p| {
-                    p.is_file()
-                        && p.extension()
-                            .and_then(|e| e.to_str())
-                            .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-                }) {
-                    let c = dnd_ctrl.clone();
-                    dnd_ctrl.rt.spawn_blocking(move || {
-                        dispatch_torrent_file_preview(&c, &torrent_path);
-                    });
-                }
-                true
-            }
-            _ => true,
-        })
-        .with_ipc_handler(move |req| {
-            let body = req.body();
-            let Ok(msg) = serde_json::from_str::<IpcMessage>(body) else {
-                return;
-            };
-            handle_ipc(&ipc_ctrl, msg);
-        })
-        .build(&window)
-        .expect("Failed to build WebView2");
+            );
+            return;
+        }
+    };
 
     // Subscribe to engine state broadcasts: push to WebView when visible & update floating widget when shown
     let sub_engine = Arc::clone(&engine);
@@ -3171,7 +3334,9 @@ fn main() {
                         "window.__stormSetHidden && window.__stormSetHidden(true);",
                     );
                 } else {
-                    ctrl.engine.graceful_shutdown();
+                    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
+                        ctrl.engine.graceful_shutdown();
+                    }
                     ctrl.widget.close();
                     ctrl.tray.destroy();
                     *control_flow = ControlFlow::Exit;
@@ -3412,6 +3577,15 @@ fn main() {
                         ctrl.tray.update_alt_speed_active(active);
                         ctrl.push_state();
                     }
+                    TrayAction::SystemShutdown => {
+                        is_quitting_from_tray = true;
+                        if !shutdown_flushed.swap(true, Ordering::SeqCst) {
+                            ctrl.engine.graceful_shutdown();
+                        }
+                        ctrl.widget.close();
+                        ctrl.tray.destroy();
+                        *control_flow = ControlFlow::Exit;
+                    }
                     TrayAction::Exit => {
                         is_quitting_from_tray = true;
                         let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
@@ -3477,7 +3651,9 @@ fn main() {
                 },
                 UserEvent::ExitApp => {
                     is_quitting_from_tray = true;
-                    ctrl.engine.graceful_shutdown();
+                    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
+                        ctrl.engine.graceful_shutdown();
+                    }
                     ctrl.widget.close();
                     ctrl.tray.destroy();
                     *control_flow = ControlFlow::Exit;
@@ -3508,5 +3684,16 @@ mod tests {
         // Borrow is already dropped, so mutable borrow succeeds immediately.
         *cell.borrow_mut() = Some("def".to_string());
         assert_eq!(snapshot_selected_hash(&cell).as_deref(), Some("def"));
+    }
+
+    #[test]
+    fn main_window_title_filter_ignores_auxiliary_windows() {
+        assert!(is_main_storm_window_title("STORM TORRENT"));
+        assert!(is_main_storm_window_title("STORM TORRENT 2.0.1"));
+        assert!(is_main_storm_window_title("STORM TORRENT 2.1.0"));
+        assert!(!is_main_storm_window_title("STORM TORRENT Tray"));
+        assert!(!is_main_storm_window_title("STORM TORRENT Menu"));
+        assert!(!is_main_storm_window_title("STORM TORRENT Mini"));
+        assert!(!is_main_storm_window_title("Other App"));
     }
 }

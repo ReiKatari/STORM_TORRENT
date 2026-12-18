@@ -873,7 +873,7 @@ mod tests {
         );
         assert_eq!(
             root.get(b"created by".as_slice()),
-            Some(&BencodeValue::from_str("STORM TORRENT 2.0.0"))
+            Some(&BencodeValue::from_str(&format!("STORM TORRENT {}", env!("CARGO_PKG_VERSION"))))
         );
         assert!(matches!(
             root.get(b"creation date".as_slice()),

@@ -57,6 +57,7 @@ impl WebServerHandle {
         });
 
         let run_loop = async move {
+            let mut consecutive_bind_failures: u32 = 0;
             loop {
                 let (web_enabled, web_port, web_allow_lan) = {
                     let s = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
@@ -64,6 +65,7 @@ impl WebServerHandle {
                 };
 
                 if !web_enabled {
+                    consecutive_bind_failures = 0;
                     state.engine.log("info", "Web/Mobile HTTP server is disabled");
                     if restart_rx.changed().await.is_err() {
                         break;
@@ -80,6 +82,7 @@ impl WebServerHandle {
 
                 match tokio::net::TcpListener::bind(addr).await {
                     Ok(listener) => {
+                        consecutive_bind_failures = 0;
                         state
                             .engine
                             .log("info", format!("Web/Mobile HTTP server listening on http://{addr}"));
@@ -108,17 +111,36 @@ impl WebServerHandle {
                         }
                     }
                     Err(err) => {
-                        state.engine.log(
-                            "error",
-                            format!("Failed to bind Web/Mobile HTTP server on {addr}: {err}"),
-                        );
+                        consecutive_bind_failures = consecutive_bind_failures.saturating_add(1);
+                        let is_wsa_acces = err.raw_os_error() == Some(10013)
+                            || err.kind() == std::io::ErrorKind::PermissionDenied;
+                        let retry_delay = if is_wsa_acces && consecutive_bind_failures >= 3 {
+                            if consecutive_bind_failures == 3 || consecutive_bind_failures % 20 == 0 {
+                                state.engine.log(
+                                    "warn",
+                                    format!(
+                                        "Web/Mobile HTTP server port {web_port} on {addr} is blocked by Windows (WSAEACCES / os error 10013, likely Hyper-V/WinNAT excluded port range) after {consecutive_bind_failures} attempts; change Web UI port in Settings if this persists (retrying in background)"
+                                    ),
+                                );
+                            }
+                            Duration::from_secs(15)
+                        } else {
+                            state.engine.log(
+                                "warn",
+                                format!(
+                                    "Failed to bind Web/Mobile HTTP server on {addr} (attempt {consecutive_bind_failures}): {err}"
+                                ),
+                            );
+                            Duration::from_secs(5)
+                        };
                         tokio::select! {
                             res = restart_rx.changed() => {
                                 if res.is_err() {
                                     break;
                                 }
+                                consecutive_bind_failures = 0;
                             }
-                            _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                            _ = tokio::time::sleep(retry_delay) => {}
                         }
                     }
                 }
@@ -288,7 +310,7 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/manifest.json", get(serve_manifest))
         // Public STORM info & auth & local CLI argument bridge
         .route("/api/storm/info", get(storm_info))
-        .route("/api/storm/open-arg", post(storm_open_arg))
+        .route("/api/storm/open-arg", get(storm_open_arg).post(storm_open_arg))
         .route("/api/v2/auth/login", post(qbit_auth_login))
         .route("/api/v2/auth/logout", post(qbit_auth_logout))
         // qBittorrent WebUI v2 API
@@ -591,39 +613,44 @@ async fn qbit_auth_logout(
 async fn storm_open_arg(
     State(state): State<Arc<WebState>>,
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    Query(query): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
     if !peer_ip.ip().is_loopback() {
         return forbidden();
     }
 
-    let arg = if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
-        v.get("arg")
-            .and_then(|x| x.as_str())
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    } else {
-        let map = parse_urlencoded_map(&body);
-        if let Some(a) = map.get("arg") {
-            a.trim().to_string()
+    let arg = if !body.is_empty() {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+            v.get("arg")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_string()
         } else {
-            String::from_utf8_lossy(&body).trim().to_string()
+            let map = parse_urlencoded_map(&body);
+            if let Some(a) = map.get("arg") {
+                a.trim().to_string()
+            } else {
+                String::from_utf8_lossy(&body).trim().to_string()
+            }
         }
+    } else {
+        query
+            .get("arg")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
     };
 
-    if arg.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "ok": false, "error": "Empty argument" })),
-        )
-            .into_response();
-    }
-
     if let Some(cb) = &state.on_external_arg {
-        cb(arg);
+        cb(arg.clone());
     }
-    Json(serde_json::json!({ "ok": true })).into_response()
+    Json(serde_json::json!({
+        "ok": true,
+        "show": true,
+        "has_arg": !arg.is_empty(),
+    }))
+    .into_response()
 }
 
 // ============================================================================

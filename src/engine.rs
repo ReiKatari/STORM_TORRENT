@@ -146,34 +146,253 @@ impl TorrentEngine {
         mut meta: EngineMetaStore,
     ) -> anyhow::Result<Arc<Self>> {
         let rt_handle = tokio::runtime::Handle::current();
-        let download_dir = resolve_download_dir(&settings);
+        let mut startup_logs: Vec<(&'static str, String)> = Vec::new();
+
+        let (mut download_dir, dl_warn) = resolve_boot_download_dir(&settings.download_dir);
+        if let Some(w) = dl_warn {
+            startup_logs.push(("warn", w));
+        }
         if settings.download_dir.trim().is_empty() {
             settings.download_dir = download_dir.to_string_lossy().to_string();
         }
-        let _ = storage::ensure_dir_long_path(&download_dir);
         let session_dir = storage::app_data_dir().join("session");
         let _ = storage::ensure_dir_long_path(&session_dir);
+        if let Some(w) = ensure_healthy_session_json(&session_dir) {
+            startup_logs.push(("warn", w));
+        }
+        let dht_path = storage::app_data_dir().join("dht.json");
+        if let Some(w) = ensure_healthy_dht_json(&dht_path) {
+            startup_logs.push(("warn", w));
+        }
 
-        let initial_port = settings.listen_port;
-        let opts = build_session_options(&settings, initial_port);
+        let (vpn_up, vpn_ip) = network_guard::check_bound_interface(&settings.bind_interface);
+        let vpn_iface_configured = !settings.bind_interface.trim().is_empty();
+        let vpn_kill_switch_boot_engaged =
+            vpn_iface_configured && !vpn_up && settings.vpn_kill_switch;
+        if vpn_kill_switch_boot_engaged {
+            startup_logs.push((
+                "warn",
+                format!(
+                    "Bound interface '{}' is down at startup with VPN Kill Switch enabled; starting isolated (listener/DHT off) until VPN reconnects",
+                    settings.bind_interface.trim()
+                ),
+            ));
+        } else if vpn_iface_configured && !vpn_up {
+            startup_logs.push((
+                "warn",
+                format!(
+                    "Bound interface '{}' is down at startup; continuing without binding its IP",
+                    settings.bind_interface.trim()
+                ),
+            ));
+        }
 
-        let mut used_port = initial_port;
-        let mut fallback_warn: Option<String> = None;
-        let session = match Session::new_with_opts(download_dir.clone(), opts).await {
-            Ok(s) => s,
-            Err(err) => {
-                fallback_warn = Some(format!(
-                    "Failed to initialize BitTorrent session on port {initial_port} ({err:#}); falling back to safe defaults on ephemeral port 0"
+        let tier1_dht = if vpn_kill_switch_boot_engaged || !settings.enable_dht {
+            DhtMode::Disabled
+        } else {
+            DhtMode::PersistentPortZero
+        };
+        let tier1_port = if vpn_kill_switch_boot_engaged {
+            0
+        } else {
+            settings.listen_port
+        };
+
+        let mut started_tier: u8 = 1;
+        let mut used_port: u16 = tier1_port;
+        let mut used_dht_mode: DhtMode = tier1_dht;
+        let mut used_ipv4_only: bool = settings.ipv4_only;
+        let mut session_opt: Option<Arc<Session>> = None;
+
+        // Tier 1: Full user settings (DHT always uses port: Some(0) to avoid stale Hyper-V port conflicts)
+        let opts_t1 = build_session_options(&settings, tier1_port, tier1_dht);
+        match Session::new_with_opts(download_dir.clone(), opts_t1).await {
+            Ok(s) => {
+                session_opt = Some(s);
+            }
+            Err(err1) => {
+                startup_logs.push((
+                    "warn",
+                    format!(
+                        "Startup Tier 1 (full settings, port {tier1_port}) failed: {err1:#}; falling back to Tier 2 (ephemeral port 0, no proxy/blocklist/bind)"
+                    ),
                 ));
-                used_port = 0;
-                let mut safe_settings = settings.clone();
-                safe_settings.bind_interface.clear();
-                safe_settings.proxy_enabled = false;
-                safe_settings.ip_blocklist_enabled = false;
-                let fallback_opts = build_session_options(&safe_settings, 0);
-                Session::new_with_opts(download_dir.clone(), fallback_opts)
-                    .await
-                    .context("failed to initialize librqbit Session even on port 0")?
+            }
+        }
+
+        // Tier 2: Ephemeral port 0, cleared bind_interface (unless kill switch engaged), proxy, blocklist
+        let mut safe_t2 = settings.clone();
+        if !vpn_kill_switch_boot_engaged {
+            safe_t2.bind_interface.clear();
+        }
+        safe_t2.proxy_enabled = false;
+        safe_t2.ip_blocklist_enabled = false;
+        if session_opt.is_none() {
+            let opts_t2 = build_session_options(&safe_t2, 0, tier1_dht);
+            match Session::new_with_opts(download_dir.clone(), opts_t2).await {
+                Ok(s) => {
+                    started_tier = 2;
+                    used_port = 0;
+                    used_dht_mode = tier1_dht;
+                    used_ipv4_only = safe_t2.ipv4_only;
+                    session_opt = Some(s);
+                }
+                Err(err2) => {
+                    startup_logs.push((
+                        "warn",
+                        format!(
+                            "Startup Tier 2 (ephemeral port 0) failed: {err2:#}; falling back to Tier 3 (IPv4-only + ephemeral DHT)"
+                        ),
+                    ));
+                }
+            }
+        }
+
+        // Tier 3: Tier 2 + ipv4_only = true + ephemeral DHT without dht.json
+        let mut safe_t3 = safe_t2;
+        safe_t3.ipv4_only = true;
+        if session_opt.is_none() {
+            let tier3_dht = if vpn_kill_switch_boot_engaged || !settings.enable_dht {
+                DhtMode::Disabled
+            } else {
+                DhtMode::EphemeralNoFile
+            };
+            let opts_t3 = build_session_options(&safe_t3, 0, tier3_dht);
+            match Session::new_with_opts(download_dir.clone(), opts_t3).await {
+                Ok(s) => {
+                    started_tier = 3;
+                    used_port = 0;
+                    used_dht_mode = tier3_dht;
+                    used_ipv4_only = true;
+                    session_opt = Some(s);
+                }
+                Err(err3) => {
+                    startup_logs.push((
+                        "warn",
+                        format!(
+                            "Startup Tier 3 (IPv4-only) failed: {err3:#}; falling back to Tier 4 (DHT disabled)"
+                        ),
+                    ));
+                }
+            }
+        }
+
+        // Tier 4: Tier 3 + DHT disabled (recovers if UDP/DHT sockets are blocked by firewall/AV)
+        let mut safe_t4 = safe_t3;
+        safe_t4.enable_dht = false;
+        safe_t4.enable_upnp = false;
+        safe_t4.enable_lsd = false;
+        if session_opt.is_none() {
+            let opts_t4 = build_session_options(&safe_t4, 0, DhtMode::Disabled);
+            match Session::new_with_opts(download_dir.clone(), opts_t4).await {
+                Ok(s) => {
+                    started_tier = 4;
+                    used_port = 0;
+                    used_dht_mode = DhtMode::Disabled;
+                    used_ipv4_only = true;
+                    session_opt = Some(s);
+                }
+                Err(err4) => {
+                    startup_logs.push((
+                        "warn",
+                        format!(
+                            "Startup Tier 4 (DHT disabled) failed: {err4:#}; falling back to Tier 5 (minimal safe mode)"
+                        ),
+                    ));
+                }
+            }
+        }
+
+        // Tier 5: Safe minimal mode (listen: None, dht: None, ipv4_only: true, fallback dir, session.json quarantine retry)
+        let session = if let Some(s) = session_opt {
+            s
+        } else {
+            started_tier = 5;
+            used_port = 0;
+            used_dht_mode = DhtMode::Disabled;
+            used_ipv4_only = true;
+
+            let safe_dl_dir = fallback_boot_download_dir();
+            if safe_dl_dir != download_dir {
+                startup_logs.push((
+                    "warn",
+                    format!(
+                        "Startup Tier 5 switching boot download directory from '{}' to '{}'",
+                        download_dir.display(),
+                        safe_dl_dir.display()
+                    ),
+                ));
+                download_dir = safe_dl_dir;
+            }
+
+            let build_tier5_opts = |with_persistence: bool| {
+                let mut opts = build_session_options(&safe_t4, 0, DhtMode::Disabled);
+                opts.listen = None;
+                opts.dht = None;
+                opts.ipv4_only = true;
+                opts.disable_local_service_discovery = true;
+                opts.connect = None;
+                opts.blocklist_url = None;
+                if !with_persistence {
+                    opts.persistence = None;
+                }
+                opts
+            };
+
+            match Session::new_with_opts(download_dir.clone(), build_tier5_opts(true)).await {
+                Ok(s) => s,
+                Err(err5a) => {
+                    let session_file = session_dir.join("session.json");
+                    if session_file.exists() {
+                        if let Some(qpath) = quarantine_file(&session_file, "session") {
+                            startup_logs.push((
+                                "warn",
+                                format!(
+                                    "Startup Tier 5 failed with existing session.json ({err5a:#}); quarantined to '{}' and retrying",
+                                    qpath.display()
+                                ),
+                            ));
+                        } else {
+                            let _ = std::fs::remove_file(&session_file);
+                            startup_logs.push((
+                                "warn",
+                                format!(
+                                    "Startup Tier 5 failed with existing session.json ({err5a:#}); removed broken session.json and retrying"
+                                ),
+                            ));
+                        }
+                        match Session::new_with_opts(download_dir.clone(), build_tier5_opts(true))
+                            .await
+                        {
+                            Ok(s) => s,
+                            Err(err5b) => {
+                                startup_logs.push((
+                                    "warn",
+                                    format!(
+                                        "Startup Tier 5 retry with fresh session.json failed ({err5b:#}); starting in memory-only emergency mode"
+                                    ),
+                                ));
+                                Session::new_with_opts(download_dir.clone(), build_tier5_opts(false))
+                                    .await
+                                    .context(
+                                        "failed to initialize librqbit Session across all 5 startup tiers",
+                                    )?
+                            }
+                        }
+                    } else {
+                        startup_logs.push((
+                            "warn",
+                            format!(
+                                "Startup Tier 5 failed ({err5a:#}); starting in memory-only emergency mode"
+                            ),
+                        ));
+                        Session::new_with_opts(download_dir.clone(), build_tier5_opts(false))
+                            .await
+                            .context(
+                                "failed to initialize librqbit Session across all 5 startup tiers",
+                            )?
+                    }
+                }
             }
         };
 
@@ -224,6 +443,22 @@ impl TorrentEngine {
             }
         }
 
+        if vpn_kill_switch_boot_engaged {
+            for handle in collect_session_handles(&session) {
+                let st = handle.stats().state;
+                let active = matches!(
+                    st,
+                    TorrentStatsState::Live | TorrentStatsState::Initializing { paused: false }
+                ) || !handle.is_paused();
+                if active && session.pause(&handle).await.is_ok() {
+                    let hash = handle.info_hash().as_string().to_lowercase();
+                    if let Some(entry) = meta.torrents.get_mut(&hash) {
+                        entry.paused_by_kill_switch = true;
+                    }
+                }
+            }
+        }
+
         let snap = session.stats_snapshot();
         let (notify_tx, _) = broadcast::channel(64);
         let http_client = reqwest::Client::builder()
@@ -261,11 +496,11 @@ impl TorrentEngine {
             initial_limits.download_bps.map(|n| n.get()),
             initial_limits.upload_bps.map(|n| n.get()),
         );
-        let (vpn_up, vpn_ip) = network_guard::check_bound_interface(&settings.bind_interface);
         let initial_flags = RuntimeStatusFlags {
             schedule_mode: automation::evaluate_schedule_grid(&settings).to_string(),
             vpn_interface_up: vpn_up,
             vpn_interface_ip: vpn_ip,
+            vpn_kill_switch_active: vpn_kill_switch_boot_engaged,
             floating_widget_visible: settings.floating_widget_enabled,
             ..Default::default()
         };
@@ -326,14 +561,20 @@ impl TorrentEngine {
             game_mode_check: RwLock::new(GameModeCheck::default()),
         });
 
-        if let Some(msg) = fallback_warn {
-            engine.log("warn", msg);
-        } else {
-            engine.log(
-                "info",
-                format!("Torrent engine started on listen port {bound_port}"),
-            );
+        for (level, msg) in startup_logs {
+            engine.log(level, msg);
         }
+        let dht_label = match used_dht_mode {
+            DhtMode::PersistentPortZero => "persistent(port=0)",
+            DhtMode::EphemeralNoFile => "ephemeral(port=0)",
+            DhtMode::Disabled => "disabled",
+        };
+        engine.log(
+            "info",
+            format!(
+                "Session started on tier {started_tier} (listen_port={bound_port}, dht={dht_label}, ipv4_only={used_ipv4_only})"
+            ),
+        );
 
         let _ = engine.self_weak.set(Arc::downgrade(&engine));
         Self::spawn_background_ticker(Arc::downgrade(&engine));
@@ -3620,6 +3861,8 @@ impl TorrentEngine {
             let rss = self.rss_store.read().unwrap_or_else(|e| e.into_inner());
             let _ = automation::save_rss_store(&rss);
         }
+        let session_dir = storage::app_data_dir().join("session");
+        let _ = backup_session_json(&session_dir);
     }
 
     fn http_for_url(&self, url: &str) -> &reqwest::Client {
@@ -5114,8 +5357,13 @@ impl TorrentEngine {
             self.check_disk_space_guard(&settings).await;
         }
 
-        // 6. Every 60s: Due RSS feeds & 24h tracker list subscription auto-update
+        // 6. Every 60s: Session backup, due RSS feeds & 24h tracker list subscription auto-update
         if tick > 0 && tick % 60 == 0 {
+            let session_dir = storage::app_data_dir().join("session");
+            tokio::task::spawn_blocking(move || {
+                let _ = backup_session_json(&session_dir);
+            });
+
             if self
                 .rss_refresh_in_flight
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -6342,18 +6590,288 @@ fn snapshot_handle_progress_into_meta(
     changed
 }
 
-fn build_session_options(settings: &AppSettings, listen_port: u16) -> SessionOptions {
-    let dht = if settings.enable_dht {
-        Some(DhtSessionConfig {
-            bootstrap_addrs: None,
-            port: None,
-            persistence: Some(DhtPersistenceConfig {
-                dump_interval: None,
-                config_filename: Some(storage::app_data_dir().join("dht.json")),
-            }),
-        })
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DhtMode {
+    PersistentPortZero,
+    EphemeralNoFile,
+    Disabled,
+}
+
+fn is_valid_json_object_bytes(bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.iter().all(|b| b.is_ascii_whitespace()) {
+        return false;
+    }
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .map(|v| v.is_object())
+        .unwrap_or(false)
+}
+
+fn write_file_atomic_replace(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut tmp_os = dst.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp = PathBuf::from(tmp_os);
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let src_w: Vec<u16> = tmp
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let dst_w: Vec<u16> = dst
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        let mut last_err = 0u32;
+        for delay_ms in [0u64, 25, 60, 120] {
+            if delay_ms > 0 {
+                std::thread::sleep(Duration::from_millis(delay_ms));
+            }
+            let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+            if ok != 0 {
+                return Ok(());
+            }
+            last_err = unsafe { GetLastError() };
+            if last_err != 5 && last_err != 32 && last_err != 33 {
+                break;
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+        Err(std::io::Error::from_raw_os_error(last_err as i32))
+    }
+
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(&tmp, dst)
+    }
+}
+
+fn quarantine_file(path: &Path, prefix: &str) -> Option<PathBuf> {
+    let parent = path.parent()?;
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+    let mut dst = parent.join(format!("{prefix}.corrupt.{stamp}.json"));
+    if dst.exists() {
+        let nanos = Utc::now().timestamp_subsec_nanos();
+        dst = parent.join(format!("{prefix}.corrupt.{stamp}-{nanos}.json"));
+    }
+    if std::fs::rename(path, &dst).is_ok() {
+        return Some(dst);
+    }
+    if let Ok(bytes) = std::fs::read(path) {
+        let _ = write_file_atomic_replace(&dst, &bytes);
+    }
+    let _ = std::fs::remove_file(path);
+    if dst.exists() {
+        Some(dst)
     } else {
         None
+    }
+}
+
+pub(crate) fn ensure_healthy_dht_json(dht_path: &Path) -> Option<String> {
+    if !dht_path.exists() {
+        return None;
+    }
+    let reason = match std::fs::read(dht_path) {
+        Ok(bytes) if is_valid_json_object_bytes(&bytes) => return None,
+        Ok(bytes) if bytes.is_empty() || bytes.iter().all(|b| b.is_ascii_whitespace()) => {
+            "empty file".to_string()
+        }
+        Ok(_) => "invalid JSON".to_string(),
+        Err(err) => format!("read error: {err}"),
+    };
+    if let Some(qpath) = quarantine_file(dht_path, "dht") {
+        Some(format!(
+            "Quarantined unhealthy dht.json ({reason}) to '{}'",
+            qpath.display()
+        ))
+    } else {
+        let _ = std::fs::remove_file(dht_path);
+        Some(format!(
+            "Removed unhealthy dht.json ({reason}) to prevent DHT startup failure"
+        ))
+    }
+}
+
+pub(crate) fn sanitize_dht_config_port(dht_path: &Path, ipv4_only: bool) -> Option<u16> {
+    let _ = ensure_healthy_dht_json(dht_path);
+    // Windows Hyper-V/WinNAT dynamically reserves ephemeral UDP port ranges on both IPv4 and IPv6
+    // across reboots. Passing Some(0) overrides any stale stored_port in dht.json while keeping
+    // peer_id, routing_table, and peer_store intact.
+    let _ = ipv4_only;
+    Some(0)
+}
+
+pub(crate) fn backup_session_json(session_dir: &Path) -> bool {
+    let session_path = session_dir.join("session.json");
+    let Ok(bytes) = std::fs::read(&session_path) else {
+        return false;
+    };
+    if !is_valid_json_object_bytes(&bytes) {
+        return false;
+    }
+    let bak_path = session_dir.join("session.json.bak");
+    if let Ok(existing_bak) = std::fs::read(&bak_path) {
+        if existing_bak == bytes {
+            return false;
+        }
+    }
+    write_file_atomic_replace(&bak_path, &bytes).is_ok()
+}
+
+pub(crate) fn ensure_healthy_session_json(session_dir: &Path) -> Option<String> {
+    let session_path = session_dir.join("session.json");
+    let bak_path = session_dir.join("session.json.bak");
+
+    if !session_path.exists() {
+        return None;
+    }
+
+    match std::fs::read(&session_path) {
+        Ok(bytes) if is_valid_json_object_bytes(&bytes) => {
+            let needs_backup = std::fs::read(&bak_path)
+                .map(|existing| existing != bytes)
+                .unwrap_or(true);
+            if needs_backup {
+                let _ = write_file_atomic_replace(&bak_path, &bytes);
+            }
+            return None;
+        }
+        _ => {}
+    }
+
+    let quarantine_desc = match quarantine_file(&session_path, "session") {
+        Some(qpath) => format!("quarantined to '{}'", qpath.display()),
+        None => {
+            let _ = std::fs::remove_file(&session_path);
+            "removed".to_string()
+        }
+    };
+
+    if let Ok(bak_bytes) = std::fs::read(&bak_path) {
+        if is_valid_json_object_bytes(&bak_bytes)
+            && write_file_atomic_replace(&session_path, &bak_bytes).is_ok()
+        {
+            return Some(format!(
+                "Corrupt or truncated session.json {quarantine_desc} and restored from session.json.bak"
+            ));
+        }
+    }
+
+    Some(format!(
+        "Corrupt or truncated session.json {quarantine_desc} (no valid session.json.bak available); starting fresh session database"
+    ))
+}
+
+fn fallback_boot_download_dir() -> PathBuf {
+    let default_dir = storage::default_download_dir();
+    let long_default = storage::to_long_path(&default_dir);
+    if storage::ensure_dir_long_path(&default_dir).is_ok()
+        && std::fs::metadata(&long_default)
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+    {
+        return default_dir;
+    }
+    let app_dl = storage::app_data_dir().join("downloads");
+    let _ = storage::ensure_dir_long_path(&app_dl);
+    app_dl
+}
+
+pub(crate) fn resolve_boot_download_dir(configured: &str) -> (PathBuf, Option<String>) {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() {
+        return (fallback_boot_download_dir(), None);
+    }
+
+    let candidate = PathBuf::from(trimmed);
+    let long_candidate = storage::to_long_path(&candidate);
+    if std::fs::metadata(&long_candidate)
+        .map(|m| m.is_dir())
+        .unwrap_or(false)
+    {
+        return (candidate, None);
+    }
+
+    match storage::ensure_dir_long_path(&candidate) {
+        Ok(())
+            if std::fs::metadata(&long_candidate)
+                .map(|m| m.is_dir())
+                .unwrap_or(false) =>
+        {
+            (candidate, None)
+        }
+        Ok(()) => {
+            let fallback = fallback_boot_download_dir();
+            (
+                fallback.clone(),
+                Some(format!(
+                    "Configured download directory '{}' is not a directory; using fallback '{}'",
+                    trimmed,
+                    fallback.display()
+                )),
+            )
+        }
+        Err(err) => {
+            let fallback = fallback_boot_download_dir();
+            (
+                fallback.clone(),
+                Some(format!(
+                    "Configured download directory '{}' is unreachable at startup ({err}); using fallback '{}'",
+                    trimmed,
+                    fallback.display()
+                )),
+            )
+        }
+    }
+}
+
+pub(crate) fn build_session_options(
+    settings: &AppSettings,
+    listen_port: u16,
+    dht_mode: DhtMode,
+) -> SessionOptions {
+    let bind_iface_configured = !settings.bind_interface.trim().is_empty();
+    let bind_ip = network_guard::resolve_bind_ipv4(&settings.bind_interface);
+    let kill_switch_isolated =
+        bind_iface_configured && bind_ip.is_none() && settings.vpn_kill_switch;
+
+    let dht_path = storage::app_data_dir().join("dht.json");
+    let dht = if !settings.enable_dht || kill_switch_isolated {
+        None
+    } else {
+        match dht_mode {
+            DhtMode::PersistentPortZero => Some(DhtSessionConfig {
+                bootstrap_addrs: None,
+                port: sanitize_dht_config_port(&dht_path, settings.ipv4_only),
+                persistence: Some(DhtPersistenceConfig {
+                    dump_interval: None,
+                    config_filename: Some(dht_path),
+                }),
+            }),
+            DhtMode::EphemeralNoFile => Some(DhtSessionConfig {
+                bootstrap_addrs: None,
+                port: Some(0),
+                persistence: None,
+            }),
+            DhtMode::Disabled => None,
+        }
     };
 
     let trackers: HashSet<Url> = settings
@@ -6364,7 +6882,6 @@ fn build_session_options(settings: &AppSettings, listen_port: u16) -> SessionOpt
 
     let ratelimits = compute_limits_config(settings);
 
-    let bind_ip = network_guard::resolve_bind_ipv4(&settings.bind_interface);
     let listen_addr = match bind_ip {
         Some(ip) => SocketAddr::from((ip, listen_port)),
         None => SocketAddr::from(([0, 0, 0, 0], listen_port)),
@@ -6400,14 +6917,10 @@ fn build_session_options(settings: &AppSettings, listen_port: u16) -> SessionOpt
         None
     };
 
-    SessionOptions {
-        fastresume: settings.fastresume,
-        persistence: Some(SessionPersistenceConfig::Json {
-            folder: Some(storage::app_data_dir().join("session")),
-        }),
-        dht,
-        bind_device_name,
-        listen: Some(ListenerOptions {
+    let listen = if kill_switch_isolated {
+        None
+    } else {
+        Some(ListenerOptions {
             mode: if settings.enable_utp {
                 ListenerMode::TcpAndUtp
             } else {
@@ -6417,10 +6930,20 @@ fn build_session_options(settings: &AppSettings, listen_port: u16) -> SessionOpt
             enable_upnp_port_forwarding: settings.enable_upnp,
             ipv4_only: settings.ipv4_only || bind_ip.is_some(),
             ..Default::default()
+        })
+    };
+
+    SessionOptions {
+        fastresume: settings.fastresume,
+        persistence: Some(SessionPersistenceConfig::Json {
+            folder: Some(storage::app_data_dir().join("session")),
         }),
+        dht,
+        bind_device_name,
+        listen,
         connect,
         blocklist_url,
-        disable_local_service_discovery: !settings.enable_lsd,
+        disable_local_service_discovery: !settings.enable_lsd || kill_switch_isolated,
         ipv4_only: settings.ipv4_only,
         peer_limit: Some(settings.max_peers_per_torrent),
         ratelimits,
@@ -8063,7 +8586,7 @@ mod tests {
         s.ip_blocklist_enabled = true;
         s.ip_blocklist_url = "https://example.org/blocklist.p2p".to_string();
 
-        let opts = build_session_options(&s, 51413);
+        let opts = build_session_options(&s, 51413, DhtMode::PersistentPortZero);
         assert_eq!(
             opts.connect.as_ref().and_then(|c| c.proxy_url.as_deref()),
             Some("socks5h://user:pass@127.0.0.1:1080")
@@ -8072,6 +8595,158 @@ mod tests {
             opts.blocklist_url.as_deref(),
             Some("https://example.org/blocklist.p2p")
         );
+        assert_eq!(opts.dht.as_ref().and_then(|d| d.port), Some(0));
+    }
+
+    #[test]
+    fn build_session_options_sets_dht_port_zero_and_respects_dht_modes() {
+        let mut s = AppSettings::default();
+        s.enable_dht = true;
+
+        let persistent = build_session_options(&s, 51413, DhtMode::PersistentPortZero);
+        let dht_p = persistent.dht.as_ref().expect("persistent DHT enabled");
+        assert_eq!(dht_p.port, Some(0));
+        assert!(dht_p.persistence.is_some());
+
+        let ephemeral = build_session_options(&s, 0, DhtMode::EphemeralNoFile);
+        let dht_e = ephemeral.dht.as_ref().expect("ephemeral DHT enabled");
+        assert_eq!(dht_e.port, Some(0));
+        assert!(dht_e.persistence.is_none());
+
+        let disabled = build_session_options(&s, 0, DhtMode::Disabled);
+        assert!(disabled.dht.is_none());
+    }
+
+    #[test]
+    fn sanitize_dht_config_port_quarantines_corrupt_file_and_returns_zero() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let unique = format!(
+            "storm_dht_health_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&root).unwrap();
+        let _cleanup = CleanDir(root.clone());
+
+        let dht_path = root.join("dht.json");
+        std::fs::write(&dht_path, b"").unwrap();
+        assert_eq!(sanitize_dht_config_port(&dht_path, false), Some(0));
+        assert!(!dht_path.exists());
+        let quarantined = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.starts_with("dht.corrupt.") && name.ends_with(".json")
+            });
+        assert!(quarantined, "empty dht.json should be quarantined");
+
+        // Valid JSON dht.json is preserved and still returns port Some(0)
+        std::fs::write(&dht_path, br#"{"addr":"[::]:61734","table":{}}"#).unwrap();
+        assert_eq!(sanitize_dht_config_port(&dht_path, false), Some(0));
+        assert!(dht_path.exists());
+    }
+
+    #[test]
+    fn ensure_healthy_session_json_valid_creates_backup_and_corrupt_restores() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let unique = format!(
+            "storm_session_health_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&root).unwrap();
+        let _cleanup = CleanDir(root.clone());
+
+        let session_path = root.join("session.json");
+        let bak_path = root.join("session.json.bak");
+        let good_payload = r#"{"torrents":{"0":{"info_hash":"abcd"}}}"#;
+
+        // 1. Valid session.json creates session.json.bak with no warning
+        std::fs::write(&session_path, good_payload).unwrap();
+        let warn = ensure_healthy_session_json(&root);
+        assert!(warn.is_none());
+        assert!(bak_path.exists());
+        assert_eq!(std::fs::read_to_string(&bak_path).unwrap(), good_payload);
+
+        // 2. Truncated/corrupt session.json is quarantined and restored from session.json.bak
+        std::fs::write(&session_path, r#"{"torrents":{"0":{"info_ha"#).unwrap();
+        let warn = ensure_healthy_session_json(&root);
+        assert!(warn.is_some());
+        assert!(warn.unwrap().contains("restored from session.json.bak"));
+        assert_eq!(
+            std::fs::read_to_string(&session_path).unwrap(),
+            good_payload
+        );
+        let quarantined = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.starts_with("session.corrupt.") && name.ends_with(".json")
+            });
+        assert!(quarantined, "corrupt session.json must be quarantined");
+    }
+
+    #[test]
+    fn ensure_healthy_session_json_corrupt_without_backup_leaves_no_broken_file() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let unique = format!(
+            "storm_session_nobak_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&root).unwrap();
+        let _cleanup = CleanDir(root.clone());
+
+        let session_path = root.join("session.json");
+        std::fs::write(&session_path, "   \n  ").unwrap();
+        let warn = ensure_healthy_session_json(&root);
+        assert!(warn.is_some());
+        assert!(!session_path.exists());
+        let quarantined = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.starts_with("session.corrupt.") && name.ends_with(".json")
+            });
+        assert!(quarantined, "whitespace session.json must be quarantined");
+    }
+
+    #[test]
+    fn resolve_boot_download_dir_falls_back_on_missing_drive() {
+        // Pick a drive letter not currently mounted on this Windows host
+        let unmounted = [
+            'Q', 'X', 'Y', 'Z', 'W', 'V', 'U', 'T', 'S', 'R', 'P', 'O', 'N', 'M', 'K', 'J',
+        ]
+        .into_iter()
+        .find(|d| !Path::new(&format!("{d}:\\")).exists())
+        .expect("at least one drive letter should be unmounted");
+
+        let missing = format!("{unmounted}:\\STORM_OFFLINE_NAS\\Downloads");
+        let (resolved, warn) = resolve_boot_download_dir(&missing);
+        assert!(warn.is_some(), "missing drive must produce fallback warning");
+        assert_ne!(resolved, PathBuf::from(&missing));
+        assert!(resolved.is_dir(), "fallback directory must exist and be accessible");
     }
 
     #[tokio::test]
