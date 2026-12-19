@@ -378,8 +378,8 @@ fn apply_window_mode(
     window.set_always_on_top(always_on_top || compact);
     if compact {
         let _ = window.set_maximized(false);
-        window.set_min_inner_size(Some(LogicalSize::new(420.0, 560.0)));
-        window.set_inner_size(LogicalSize::new(420.0, 560.0));
+        window.set_min_inner_size(Some(LogicalSize::new(380.0, 480.0)));
+        window.set_inner_size(LogicalSize::new(430.0, 640.0));
     } else {
         window.set_min_inner_size(Some(LogicalSize::new(760.0, 540.0)));
         let (sz, pos) = compute_normal_geometry(window, saved_width, saved_height);
@@ -567,7 +567,6 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
         prev_top,
         prev_alt,
         prev_widget_enabled,
-        prev_widget_opacity,
     ) = {
         let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
         (
@@ -581,7 +580,6 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
             s.always_on_top,
             s.alt_speed_enabled,
             s.floating_widget_enabled,
-            s.floating_widget_opacity,
         )
     };
 
@@ -595,8 +593,6 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
         new_settings.compact_mode != prev_compact || new_settings.always_on_top != prev_top;
     let alt_changed = new_settings.alt_speed_enabled != prev_alt;
     let widget_vis_changed = new_settings.floating_widget_enabled != prev_widget_enabled;
-    let widget_visual_changed =
-        appearance_changed || lang_changed || new_settings.floating_widget_opacity != prev_widget_opacity;
 
     let theme = new_settings.theme.clone();
     let accent = new_settings.accent.clone();
@@ -627,14 +623,14 @@ fn apply_settings_update(ctrl: &AppController, new_settings: AppSettings) -> any
             always_on_top: top,
         });
     }
-    if widget_vis_changed {
-        ctrl.widget.set_visible(widget_enabled);
-        ctrl.engine.set_floating_widget_visible(widget_enabled);
-    }
-    if (widget_vis_changed && widget_enabled) || (widget_visual_changed && ctrl.widget.is_visible())
-    {
+    if widget_enabled {
+        ctrl.widget.set_visible(true);
+        ctrl.engine.set_floating_widget_visible(true);
         ctrl.widget
             .update(ctrl.engine.build_floating_widget_snapshot());
+    } else if widget_vis_changed {
+        ctrl.widget.set_visible(false);
+        ctrl.engine.set_floating_widget_visible(false);
     }
     ctrl.push_state();
     Ok(())
@@ -1043,6 +1039,24 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         None
                     } else {
                         s.sidebar_width = clamped;
+                        Some(s.clone())
+                    }
+                };
+                if let Some(settings_snapshot) = updated {
+                    ctrl.rt.spawn_blocking(move || {
+                        let _ = storage::save_settings(&settings_snapshot);
+                    });
+                }
+            }
+        }
+        "save_sidebar_collapsed" => {
+            if let Some(collapsed) = msg.payload.get("collapsed").and_then(|v| v.as_bool()) {
+                let updated = {
+                    let mut s = ctrl.engine.settings.write().unwrap_or_else(|e| e.into_inner());
+                    if s.sidebar_collapsed == collapsed {
+                        None
+                    } else {
+                        s.sidebar_collapsed = collapsed;
                         Some(s.clone())
                     }
                 };
@@ -1516,7 +1530,29 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.push_state();
         }
         "update_settings" => {
-            if let Ok(new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
+            let mut payload = msg.payload;
+            if let Some(obj) = payload.as_object_mut() {
+                let cur = ctrl
+                    .engine
+                    .settings
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                obj.entry("sidebar_collapsed".to_string())
+                    .or_insert_with(|| Value::Bool(cur.sidebar_collapsed));
+                obj.entry("floating_widget_size".to_string())
+                    .or_insert_with(|| Value::String(cur.floating_widget_size));
+                obj.entry("floating_widget_always_on_top".to_string())
+                    .or_insert_with(|| Value::Bool(cur.floating_widget_always_on_top));
+                obj.entry("floating_widget_show_graph".to_string())
+                    .or_insert_with(|| Value::Bool(cur.floating_widget_show_graph));
+                obj.entry("floating_widget_show_top_torrent".to_string())
+                    .or_insert_with(|| Value::Bool(cur.floating_widget_show_top_torrent));
+            }
+            if let Ok(mut new_settings) = serde_json::from_value::<AppSettings>(payload) {
+                new_settings.floating_widget_size =
+                    win_features::normalize_widget_size_mode(&new_settings.floating_widget_size)
+                        .to_string();
                 if let Err(err) = apply_settings_update(ctrl, new_settings) {
                     ctrl.send_toast("error", format!("{err:#}"));
                 }
@@ -2316,6 +2352,38 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.engine.cancel_create_torrent();
             ctrl.push_state();
         }
+        "inspect_create_source" => {
+            let path_str = msg
+                .payload
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if !path_str.is_empty() {
+                let c = ctrl.clone();
+                ctrl.rt.spawn_blocking(move || {
+                    match TorrentEngine::inspect_create_source(Path::new(&path_str)) {
+                        Ok(info) => {
+                            if let Ok(json_info) = serde_json::to_string(&info) {
+                                c.eval_js(format!(
+                                    "window.__stormCreateSourceInfo && window.__stormCreateSourceInfo({json_info});"
+                                ));
+                            }
+                        }
+                        Err(err) => {
+                            let payload = json!({
+                                "path": path_str,
+                                "error": format!("{err:#}"),
+                            });
+                            c.eval_js(format!(
+                                "window.__stormCreateSourceInfo && window.__stormCreateSourceInfo({payload});"
+                            ));
+                        }
+                    }
+                });
+            }
+        }
         "pick_source_file" => {
             let target = msg
                 .payload
@@ -2439,6 +2507,14 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if let Ok(json_rss) = serde_json::to_string(&store) {
                 ctrl.eval_js(format!(
                     "window.__stormReceiveRss && window.__stormReceiveRss({json_rss});"
+                ));
+            }
+        }
+        "get_rss_recommendations" => {
+            let list = TorrentEngine::rss_recommendations();
+            if let Ok(json_list) = serde_json::to_string(&list) {
+                ctrl.eval_js(format!(
+                    "window.__stormRssRecommendations && window.__stormRssRecommendations({json_list});"
                 ));
             }
         }
@@ -3061,10 +3137,12 @@ fn main() {
     tray.update_alt_speed_active(settings.alt_speed_enabled);
 
     let widget_proxy = proxy.clone();
-    let widget = Arc::new(FloatingWidgetHandle::spawn_with_visibility(
+    let initial_widget_snapshot = engine.build_floating_widget_snapshot();
+    let widget = Arc::new(FloatingWidgetHandle::spawn_with_snapshot(
         settings.floating_widget_x,
         settings.floating_widget_y,
         settings.floating_widget_enabled,
+        initial_widget_snapshot,
         Arc::new(move |action| {
             let _ = widget_proxy.send_event(UserEvent::Widget(action));
         }),
@@ -3086,7 +3164,7 @@ fn main() {
 
     let version_title = format!("STORM TORRENT {}", env!("CARGO_PKG_VERSION"));
     let (init_w, init_h, min_w, min_h) = if settings.compact_mode {
-        (420.0, 560.0, 420.0, 560.0)
+        (430.0, 640.0, 380.0, 480.0)
     } else {
         (
             settings.window_width.clamp(760, 3840) as f64,
@@ -3653,6 +3731,157 @@ fn main() {
                                 let _ = storage::save_settings(&snapshot);
                             });
                         }
+                    }
+                    FloatingWidgetAction::SetSizeMode(mode) => {
+                        let normalized =
+                            win_features::normalize_widget_size_mode(&mode).to_string();
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_size == normalized {
+                                None
+                            } else {
+                                s.floating_widget_size = normalized;
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                        if ctrl.widget.is_visible() {
+                            ctrl.widget
+                                .update(ctrl.engine.build_floating_widget_snapshot());
+                        }
+                        ctrl.push_state();
+                    }
+                    FloatingWidgetAction::SetOpacity(opacity) => {
+                        let clamped = opacity.clamp(45, 100);
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_opacity == clamped {
+                                None
+                            } else {
+                                s.floating_widget_opacity = clamped;
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                        if ctrl.widget.is_visible() {
+                            ctrl.widget
+                                .update(ctrl.engine.build_floating_widget_snapshot());
+                        }
+                        ctrl.push_state();
+                    }
+                    FloatingWidgetAction::SetAlwaysOnTop(top) => {
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_always_on_top == top {
+                                None
+                            } else {
+                                s.floating_widget_always_on_top = top;
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                        if ctrl.widget.is_visible() {
+                            ctrl.widget
+                                .update(ctrl.engine.build_floating_widget_snapshot());
+                        }
+                        ctrl.push_state();
+                    }
+                    FloatingWidgetAction::SetShowGraph(show) => {
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_show_graph == show {
+                                None
+                            } else {
+                                s.floating_widget_show_graph = show;
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                        if ctrl.widget.is_visible() {
+                            ctrl.widget
+                                .update(ctrl.engine.build_floating_widget_snapshot());
+                        }
+                        ctrl.push_state();
+                    }
+                    FloatingWidgetAction::SetShowTopTorrent(show) => {
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_show_top_torrent == show {
+                                None
+                            } else {
+                                s.floating_widget_show_top_torrent = show;
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                        if ctrl.widget.is_visible() {
+                            ctrl.widget
+                                .update(ctrl.engine.build_floating_widget_snapshot());
+                        }
+                        ctrl.push_state();
+                    }
+                    FloatingWidgetAction::ResetPosition => {
+                        let updated = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.floating_widget_x.is_none() && s.floating_widget_y.is_none() {
+                                None
+                            } else {
+                                s.floating_widget_x = None;
+                                s.floating_widget_y = None;
+                                Some(s.clone())
+                            }
+                        };
+                        if let Some(snapshot) = updated {
+                            ctrl.rt.spawn_blocking(move || {
+                                let _ = storage::save_settings(&snapshot);
+                            });
+                        }
+                        ctrl.widget.reset_position();
+                        ctrl.push_state();
                     }
                 },
                 UserEvent::ExitApp => {

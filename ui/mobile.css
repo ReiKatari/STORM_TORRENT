@@ -1693,6 +1693,130 @@ body.theme-day .st-forced {
   color: #5b21b6;
 }
 
+
+/* =====================================================================
+   STORM TORRENT 2.1.0 - MOBILE BADGE, LABEL & CHIP ZERO-CLIPPING POLISH
+   ===================================================================== */
+
+.state-badge,
+.pill-tag,
+.badge,
+.region-chip,
+.one-gar-region-chip {
+  max-width: 100%;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-title,
+.header-conn,
+.btn-3d {
+  min-width: 0;
+}
+
+.btn-3d {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-3d span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.torrent-meta,
+.detail-row,
+.mobile-stat-box {
+  min-width: 0;
+}
+
+.mobile-stat-box .stat-label,
+.mobile-stat-box .stat-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.one-g-one-r-exclude-grid,
+.one-gar-regions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.one-g-one-r-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.one-gar-region-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.one-gar-region-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+body.theme-day .one-g-one-r-opt,
+body.theme-day .one-gar-region-chip {
+  background: rgba(255, 255, 255, 0.90);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+body.theme-day .one-gar-region-chip.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.bottom-nav button,
+.bottom-nav .nav-item {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rss-rec-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.stats-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

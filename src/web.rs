@@ -444,6 +444,7 @@ fn build_router(state: Arc<WebState>) -> Router {
             get(storm_network_port_check).post(storm_network_port_check),
         )
         .route("/api/storm/rss", get(storm_rss))
+        .route("/api/storm/rss/recommendations", get(storm_rss_recommendations))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BODY_BYTES))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -2951,6 +2952,23 @@ async fn storm_rss(
     Json(serde_json::json!({
         "ok": true,
         "rss": store,
+    }))
+    .into_response()
+}
+
+async fn storm_rss_recommendations(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let recommendations = crate::engine::TorrentEngine::rss_recommendations();
+    Json(serde_json::json!({
+        "ok": true,
+        "recommendations": recommendations,
     }))
     .into_response()
 }

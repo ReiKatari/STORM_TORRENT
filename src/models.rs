@@ -91,6 +91,10 @@ fn default_floating_widget_opacity() -> u8 {
     92
 }
 
+fn default_floating_widget_size() -> String {
+    "standard".to_string()
+}
+
 pub fn default_table_columns() -> Vec<TableColumnConfig> {
     vec![
         TableColumnConfig { id: "name".to_string(), visible: true, width: 260 },
@@ -301,9 +305,19 @@ pub struct AppSettings {
     pub ip_blocklist_url: String,
     // Floating Mini-Widget & Native Windows Toasts
     #[serde(default)]
+    pub sidebar_collapsed: bool,
+    #[serde(default)]
     pub floating_widget_enabled: bool,
     #[serde(default = "default_floating_widget_opacity")]
     pub floating_widget_opacity: u8,
+    #[serde(default = "default_floating_widget_size")]
+    pub floating_widget_size: String,
+    #[serde(default = "default_true")]
+    pub floating_widget_always_on_top: bool,
+    #[serde(default = "default_true")]
+    pub floating_widget_show_graph: bool,
+    #[serde(default = "default_true")]
+    pub floating_widget_show_top_torrent: bool,
     #[serde(default)]
     pub floating_widget_x: Option<i32>,
     #[serde(default)]
@@ -434,8 +448,13 @@ impl Default for AppSettings {
             proxy_password_set: false,
             ip_blocklist_enabled: false,
             ip_blocklist_url: String::new(),
+            sidebar_collapsed: false,
             floating_widget_enabled: false,
             floating_widget_opacity: default_floating_widget_opacity(),
+            floating_widget_size: default_floating_widget_size(),
+            floating_widget_always_on_top: default_true(),
+            floating_widget_show_graph: default_true(),
+            floating_widget_show_top_torrent: default_true(),
             floating_widget_x: None,
             floating_widget_y: None,
             windows_toast_notifications: default_true(),
@@ -927,6 +946,29 @@ pub struct RssStore {
     pub seen_guids: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RssRecommendation {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub category: String,
+    pub description: String,
+    pub lang: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CreateSourceInfo {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub total_bytes: u64,
+    pub files_count: usize,
+    pub recommended_piece_length: u32,
+    pub default_output_path: String,
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -955,6 +997,11 @@ pub struct CreateTorrentProgress {
     pub output_path: String,
     pub info_hash: String,
     pub error: Option<String>,
+    pub source_bytes: u64,
+    pub files_count: usize,
+    pub piece_length: u32,
+    pub speed_bps: u64,
+    pub eta_secs: Option<u64>,
 }
 
 #[allow(dead_code)]
@@ -1285,8 +1332,13 @@ mod tests {
         assert!(parsed.proxy_password_enc.is_empty());
         assert!(!parsed.ip_blocklist_enabled);
         assert!(parsed.ip_blocklist_url.is_empty());
+        assert!(!parsed.sidebar_collapsed);
         assert!(!parsed.floating_widget_enabled);
         assert_eq!(parsed.floating_widget_opacity, 92);
+        assert_eq!(parsed.floating_widget_size, "standard");
+        assert!(parsed.floating_widget_always_on_top);
+        assert!(parsed.floating_widget_show_graph);
+        assert!(parsed.floating_widget_show_top_torrent);
         assert!(parsed.floating_widget_x.is_none());
         assert!(parsed.floating_widget_y.is_none());
         assert!(parsed.windows_toast_notifications);
@@ -1324,6 +1376,15 @@ mod tests {
         assert!(!state.vpn_kill_switch_active);
         assert!(!state.disk_guard_triggered);
         assert!(!state.create_torrent_progress.active);
+        let prog: CreateTorrentProgress =
+            serde_json::from_str(r#"{"active":true,"pieces_hashed":2,"total_pieces":4}"#)
+                .expect("parse legacy create torrent progress");
+        assert!(prog.active);
+        assert_eq!(prog.source_bytes, 0);
+        assert_eq!(prog.files_count, 0);
+        assert_eq!(prog.piece_length, 0);
+        assert_eq!(prog.speed_bps, 0);
+        assert!(prog.eta_secs.is_none());
     }
 
     #[test]

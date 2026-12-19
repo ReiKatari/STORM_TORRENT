@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 2.0.2</title>
+  <title>STORM TORRENT 2.1.0</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -1036,8 +1036,15 @@
     <!-- Custom 40px Frameless Titlebar -->
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
+        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Свернуть или развернуть боковую панель" aria-label="Toggle sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 2.0.2</span>
+        <span class="title-text" id="titleText">STORM TORRENT 2.1.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1055,7 +1062,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">2.0.2</span>
+          <span id="updatePillText">2.1.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -1287,27 +1294,27 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="6 4 20 12 6 20 6 4"/>
                 </svg>
-                <span data-i18n="start_torrent">Запустить</span>
+                <span id="lblToolbarStartAll" data-i18n="startAll">Запустить все</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarPause" type="button" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="6" y="4" width="4" height="16"/>
                   <rect x="14" y="4" width="4" height="16"/>
                 </svg>
-                <span data-i18n="pause_torrent">Пауза</span>
+                <span id="lblToolbarPauseAll" data-i18n="stopAll">Остановить все</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarForceStart" type="button" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                 </svg>
-                <span data-i18n="ctx_force_start">Запустить принудительно</span>
+                <span id="lblToolbarForceStartAll" data-i18n="forceStartAll">Запустить принудительно все</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarRecheck" type="button" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
                   <polyline points="21 3 21 9 15 9"/>
                 </svg>
-                <span data-i18n="force_recheck">Перехешировать</span>
+                <span id="lblToolbarRecheckAll" data-i18n="recheckAll">Перехешировать все</span>
               </button>
               <button class="btn-3d btn-danger btn-sm" id="btnToolbarDelete" type="button" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1412,11 +1419,11 @@
                 </div>
               </div>
 
-              <button class="speed-limit-pill" id="btnToggleGraph" type="button">
+              <button class="btn-3d btn-ghost btn-sm" id="btnToggleGraph" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
                 </svg>
-                <span data-i18n="tab_graph">График</span>
+                <span id="lblToggleGraphBtn" data-i18n="toggleGraphBtn">График</span>
               </button>
             </div>
           </div>
@@ -1515,6 +1522,22 @@
             </div>
             <div class="speed-chart-body">
               <canvas id="speedChart"></canvas>
+            </div>
+          </section>
+
+          <!-- Compact Mode 3-Stat Ribbon -->
+          <section class="compact-ribbon hidden" id="compactRibbon" aria-label="Compact summary">
+            <div class="compact-stat">
+              <span class="compact-stat-lbl" data-i18n="chart_download">Загрузка</span>
+              <strong class="compact-stat-val dl tabular" id="compactDlSpeed">0 Б/с</strong>
+            </div>
+            <div class="compact-stat">
+              <span class="compact-stat-lbl" data-i18n="chart_upload">Отдача</span>
+              <strong class="compact-stat-val ul tabular" id="compactUlSpeed">0 Б/с</strong>
+            </div>
+            <div class="compact-stat">
+              <span class="compact-stat-lbl" data-i18n="nav_active">Активные</span>
+              <strong class="compact-stat-val tabular" id="compactActiveCount">0 / 0</strong>
             </div>
           </section>
 
@@ -1661,6 +1684,10 @@
                     <label class="toggle-label">
                       <input type="checkbox" id="chkDetailFirstLast"/>
                       <span id="lblDetailFirstLast">Сначала первый и последний фрагмент</span>
+                    </label>
+                    <label class="detail-cat-inline" for="selDetailCategory">
+                      <span class="form-label" id="lblDetailCategory" data-i18n="add_category">Категория</span>
+                      <select class="storm-select" id="selDetailCategory"></select>
                     </label>
                   </div>
                   <div class="detail-actions-group">
@@ -1886,7 +1913,7 @@
     </button>
     <button class="context-item" data-ctx="set_category" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-      <span id="ctxSetCategory">Назначить категорию</span>
+      <span id="ctxSetCategory">Изменить категорию</span>
     </button>
     <button class="context-item" data-ctx="add_tag" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
@@ -2134,19 +2161,22 @@
           <!-- Right Column: Source, Toolbar, 1G1R/1GAR, Batch Rename, Virtualized File Table -->
           <div class="add-v2-splitter" id="addModalSplitter"></div>
           <div class="add-v2-right">
-            <div class="add-source-tabs">
-              <div class="add-source-switcher">
+            <div class="add-source-tabs" id="addSourceTabs">
+              <div class="add-source-switcher" id="addSourceSwitcher">
                 <button class="add-source-tab" id="tabAddFileSource" data-add-tab="file" type="button">Файл .torrent</button>
-                <button class="add-source-tab active" data-add-tab="magnet" type="button" data-i18n="add_magnet">Добавить Magnet</button>
+                <button class="add-source-tab active" id="tabAddMagnetSource" data-add-tab="magnet" type="button" data-i18n="add_magnet">Добавить Magnet</button>
               </div>
               <div id="addTabFile" class="add-source-bar hidden">
                 <input class="storm-input" id="addFileNameDisplay" type="text" readonly placeholder=".torrent"/>
                 <button class="btn-3d btn-ghost btn-sm" id="btnPickTorrentFile" type="button" data-i18n="browse">Обзор</button>
                 <input class="hidden" id="addFileInput" type="file" accept=".torrent"/>
               </div>
-              <div id="addTabMagnet" class="add-source-bar">
-                <input class="storm-input" id="addMagnetInput" type="text" placeholder="magnet:?xt=urn:btih:..."/>
-                <button class="btn-3d btn-ghost btn-sm" id="btnInspectMagnet" type="button">Загрузить метаданные</button>
+              <div id="addTabMagnet" class="add-source-bar add-magnet-bar">
+                <textarea class="storm-input add-magnet-textarea" id="addMagnetInput" rows="2" placeholder="magnet:?xt=urn:btih:..."></textarea>
+                <div class="add-magnet-actions">
+                  <button class="btn-3d btn-ghost btn-sm" id="btnInspectMagnet" type="button">Загрузить метаданные</button>
+                  <span class="pill-tag hidden" id="addMagnetCountPill"></span>
+                </div>
               </div>
             </div>
 
@@ -2172,25 +2202,49 @@
                   <span data-i18n="rom_1gar_label">1GAR (1 игра - все регионы)</span>
                 </label>
                 <select class="storm-select" id="addRomPreset">
-                  <option value="jp-us-eu-w" data-i18n="preset_jp_us_eu_w">Japan -> USA -> Europe -> World</option>
-                  <option value="us-eu-w-jp" data-i18n="preset_us_eu_w_jp">USA -> Europe -> World -> Japan</option>
-                  <option value="eu-us-w-jp" data-i18n="preset_eu_us_w_jp">Europe -> USA -> World -> Japan</option>
                   <option value="ru-eu-us-w-jp" data-i18n="preset_ru_eu_us_w_jp">Russia -> Europe -> USA -> World -> Japan</option>
+                  <option value="eu-us-w-jp" data-i18n="preset_eu_us_w_jp">Europe -> USA -> World -> Japan</option>
+                  <option value="us-eu-w-jp" data-i18n="preset_us_eu_w_jp">USA -> Europe -> World -> Japan</option>
                   <option value="w-us-eu-jp" data-i18n="preset_w_us_eu_jp">World -> USA -> Europe -> Japan</option>
+                  <option value="jp-us-eu-w-br-kr" data-i18n="preset_jp_us_eu_w_br_kr">Japan -> USA -> Europe -> World -> Brazil -> Korea</option>
                 </select>
-                <label class="toggle-label">
-                  <input class="storm-checkbox" type="checkbox" id="chkRomHideBeta" checked/>
-                  <span data-i18n="rom_hide_beta">Без Beta/Proto/Demo</span>
-                </label>
-                <label class="toggle-label">
-                  <input class="storm-checkbox" type="checkbox" id="chkRomHideUnl" checked/>
-                  <span data-i18n="rom_hide_unl">Без Unl/Pirate/BIOS</span>
-                </label>
                 <span class="rom-savings-badge hidden" id="addRomSavingsBadge"></span>
               </div>
 
-              <div class="add-rom-regions-row hidden" id="addRomRegionsRow">
-                <span class="add-rom-regions-label" data-i18n="rom_regions_label">Регионы 1GAR:</span>
+              <div class="one-g-one-r-exclude-grid" id="oneG1rExcludeGrid">
+                <span class="one-g-one-r-exclude-label" id="lblOneG1rHide" data-i18n="oneG1rHideLabel">Скрыть:</span>
+                <label class="one-g-one-r-opt" id="tipRomHideBeta" title="Скрыть бета-, альфа-, WIP- и отладочные сборки">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideBeta" checked/>
+                  <span>Beta</span>
+                </label>
+                <label class="one-g-one-r-opt" id="tipRomHideProto" title="Скрыть прототипы (Proto, Possible Proto)">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideProto" checked/>
+                  <span>Proto</span>
+                </label>
+                <label class="one-g-one-r-opt" id="tipRomHideDemo" title="Скрыть демо-, промо- и киоск-версии">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideDemo" checked/>
+                  <span>Demo</span>
+                </label>
+                <label class="one-g-one-r-opt" id="tipRomHideSample" title="Скрыть семпл-версии и семплеры">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideSample" checked/>
+                  <span>Sample</span>
+                </label>
+                <label class="one-g-one-r-opt" id="tipRomHideUnl" title="Скрыть нелицензионные, aftermarket, хоумбрю и хаки">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideUnl" checked/>
+                  <span>Unl</span>
+                </label>
+                <label class="one-g-one-r-opt" id="tipRomHidePirate" title="Скрыть пиратские и бутлег-дампы">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHidePirate" checked/>
+                  <span>Pirate</span>
+                </label>
+                <label class="one-g-one-r-opt" id="tipRomHideBios" title="Скрыть системные BIOS, прошивки и служебные программы">
+                  <input class="storm-checkbox" type="checkbox" id="chkRomHideBios" checked/>
+                  <span>BIOS</span>
+                </label>
+              </div>
+
+              <div class="add-rom-regions-row one-gar-regions-row hidden" id="addRomRegionsRow">
+                <span class="add-rom-regions-label" id="lblOneGarRegions" data-i18n="oneGarRegionsLabel">Регионы 1GAR:</span>
                 <div id="addRomRegionChips" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
               </div>
 
@@ -3008,6 +3062,30 @@
               <span class="form-label" id="lblFloatingWidgetOpacity" style="min-width:110px;">Прозрачность</span>
               <input id="setFloatingWidgetOpacity" type="range" min="45" max="100" step="1" value="92"/>
             </div>
+            <div class="settings-grid" style="margin-top:8px;">
+              <div class="form-row">
+                <label class="form-label" for="setFloatingWidgetSize" id="lblFloatingWidgetSize" data-i18n="widgetSizeLabel">Размер мини-виджета</label>
+                <select class="storm-select" id="setFloatingWidgetSize">
+                  <option value="compact" id="optWidgetSizeCompact" data-i18n="widgetSizeCompact">Компактный</option>
+                  <option value="standard" id="optWidgetSizeStandard" data-i18n="widgetSizeStandard">Стандартный</option>
+                  <option value="expanded" id="optWidgetSizeExpanded" data-i18n="widgetSizeExpanded">Расширенный</option>
+                </select>
+              </div>
+              <div class="form-row" style="justify-content:flex-end;gap:6px;">
+                <label class="toggle-label">
+                  <input type="checkbox" id="setFloatingWidgetAlwaysOnTop" checked/>
+                  <span id="lblFloatingWidgetAlwaysOnTop" data-i18n="widgetAlwaysOnTop">Поверх всех окон</span>
+                </label>
+                <label class="toggle-label">
+                  <input type="checkbox" id="setFloatingWidgetShowGraph" checked/>
+                  <span id="lblFloatingWidgetShowGraph" data-i18n="widgetShowGraph">Показывать график скорости</span>
+                </label>
+                <label class="toggle-label">
+                  <input type="checkbox" id="setFloatingWidgetShowTopTorrent" checked/>
+                  <span id="lblFloatingWidgetShowTopTorrent" data-i18n="widgetShowTopTorrent">Показывать активную раздачу</span>
+                </label>
+              </div>
+            </div>
           </div>
 
           <div class="settings-box">
@@ -3025,7 +3103,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.0.2</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.1.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -3150,76 +3228,88 @@
         </button>
       </div>
       <div class="modal-body modal-body-scroll">
-        <div class="form-row">
-          <label class="form-label" id="lblCreateSource">Исходный файл или папка</label>
-          <div class="creator-source-row">
-            <input class="storm-input" id="createSourcePath" type="text" placeholder="Выберите файл или папку..."/>
-            <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateSourceFile" type="button">Файл</button>
-            <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateSourceFolder" type="button">Папка</button>
+        <div class="creator-layout-2col">
+          <div class="creator-col-left">
+            <div class="form-row">
+              <label class="form-label" id="lblCreateSource">Исходный файл или папка</label>
+              <div class="creator-source-row">
+                <input class="storm-input" id="createSourcePath" type="text" placeholder="Выберите файл или папку..."/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateSourceFile" type="button">Файл</button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateSourceFolder" type="button">Папка</button>
+              </div>
+            </div>
+            <div class="creator-source-summary hidden" id="createSourceSummary">
+              <div class="creator-source-summary-title" id="lblCreatorSourceInfo" data-i18n="creatorSourceInfo">Сведения об источнике</div>
+              <div class="creator-source-summary-grid tabular">
+                <span class="creator-meta-pill"><span id="lblCreatorTotalSize" data-i18n="creatorTotalSize">Общий размер</span>: <strong id="createSrcTotalSize">-</strong></span>
+                <span class="creator-meta-pill"><span id="lblCreatorFilesCount" data-i18n="creatorFilesCount">Файлов</span>: <strong id="createSrcFilesCount">-</strong></span>
+                <span class="creator-meta-pill"><span id="lblCreatorAutoPiece" data-i18n="creatorAutoPiece">Рекомендуемый фрагмент</span>: <strong id="createSrcRecPiece">-</strong></span>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblCreateOutput">Путь сохранения .torrent</label>
+              <div class="creator-source-row">
+                <input class="storm-input" id="createOutputPath" type="text" placeholder="C:\path\archive.torrent"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateOutput" type="button" data-i18n="browse">Обзор</button>
+              </div>
+            </div>
+            <div class="creator-grid">
+              <div class="form-row">
+                <label class="form-label" id="lblCreatePieceLength">Размер фрагмента</label>
+                <select class="storm-select" id="createPieceLength">
+                  <option value="0">Авто</option>
+                  <option value="16384">16 КБ</option>
+                  <option value="32768">32 КБ</option>
+                  <option value="65536">64 КБ</option>
+                  <option value="131072">128 КБ</option>
+                  <option value="262144">256 КБ</option>
+                  <option value="524288">512 КБ</option>
+                  <option value="1048576">1 МБ</option>
+                  <option value="2097152">2 МБ</option>
+                  <option value="4194304">4 МБ</option>
+                  <option value="8388608">8 МБ</option>
+                  <option value="16777216">16 МБ</option>
+                  <option value="33554432">32 МБ</option>
+                  <option value="67108864">64 МБ</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="add_category">Категория</label>
+                <select class="storm-select" id="createCategory"></select>
+              </div>
+            </div>
+            <div class="form-row" style="gap:8px;margin-top:4px;">
+              <label class="toggle-label">
+                <input type="checkbox" id="createPrivate"/>
+                <span id="lblCreatePrivate">Приватный торрент (отключить DHT/PEX)</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="createStartSeeding" checked/>
+                <span id="lblCreateStartSeeding">Начать раздачу после создания</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="creator-col-right">
+            <div class="form-row">
+              <label class="form-label" id="lblCreateTags">Теги (через запятую)</label>
+              <input class="storm-input" id="createTags" type="text" placeholder="games, archive"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblCreateComment">Комментарий</label>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.1.0"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
+              <textarea class="storm-textarea" id="createTrackers" style="min-height:96px;"></textarea>
+            </div>
+            <div class="form-row">
+              <label class="form-label" id="lblCreateWebSeeds">Веб-сиды (HTTP/HTTPS, по одному в строке)</label>
+              <textarea class="storm-textarea" id="createWebSeeds" style="min-height:84px;" placeholder="https://cdn.example.com/files/"></textarea>
+            </div>
           </div>
         </div>
-        <div class="form-row">
-          <label class="form-label" id="lblCreateOutput">Путь сохранения .torrent</label>
-          <div class="creator-source-row">
-            <input class="storm-input" id="createOutputPath" type="text" placeholder="C:\path\archive.torrent"/>
-            <button class="btn-3d btn-ghost btn-sm" id="btnPickCreateOutput" type="button" data-i18n="browse">Обзор</button>
-          </div>
-        </div>
-        <div class="creator-grid">
-          <div class="form-row">
-            <label class="form-label" id="lblCreatePieceLength">Размер фрагмента</label>
-            <select class="storm-select" id="createPieceLength">
-              <option value="0">Авто</option>
-              <option value="16384">16 КБ</option>
-              <option value="32768">32 КБ</option>
-              <option value="65536">64 КБ</option>
-              <option value="131072">128 КБ</option>
-              <option value="262144">256 КБ</option>
-              <option value="524288">512 КБ</option>
-              <option value="1048576">1 МБ</option>
-              <option value="2097152">2 МБ</option>
-              <option value="4194304">4 МБ</option>
-              <option value="8388608">8 МБ</option>
-              <option value="16777216">16 МБ</option>
-              <option value="33554432">32 МБ</option>
-              <option value="67108864">64 МБ</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label class="form-label" data-i18n="add_category">Категория</label>
-            <select class="storm-select" id="createCategory"></select>
-          </div>
-        </div>
-        <div class="creator-grid">
-          <label class="toggle-label">
-            <input type="checkbox" id="createPrivate"/>
-            <span id="lblCreatePrivate">Приватный торрент (отключить DHT/PEX)</span>
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" id="createStartSeeding" checked/>
-            <span id="lblCreateStartSeeding">Начать раздачу после создания</span>
-          </label>
-        </div>
-        <div class="creator-grid">
-          <div class="form-row">
-            <label class="form-label" id="lblCreateTags">Теги (через запятую)</label>
-            <input class="storm-input" id="createTags" type="text" placeholder="games, archive"/>
-          </div>
-          <div class="form-row">
-            <label class="form-label" id="lblCreateComment">Комментарий</label>
-            <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.0.2"/>
-          </div>
-        </div>
-        <div class="creator-grid">
-          <div class="form-row">
-            <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
-            <textarea class="storm-textarea" id="createTrackers" style="min-height:84px;"></textarea>
-          </div>
-          <div class="form-row">
-            <label class="form-label" id="lblCreateWebSeeds">Веб-сиды (HTTP/HTTPS, по одному в строке)</label>
-            <textarea class="storm-textarea" id="createWebSeeds" style="min-height:84px;" placeholder="https://cdn.example.com/files/"></textarea>
-          </div>
-        </div>
+
         <div class="creator-progress-box hidden" id="createProgressWrap">
           <div class="creator-progress-head">
             <span id="createProgressStatus">Хеширование...</span>
@@ -3227,6 +3317,11 @@
           </div>
           <div class="creator-progress-bar">
             <div class="creator-progress-fill" id="createProgressFill" style="width:0%;"></div>
+          </div>
+          <div class="creator-live-metrics tabular" id="createLiveMetrics">
+            <span id="createLiveSpeed">-</span>
+            <span id="createLiveEta">-</span>
+            <span id="createLivePieceInfo">-</span>
           </div>
           <div class="card-sub mono" id="createProgressMeta"></div>
         </div>
@@ -3244,6 +3339,7 @@
       <div class="modal-head">
         <h3 class="modal-title" id="lblRssModalTitle">RSS-ленты и правила автозагрузки</h3>
         <div class="toolbar-group">
+          <span class="pill-tag hidden" id="rssRefreshStatus"></span>
           <button class="btn-3d btn-ghost btn-sm" id="btnRssRefreshAll" type="button">Обновить все</button>
           <button class="btn-icon-sm" data-close-modal="rssModal" type="button" aria-label="Close">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
@@ -3271,11 +3367,20 @@
           <div class="rss-tabs rss-tabs-bar">
             <button class="settings-tab active" id="btnRssTabItems" data-rss-tab="items" type="button">Лента выпусков</button>
             <button class="settings-tab" id="btnRssTabRules" data-rss-tab="rules" type="button">Правила автозагрузки</button>
+            <button class="settings-tab" id="btnRssTabRecs" data-rss-tab="recommendations" type="button" data-i18n="rssRecTab">Рекомендации</button>
           </div>
 
           <div id="rssPaneItems" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;">
             <input class="storm-input" id="rssItemFilter" type="text" placeholder="Фильтр выпусков..."/>
             <div class="rss-list-scroll" id="rssItemsList"></div>
+          </div>
+
+          <div id="rssPaneRecs" class="hidden" style="display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow-y:auto;">
+            <div class="rss-rec-head">
+              <div class="sys-status-title" id="lblRssRecTitle" data-i18n="rssRecTitle">Рекомендуемые открытые RSS-ленты</div>
+              <div class="card-sub" id="lblRssRecDesc" data-i18n="rssRecDesc">Проверенные легальные источники с Linux-образами, архивами и свободным программным обеспечением</div>
+            </div>
+            <div class="rss-rec-grid" id="rssRecsList"></div>
           </div>
 
           <div id="rssPaneRules" class="hidden" style="display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow-y:auto;">
@@ -3372,6 +3477,31 @@
         </button>
       </div>
       <div class="stats-body modal-body-scroll">
+        <div class="stats-period-bar" id="statsPeriodBar">
+          <button class="stats-period-btn" id="btnStatsPeriod7" data-stats-period="7" type="button" data-i18n="statsPeriod7d">7 дней</button>
+          <button class="stats-period-btn" id="btnStatsPeriod14" data-stats-period="14" type="button" data-i18n="statsPeriod14d">14 дней</button>
+          <button class="stats-period-btn active" id="btnStatsPeriod30" data-stats-period="30" type="button" data-i18n="statsPeriod30d">30 дней</button>
+        </div>
+
+        <div class="stats-summary-strip tabular" id="statsSummaryStrip">
+          <div class="stats-summary-item">
+            <span class="stats-kpi-lbl" id="lblStatsToday" data-i18n="statsToday">Сегодня</span>
+            <span class="stats-summary-val"><strong class="dl" id="statSumTodayDl">0 Б</strong> / <strong class="ul" id="statSumTodayUl">0 Б</strong></span>
+          </div>
+          <div class="stats-summary-item">
+            <span class="stats-kpi-lbl" id="lblStatsWeek" data-i18n="statsWeek">За неделю</span>
+            <span class="stats-summary-val"><strong class="dl" id="statSumWeekDl">0 Б</strong> / <strong class="ul" id="statSumWeekUl">0 Б</strong></span>
+          </div>
+          <div class="stats-summary-item">
+            <span class="stats-kpi-lbl" id="lblStatsMonth" data-i18n="statsMonth">За месяц</span>
+            <span class="stats-summary-val"><strong class="dl" id="statSumMonthDl">0 Б</strong> / <strong class="ul" id="statSumMonthUl">0 Б</strong></span>
+          </div>
+          <div class="stats-summary-item">
+            <span class="stats-kpi-lbl" id="lblStatsAllTime" data-i18n="statsAllTime">За всё время</span>
+            <span class="stats-summary-val"><strong class="dl" id="statSumAllDl">0 Б</strong> / <strong class="ul" id="statSumAllUl">0 Б</strong></span>
+          </div>
+        </div>
+
         <div class="stats-kpi-grid tabular">
           <div class="stats-kpi-box">
             <span class="stats-kpi-lbl" id="lblStatTotalDl">Всего загружено</span>
@@ -3414,8 +3544,31 @@
         </div>
 
         <div class="settings-box">
-          <span class="sys-status-title" id="lblStatsCategoriesTitle">Распределение по категориям</span>
-          <div class="stats-cat-list" id="statsCategoryList"></div>
+          <span class="sys-status-title" id="lblStatsStatusDist" data-i18n="statsStatusDist">Распределение по статусам</span>
+          <div class="stats-status-bar" id="statsStatusBar"></div>
+          <div class="stats-status-legend" id="statsStatusLegend"></div>
+        </div>
+
+        <div class="stats-top-grid">
+          <div class="settings-box">
+            <span class="sys-status-title" id="lblStatsTopLargest" data-i18n="statsTopLargest">Топ 5 самых крупных</span>
+            <div class="stats-top-list" id="statsTopLargest"></div>
+          </div>
+          <div class="settings-box">
+            <span class="sys-status-title" id="lblStatsTopUploaded" data-i18n="statsTopUploaded">Топ 5 по отдаче</span>
+            <div class="stats-top-list" id="statsTopUploaded"></div>
+          </div>
+        </div>
+
+        <div class="stats-top-grid">
+          <div class="settings-box">
+            <span class="sys-status-title" id="lblStatsCategoriesTitle">Распределение по категориям</span>
+            <div class="stats-cat-list" id="statsCategoryList"></div>
+          </div>
+          <div class="settings-box">
+            <span class="sys-status-title" id="lblStatsDrivesTitle" data-i18n="statsByDrive">Распределение по дискам</span>
+            <div class="stats-cat-list" id="statsDriveList"></div>
+          </div>
         </div>
       </div>
       <div class="modal-actions modal-foot" style="justify-content:space-between;">

@@ -27,8 +27,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use zip::ZipArchive;
 
-use crate::models::{AppSettings, RssAutoRule, RssFeedItem, RssStore};
+use crate::models::{AppSettings, RssAutoRule, RssFeedItem, RssRecommendation, RssStore};
 use crate::storage;
+
+pub const RSS_USER_AGENT: &str = "STORM-TORRENT/2.1";
+const MAX_TORRENT_DOWNLOAD_BYTES: usize = 20 * 1024 * 1024;
 
 const DETACHED_LOW_PRIO_FLAGS: u32 = CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
 const COPY_BUF_SIZE: usize = 64 * 1024;
@@ -871,21 +874,172 @@ fn save_rss_store_to(path: &Path, store: &RssStore) -> Result<()> {
     Ok(())
 }
 
+/// Curated legal, open-source, Linux distribution, and public-domain archive RSS feeds.
+pub fn rss_recommendations() -> Vec<RssRecommendation> {
+    vec![
+        RssRecommendation {
+            id: "arch-linux".to_string(),
+            name: "Arch Linux Releases".to_string(),
+            url: "https://archlinux.org/feeds/releases/".to_string(),
+            category: "Linux".to_string(),
+            description: "Official Arch Linux ISO release torrent feed.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "foss-torrents".to_string(),
+            name: "FOSS Torrents (Linux & Open Source)".to_string(),
+            url: "https://fosstorrents.com/feed/torrents.xml".to_string(),
+            category: "Linux".to_string(),
+            description: "Direct .torrent feed for Ubuntu, Debian, Linux Mint, LibreOffice, and more.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "fedora-torrents".to_string(),
+            name: "Fedora Project Torrents".to_string(),
+            url: "https://torrent.fedoraproject.org/rss20.xml".to_string(),
+            category: "Linux".to_string(),
+            description: "Official Fedora Workstation, Server, and Spins BitTorrent feed.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "linux-tracker".to_string(),
+            name: "LinuxTracker".to_string(),
+            url: "https://linuxtracker.org/rss_torrents.php".to_string(),
+            category: "Linux".to_string(),
+            description: "Community-maintained Linux distribution ISO torrent feed.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "foss-torrents-news".to_string(),
+            name: "FOSS Torrents Updates".to_string(),
+            url: "https://fosstorrents.com/feed/rss.xml".to_string(),
+            category: "Software".to_string(),
+            description: "Latest open-source software and operating system release notices.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "ubuntu-fridge".to_string(),
+            name: "Ubuntu Releases & News".to_string(),
+            url: "https://fridge.ubuntu.com/feed/".to_string(),
+            category: "Linux".to_string(),
+            description: "Official Ubuntu release announcements and community updates.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "debian-news".to_string(),
+            name: "Debian Project News".to_string(),
+            url: "https://www.debian.org/News/news".to_string(),
+            category: "Linux".to_string(),
+            description: "Official Debian GNU/Linux release and project news feed.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "archive-software".to_string(),
+            name: "Internet Archive Software".to_string(),
+            url: "https://archive.org/services/collection-rss.php?collection=software".to_string(),
+            category: "Archive".to_string(),
+            description: "Free, open-source, and historical software collections from Archive.org.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "archive-public-domain-films".to_string(),
+            name: "Internet Archive Public Domain Films".to_string(),
+            url: "https://archive.org/services/collection-rss.php?collection=feature_films".to_string(),
+            category: "Movies".to_string(),
+            description: "Public domain classic feature films hosted by Internet Archive.".to_string(),
+            lang: "en".to_string(),
+        },
+        RssRecommendation {
+            id: "archive-audio".to_string(),
+            name: "Internet Archive Audio".to_string(),
+            url: "https://archive.org/services/collection-rss.php?collection=audio".to_string(),
+            category: "Audio".to_string(),
+            description: "Open-license audio recordings, podcasts, and audiobooks.".to_string(),
+            lang: "en".to_string(),
+        },
+    ]
+}
+
+/// Download raw `.torrent` file bytes from an HTTP(S) URL with validation.
+pub async fn download_torrent_bytes_from_url(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<Vec<u8>> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return Err(anyhow!("Torrent download URL must use http:// or https://"));
+    }
+    let resp = client
+        .get(trimmed)
+        .header(reqwest::header::USER_AGENT, RSS_USER_AGENT)
+        .header(
+            reqwest::header::ACCEPT,
+            "application/x-bittorrent, application/octet-stream, */*;q=0.8",
+        )
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .with_context(|| format!("Failed to download .torrent from {trimmed}"))?
+        .error_for_status()
+        .with_context(|| format!("HTTP error downloading .torrent from {trimmed}"))?;
+
+    if let Some(len) = resp.content_length() {
+        if len as usize > MAX_TORRENT_DOWNLOAD_BYTES {
+            return Err(anyhow!(
+                "Remote .torrent file exceeds maximum size limit ({len} bytes)"
+            ));
+        }
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .with_context(|| format!("Failed reading .torrent response body from {trimmed}"))?;
+    if bytes.is_empty() {
+        return Err(anyhow!("Remote server returned an empty .torrent response"));
+    }
+    if bytes.len() > MAX_TORRENT_DOWNLOAD_BYTES {
+        return Err(anyhow!(
+            "Remote .torrent file exceeds maximum size limit ({} bytes)",
+            bytes.len()
+        ));
+    }
+    if bytes[0] != b'd' {
+        return Err(anyhow!(
+            "URL did not return a valid .torrent file (expected bencoded dictionary)"
+        ));
+    }
+    Ok(bytes.to_vec())
+}
+
 /// Fetch and parse an RSS 2.0 or Atom feed from `url`.
 pub async fn fetch_rss_feed(client: &reqwest::Client, url: &str) -> Result<Vec<RssFeedItem>> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
         return Err(anyhow!("RSS feed URL is empty"));
     }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return Err(anyhow!("RSS feed URL must use http:// or https://"));
+    }
     let resp = client
         .get(trimmed)
+        .header(reqwest::header::USER_AGENT, RSS_USER_AGENT)
+        .header(
+            reqwest::header::ACCEPT,
+            "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+        )
         .timeout(Duration::from_secs(20))
         .send()
         .await
         .with_context(|| format!("Failed to fetch RSS feed {trimmed}"))?
         .error_for_status()
         .with_context(|| format!("HTTP error fetching RSS feed {trimmed}"))?;
-    let body = resp.text().await?;
+    let body = resp
+        .text()
+        .await
+        .with_context(|| format!("Failed reading RSS feed body from {trimmed}"))?;
     Ok(parse_rss_or_atom(&body))
 }
 
@@ -1646,5 +1800,108 @@ mod tests {
             &["iso".to_string(), "lts".to_string()],
         );
         assert_eq!(expanded, "echo Ubuntu|D:\\dl\\Ubuntu|D:\\dl|deadbeef|Linux|iso,lts|%%");
+    }
+
+    #[test]
+    fn rss_recommendations_contains_valid_curated_feeds() {
+        let recs = rss_recommendations();
+        assert!(recs.len() >= 8 && recs.len() <= 12);
+        let mut ids = std::collections::HashSet::new();
+        for rec in &recs {
+            assert!(!rec.id.trim().is_empty());
+            assert!(ids.insert(rec.id.clone()), "duplicate id {}", rec.id);
+            assert!(!rec.name.trim().is_empty());
+            assert!(rec.url.starts_with("https://"), "url must be https: {}", rec.url);
+            assert!(!rec.category.trim().is_empty());
+            assert!(!rec.description.trim().is_empty());
+            assert!(!rec.lang.trim().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn download_torrent_and_fetch_rss_set_user_agent_and_validate() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback");
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let mut seen_requests = Vec::new();
+            for _ in 0..3 {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut req_bytes = Vec::with_capacity(1024);
+                let mut chunk = [0u8; 1024];
+                while !req_bytes.windows(4).any(|w| w == b"\r\n\r\n") && req_bytes.len() < 16_384 {
+                    let Ok(n) = sock.read(&mut chunk).await else {
+                        break;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    req_bytes.extend_from_slice(&chunk[..n]);
+                }
+                let req = String::from_utf8_lossy(&req_bytes).to_string();
+                let first_line = req.lines().next().unwrap_or("").to_string();
+                seen_requests.push(req);
+                let (status, ctype, body): (&str, &str, &[u8]) = if first_line.contains("/ok.torrent") {
+                    ("200 OK", "application/x-bittorrent", b"d4:infod4:name4:testee")
+                } else if first_line.contains("/bad.torrent") {
+                    ("200 OK", "text/html", b"<html>Not a torrent</html>")
+                } else {
+                    (
+                        "200 OK",
+                        "application/rss+xml",
+                        b"<rss><channel><item><title>Test ISO</title><enclosure url=\"http://127.0.0.1/ok.torrent\" type=\"application/x-bittorrent\"/></item></channel></rss>",
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.write_all(body).await;
+                let _ = sock.flush().await;
+                let _ = sock.shutdown().await;
+                let mut drain = [0u8; 128];
+                let _ = tokio::time::timeout(Duration::from_millis(100), sock.read(&mut drain)).await;
+            }
+            seen_requests
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .pool_max_idle_per_host(0)
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .build()
+            .unwrap();
+
+        let ok_bytes = download_torrent_bytes_from_url(&client, &format!("http://{addr}/ok.torrent"))
+            .await
+            .expect("valid torrent download");
+        assert_eq!(ok_bytes, b"d4:infod4:name4:testee");
+
+        let bad_err = download_torrent_bytes_from_url(&client, &format!("http://{addr}/bad.torrent"))
+            .await
+            .expect_err("html body must fail");
+        assert!(bad_err.to_string().contains("valid .torrent"));
+
+        let items = fetch_rss_feed(&client, &format!("http://{addr}/feed.xml"))
+            .await
+            .expect("rss fetch");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Test ISO");
+        assert!(items[0].link.ends_with("/ok.torrent"));
+
+        let seen = server.await.expect("server task");
+        assert_eq!(seen.len(), 3);
+        for req in seen {
+            assert!(
+                req.to_ascii_lowercase().contains("user-agent: storm-torrent/2.1"),
+                "missing User-Agent in request: {req}"
+            );
+        }
     }
 }

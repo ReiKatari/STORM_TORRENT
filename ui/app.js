@@ -612,6 +612,14 @@
   let rssSelectedFeedId = "";
   let rssActiveTab = "items";
   let rssItemSearch = "";
+  let rssRecommendations = [];
+  let rssRefreshing = false;
+  let statsPeriodDays = 30;
+  let activeInlineRenameHash = null;
+  let inlineCatPopoverEl = null;
+  let colPickerPortaled = false;
+  let lastCompactMode = null;
+  let addModalDedicatedMode = false;
   let scheduleActiveBrush = 0;
   let schedulePainting = false;
   let scheduleDraftGrid = null;
@@ -650,7 +658,7 @@
   let lastInspectedMagnet = "";
   let lastRomFilterStats = null;
   let isShiftHeld = false;
-  let selected1garRegions = ["japan", "usa", "europe", "world"];
+  let selected1garRegions = ["russia", "europe", "usa", "world", "japan"];
   const VFILE_ROW_HEIGHT = 34;
   let detailFileFilterQuery = "";
   let pendingDeleteHashes = [];
@@ -2470,8 +2478,21 @@
     const theme = settings.theme || "midnight";
     const compact = !!settings.compact_mode;
     const dense = settings.ui_density === "compact";
+    const sbCollapsed = !!settings.sidebar_collapsed;
     const isMax = document.body.classList.contains("is-maximized");
-    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${isMax ? " is-maximized" : ""}`;
+    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${isMax ? " is-maximized" : ""}`;
+
+    const ribbon = document.getElementById("compactRibbon");
+    if (ribbon) ribbon.classList.toggle("hidden", !compact);
+
+    if (compact && lastCompactMode !== true) {
+      const drawer = document.getElementById("detailsDrawer");
+      if (drawer) drawer.classList.add("collapsed");
+    }
+    lastCompactMode = compact;
+
+    const sbBtn = document.getElementById("btnToggleSidebar");
+    if (sbBtn) sbBtn.classList.toggle("active", sbCollapsed);
 
     const accent = settings.accent || "#8B5CF6";
     document.documentElement.style.setProperty("--accent", accent);
@@ -2519,7 +2540,9 @@
     const searchInp = document.getElementById("searchInput");
     if (searchInp) searchInp.placeholder = tr("search_placeholder");
     const addMagInp = document.getElementById("addMagnetInput");
-    if (addMagInp) addMagInp.placeholder = tr("add_magnet_placeholder");
+    if (addMagInp) addMagInp.placeholder = tr("addMagnetMultiPlaceholder", "magnet:?xt=urn:btih:... (по одной ссылке в строке)");
+    const rssFilterInp = document.getElementById("rssItemFilter");
+    if (rssFilterInp) rssFilterInp.placeholder = tr("rssSearchPlaceholder", "Поиск выпусков...");
     const customNameInp = document.getElementById("addCustomName");
     if (customNameInp) customNameInp.placeholder = tr("custom_name_placeholder");
     const incPathInp = document.getElementById("addIncompletePath");
@@ -2544,7 +2567,15 @@
       ["btnWinMin", "tip_min"],
       ["btnWinMax", "tip_max"],
       ["btnWinClose", "tip_close"],
-      ["btnPresetCategories", "preset_categories_btn"]
+      ["btnPresetCategories", "preset_categories_btn"],
+      ["btnToggleSidebar", "toggleSidebar"],
+      ["tipRomHideBeta", "oneG1rTipBeta"],
+      ["tipRomHideProto", "oneG1rTipProto"],
+      ["tipRomHideDemo", "oneG1rTipDemo"],
+      ["tipRomHideSample", "oneG1rTipSample"],
+      ["tipRomHideUnl", "oneG1rTipUnl"],
+      ["tipRomHidePirate", "oneG1rTipPirate"],
+      ["tipRomHideBios", "oneG1rTipBios"]
     ];
     for (let i = 0; i < titleMap.length; i += 1) {
       const el = document.getElementById(titleMap[i][0]);
@@ -2583,7 +2614,39 @@
       ["lblBtnOpenCreator", "btnCreateTorrent"],
       ["lblBtnOpenRss", "btnRss"],
       ["lblBtnOpenStats", "btnStats"],
-      ["lblTableColumnsBtn", "btnColumns"],
+      ["lblTableColumnsBtn", "colPickerBtn"],
+      ["lblToggleGraphBtn", "toggleGraphBtn"],
+      ["lblToolbarStartAll", "startAll"],
+      ["lblToolbarPauseAll", "stopAll"],
+      ["lblToolbarForceStartAll", "forceStartAll"],
+      ["lblToolbarRecheckAll", "recheckAll"],
+      ["lblOneG1rHide", "oneG1rHideLabel"],
+      ["lblOneGarRegions", "oneGarRegionsLabel"],
+      ["lblFloatingWidgetSize", "widgetSizeLabel"],
+      ["optWidgetSizeCompact", "widgetSizeCompact"],
+      ["optWidgetSizeStandard", "widgetSizeStandard"],
+      ["optWidgetSizeExpanded", "widgetSizeExpanded"],
+      ["lblFloatingWidgetAlwaysOnTop", "widgetAlwaysOnTop"],
+      ["lblFloatingWidgetShowGraph", "widgetShowGraph"],
+      ["lblFloatingWidgetShowTopTorrent", "widgetShowTopTorrent"],
+      ["lblCreatorSourceInfo", "creatorSourceInfo"],
+      ["lblCreatorTotalSize", "creatorTotalSize"],
+      ["lblCreatorFilesCount", "creatorFilesCount"],
+      ["lblCreatorAutoPiece", "creatorAutoPiece"],
+      ["btnRssTabRecs", "rssRecTab"],
+      ["lblRssRecTitle", "rssRecTitle"],
+      ["lblRssRecDesc", "rssRecDesc"],
+      ["btnStatsPeriod7", "statsPeriod7d"],
+      ["btnStatsPeriod14", "statsPeriod14d"],
+      ["btnStatsPeriod30", "statsPeriod30d"],
+      ["lblStatsToday", "statsToday"],
+      ["lblStatsWeek", "statsWeek"],
+      ["lblStatsMonth", "statsMonth"],
+      ["lblStatsAllTime", "statsAllTime"],
+      ["lblStatsStatusDist", "statsStatusDist"],
+      ["lblStatsTopLargest", "statsTopLargest"],
+      ["lblStatsTopUploaded", "statsTopUploaded"],
+      ["lblStatsDrivesTitle", "statsByDrive"],
       ["lblColPickerTitle", "colPickerTitle"],
       ["btnResetTableColumns", "colResetDefaults"],
       ["btnDetailFilesTree", "filesViewTree"],
@@ -2695,7 +2758,7 @@
       ["lblDetailLimits", "detail_limits"],
       ["ctxCopyHash", "copy_hash"],
       ["ctxRename", "rename"],
-      ["ctxSetCategory", "set_category"],
+      ["ctxSetCategory", "changeCategory"],
       ["ctxAddTag", "edit_tags"],
       ["ctxBoostTrackers", "boost_trackers"],
       ["lblCategoryModalTitle", "create_category"],
@@ -2826,7 +2889,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.0.2";
+    const ver = appState.version || "2.1.0";
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -2936,6 +2999,13 @@
     document.getElementById("chartDlLive").textContent = formatSpeed(dl);
     document.getElementById("chartUlLive").textContent = formatSpeed(ul);
 
+    const cDl = document.getElementById("compactDlSpeed");
+    const cUl = document.getElementById("compactUlSpeed");
+    const cAct = document.getElementById("compactActiveCount");
+    if (cDl) cDl.textContent = formatSpeed(dl);
+    if (cUl) cUl.textContent = formatSpeed(ul);
+    if (cAct) cAct.textContent = `${activeCount} / ${torrents.length}`;
+
     // Graph visibility & collapse
     const showGraph = s.show_speed_graph !== false;
     const chartCard = document.getElementById("speedChartCard");
@@ -2950,6 +3020,201 @@
         "#10b981"
       );
     }
+  }
+
+  function getMergedCategories() {
+    const rawCats = (appState && Array.isArray(appState.categories)) ? appState.categories : [];
+    const torrents = (appState && Array.isArray(appState.torrents)) ? appState.torrents : [];
+    const byLower = new Map();
+    for (let i = 0; i < rawCats.length; i += 1) {
+      const c = rawCats[i];
+      if (!c || !c.name) continue;
+      const name = String(c.name).trim();
+      if (!name) continue;
+      byLower.set(name.toLowerCase(), { name, save_path: c.save_path || "" });
+    }
+    for (let i = 0; i < torrents.length; i += 1) {
+      const t = torrents[i];
+      const cat = String((t && t.category) || "").trim();
+      if (!cat) continue;
+      const key = cat.toLowerCase();
+      if (!byLower.has(key)) {
+        byLower.set(key, { name: cat, save_path: t.save_path || "" });
+      }
+    }
+    return Array.from(byLower.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function getExcludeFlagValues() {
+    const read = (id) => {
+      const el = document.getElementById(id);
+      return el ? !!el.checked : true;
+    };
+    return {
+      excludeBeta: read("chkRomHideBeta"),
+      excludeProto: read("chkRomHideProto"),
+      excludeDemo: read("chkRomHideDemo"),
+      excludeSample: read("chkRomHideSample"),
+      excludeUnl: read("chkRomHideUnl"),
+      excludePirate: read("chkRomHidePirate"),
+      excludeBios: read("chkRomHideBios")
+    };
+  }
+
+  function resetAll7ExcludeFlags(checked) {
+    const val = checked !== false;
+    [
+      "chkRomHideBeta",
+      "chkRomHideProto",
+      "chkRomHideDemo",
+      "chkRomHideSample",
+      "chkRomHideUnl",
+      "chkRomHidePirate",
+      "chkRomHideBios"
+    ].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = val;
+    });
+  }
+
+  function closeColumnPickerPopover() {
+    const pop = document.getElementById("colPickerPopover");
+    if (pop) pop.classList.add("hidden");
+  }
+
+  function positionColPickerPopover() {
+    const pop = document.getElementById("colPickerPopover");
+    const btn = document.getElementById("btnTableColumns");
+    if (!pop || !btn) return;
+    if (!colPickerPortaled && pop.parentNode !== document.body) {
+      document.body.appendChild(pop);
+      colPickerPortaled = true;
+    }
+    pop.classList.add("is-fixed-portal");
+    const rect = btn.getBoundingClientRect();
+    const popW = pop.offsetWidth || 230;
+    const popH = Math.min(pop.offsetHeight || 340, window.innerHeight - 16);
+    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.right - popW));
+    let top = rect.bottom + 6;
+    if (top + popH > window.innerHeight - 8 && rect.top - popH - 6 >= 8) {
+      top = rect.top - popH - 6;
+    } else if (top + popH > window.innerHeight - 8) {
+      top = Math.max(8, window.innerHeight - popH - 8);
+    }
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.maxHeight = `${Math.max(160, window.innerHeight - Math.round(top) - 10)}px`;
+  }
+
+  function closeInlineCategoryPopover() {
+    if (inlineCatPopoverEl) {
+      inlineCatPopoverEl.remove();
+      inlineCatPopoverEl = null;
+    }
+  }
+
+  function openInlineCategoryPopover(hash, anchorEl) {
+    closeInlineCategoryPopover();
+    closeContextMenu();
+    closeColumnPickerPopover();
+    const t = ((appState && appState.torrents) || []).find((x) => x.hash === hash);
+    if (!t || !anchorEl) return;
+    const cats = getMergedCategories();
+    const curCat = String(t.category || "");
+    const targetHashes = selectedHashes.has(hash) && selectedHashes.size > 1 ? Array.from(selectedHashes) : [hash];
+
+    const pop = document.createElement("div");
+    pop.className = "inline-cat-popover";
+    pop.setAttribute("role", "menu");
+    const items = [
+      `<button type="button" class="inline-cat-item ${!curCat ? "active" : ""}" data-cat-pick="">${escapeHtml(tr("noCategory", "Без категории"))}</button>`
+    ];
+    for (let i = 0; i < cats.length; i += 1) {
+      const name = cats[i].name;
+      const act = curCat.toLowerCase() === name.toLowerCase();
+      items.push(`<button type="button" class="inline-cat-item ${act ? "active" : ""}" data-cat-pick="${escapeHtml(name)}">${escapeHtml(name)}</button>`);
+    }
+    items.push(`<button type="button" class="inline-cat-item inline-cat-create" data-cat-create="1">${escapeHtml(tr("createCategoryShort", "+ Создать категорию"))}</button>`);
+    pop.innerHTML = items.join("");
+
+    document.body.appendChild(pop);
+    inlineCatPopoverEl = pop;
+
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = Math.max(168, pop.offsetWidth || 180);
+    const popH = Math.min(pop.offsetHeight || 220, window.innerHeight - 16);
+    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.left));
+    let top = rect.bottom + 4;
+    if (top + popH > window.innerHeight - 8 && rect.top - popH - 4 >= 8) {
+      top = rect.top - popH - 4;
+    }
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+
+    pop.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const createBtn = ev.target.closest("[data-cat-create]");
+      if (createBtn) {
+        closeInlineCategoryPopover();
+        document.getElementById("catOldName").value = "";
+        document.getElementById("lblCategoryModalTitle").textContent = trEx("create_category");
+        document.getElementById("catNameInput").value = "";
+        document.getElementById("catPathInput").value = (appState && appState.settings && appState.settings.download_dir) || "";
+        openModal("categoryModal");
+        document.getElementById("catNameInput").focus();
+        return;
+      }
+      const pickBtn = ev.target.closest("[data-cat-pick]");
+      if (!pickBtn) return;
+      const nextCat = pickBtn.getAttribute("data-cat-pick") || "";
+      closeInlineCategoryPopover();
+      sendIpc("set_category", { hashes: targetHashes, category: nextCat });
+    });
+  }
+
+  function startInlineTorrentRename(hostEl, hash) {
+    const t = ((appState && appState.torrents) || []).find((x) => x.hash === hash);
+    if (!t || !hostEl) return;
+    if (hostEl.querySelector(".inline-rename-input")) return;
+    activeInlineRenameHash = hash;
+    const origName = String(t.name || "");
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.className = "inline-rename-input";
+    inp.value = origName;
+
+    let finished = false;
+    const cleanup = (commit) => {
+      if (finished) return;
+      finished = true;
+      activeInlineRenameHash = null;
+      const nextVal = inp.value.trim();
+      hostEl.textContent = (commit && nextVal) ? nextVal : origName;
+      hostEl.title = (commit && nextVal) ? nextVal : origName;
+      if (commit && nextVal && nextVal !== origName) {
+        sendIpc("rename_torrent", { hash, name: nextVal });
+      }
+    };
+
+    hostEl.textContent = "";
+    hostEl.appendChild(inp);
+    inp.focus();
+    inp.select();
+
+    inp.addEventListener("click", (ev) => ev.stopPropagation());
+    inp.addEventListener("dblclick", (ev) => ev.stopPropagation());
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cleanup(true);
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cleanup(false);
+      }
+    });
+    inp.addEventListener("blur", () => cleanup(true));
   }
 
   function renderSidebar() {
@@ -2990,8 +3255,9 @@
       btn.classList.toggle("active", btn.getAttribute("data-filter") === activeFilter);
     });
 
-    // Categories
-    const cats = appState.categories || [];
+    // Categories (union of saved categories and categories referenced by torrents)
+    const cats = getMergedCategories();
+    const catNamesLower = new Set(cats.map((c) => c.name.toLowerCase()));
     const catEl = document.getElementById("sidebarCategories");
     if (cats.length === 0) {
       catEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_categories"))}</div>`;
@@ -3022,8 +3288,10 @@
         .join("");
     }
 
-    // Tags
-    const allTags = Array.from(new Set([...(appState.tags || []), ...Object.keys(tagCounts)])).sort();
+    // Tags (filter out exact-category duplicates)
+    const allTags = Array.from(new Set([...(appState.tags || []), ...Object.keys(tagCounts)]))
+      .filter((tag) => tag && !catNamesLower.has(String(tag).trim().toLowerCase()))
+      .sort();
     const tagEl = document.getElementById("sidebarTags");
     if (allTags.length === 0) {
       tagEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_tags"))}</div>`;
@@ -3106,18 +3374,19 @@
     const colWrap = document.getElementById("tableColumnsWrap");
     if (colWrap) colWrap.classList.toggle("hidden", mode !== "table");
 
+    const allTorrents = (appState && Array.isArray(appState.torrents)) ? appState.torrents : [];
+    const hasAny = allTorrents.length > 0;
     const hasSel = selectedHashes.size > 0;
-    document.getElementById("btnToolbarStart").disabled = !hasSel;
-    document.getElementById("btnToolbarPause").disabled = !hasSel;
+    document.getElementById("btnToolbarStart").disabled = !hasAny;
+    document.getElementById("btnToolbarPause").disabled = !hasAny;
     const fsBtn = document.getElementById("btnToolbarForceStart");
-    fsBtn.disabled = !hasSel;
-    if (hasSel && appState && Array.isArray(appState.torrents)) {
-      const selItems = appState.torrents.filter((x) => selectedHashes.has(x.hash));
-      fsBtn.classList.toggle("active", selItems.length > 0 && selItems.every((x) => !!x.force_start));
+    fsBtn.disabled = !hasAny;
+    if (hasAny) {
+      fsBtn.classList.toggle("active", allTorrents.every((x) => !!x.force_start));
     } else {
       fsBtn.classList.remove("active");
     }
-    document.getElementById("btnToolbarRecheck").disabled = !hasSel;
+    document.getElementById("btnToolbarRecheck").disabled = !hasAny;
     document.getElementById("btnToolbarDelete").disabled = !hasSel;
     renderBulkSelectionBar();
   }
@@ -3192,15 +3461,14 @@
         .map((c) => {
           const meta = TABLE_COLUMNS_META[c.id];
           const lbl = tr(meta.labelKey, c.id);
-          const cls = `${meta.num ? "num " : ""}sortable`.trim();
           return `
-            <th class="${cls}" data-col-id="${escapeHtml(c.id)}" data-sort="${escapeHtml(meta.sortKey)}" data-col-sort="${escapeHtml(meta.sortKey)}" style="width:${c.width}px;min-width:56px;">
+            <th class="sortable" data-col-id="${escapeHtml(c.id)}" data-sort="${escapeHtml(meta.sortKey)}" data-col-sort="${escapeHtml(meta.sortKey)}" style="width:${c.width}px;min-width:56px;">
               <span>${escapeHtml(lbl)}</span><span class="sort-arrow" aria-hidden="true"></span>
               <span class="col-resizer" data-col-resize="${escapeHtml(c.id)}"></span>
             </th>`;
         })
         .join("");
-      thead.innerHTML = `<tr>${thHtml}<th class="num" style="width:78px;min-width:78px;">${escapeHtml(tr("col_actions", "Действия"))}</th></tr>`;
+      thead.innerHTML = `<tr>${thHtml}<th style="width:78px;min-width:78px;">${escapeHtml(tr("col_actions", "Действия"))}</th></tr>`;
     }
 
     thead.querySelectorAll("th.sortable").forEach((th) => {
@@ -3350,7 +3618,7 @@
   function tableCellHtml(colId, t, badge, pct, activeProg) {
     switch (colId) {
       case "name":
-        return `<td class="col-name" data-field="name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</td>`;
+        return `<td class="col-name" data-col="name" data-field="name" title="${escapeHtml(t.name)} - ${escapeHtml(tr("inlineRenameTip", "Двойной клик для переименования"))}">${escapeHtml(t.name)}</td>`;
       case "state":
         return `<td><span class="${badge.cls}" data-field="state">${escapeHtml(badge.label)}</span></td>`;
       case "progress":
@@ -3374,7 +3642,7 @@
       case "ratio":
         return `<td class="num" data-field="ratio">${(t.ratio || 0).toFixed(2)}</td>`;
       case "category":
-        return `<td data-field="category">${escapeHtml(t.category || "-")}</td>`;
+        return `<td data-col="category" data-field="category"><button type="button" class="inline-cat-btn" data-inline-cat="${escapeHtml(t.hash)}" title="${escapeHtml(tr("inlineCategoryTip", "Нажмите для смены категории"))}">${escapeHtml(t.category || tr("noCategory", "Без категории"))}</button></td>`;
       case "added_on":
         return `<td class="num" data-field="added_on">${escapeHtml(formatDateTime(t.added_on))}</td>`;
       case "save_path":
@@ -3408,8 +3676,10 @@
     const paused = isTorrentPaused(t);
     const activeProg = isActiveProgressState(t);
 
-    const nameEl = patchTextField(rowEl, "name", String(t.name || ""));
-    if (nameEl && nameEl.title !== String(t.name || "")) nameEl.title = String(t.name || "");
+    if (!rowEl.querySelector(".inline-rename-input") && activeInlineRenameHash !== t.hash) {
+      const nameEl = patchTextField(rowEl, "name", String(t.name || ""));
+      if (nameEl && nameEl.title !== String(t.name || "")) nameEl.title = String(t.name || "");
+    }
     patchTextField(rowEl, "size", formatTableSizeCell(t));
     patchTextField(rowEl, "remaining", formatBytes(t.remaining_bytes ?? Math.max(0, (t.size_bytes || 0) - (t.downloaded_bytes || 0))));
 
@@ -3434,7 +3704,13 @@
     patchTextField(rowEl, "peers", `${t.seeds_connected || 0} (${t.seeds_total || 0}) / ${t.peers_connected || 0} (${t.peers_total || 0})`);
     patchTextField(rowEl, "availability", (Number(t.availability) || 0).toFixed(2));
     patchTextField(rowEl, "ratio", (t.ratio || 0).toFixed(2));
-    patchTextField(rowEl, "category", t.category || "-");
+    const catBtn = rowEl.querySelector("[data-inline-cat]");
+    const nextCatLbl = t.category || tr("noCategory", "Без категории");
+    if (catBtn) {
+      if (catBtn.textContent !== nextCatLbl) catBtn.textContent = nextCatLbl;
+    } else {
+      patchTextField(rowEl, "category", nextCatLbl);
+    }
     patchTextField(rowEl, "added_on", formatDateTime(t.added_on));
     const spEl = patchTextField(rowEl, "save_path", t.save_path || "-");
     if (spEl && spEl.title !== String(t.save_path || "")) spEl.title = String(t.save_path || "");
@@ -3644,6 +3920,19 @@
     const chkFirstLast = document.getElementById("chkDetailFirstLast");
     if (chkSeq && document.activeElement !== chkSeq) chkSeq.checked = !!t.sequential;
     if (chkFirstLast && document.activeElement !== chkFirstLast) chkFirstLast.checked = !!t.first_last_piece;
+    const detCatSel = document.getElementById("selDetailCategory");
+    if (detCatSel && document.activeElement !== detCatSel) {
+      const cats = getMergedCategories();
+      const catsKey = cats.map((c) => c.name).join("|");
+      if (detCatSel.dataset.catsKey !== catsKey) {
+        detCatSel.dataset.catsKey = catsKey;
+        detCatSel.innerHTML = `<option value="">${escapeHtml(tr("noCategory", "Без категории"))}</option>` +
+          cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+      }
+      detCatSel.value = t.category || "";
+      const detDd = dropdownRegistry.get(detCatSel);
+      if (detDd) detDd.sync();
+    }
 
     const dlInput = document.getElementById("inpDetailDlLimit");
     const ulInput = document.getElementById("inpDetailUlLimit");
@@ -4276,7 +4565,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.0.2";
+    const ver = appState.version || "2.1.0";
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -4623,6 +4912,14 @@
     const opVal = Math.max(45, Math.min(100, Number(s.floating_widget_opacity) || 92));
     document.getElementById("setFloatingWidgetOpacity").value = String(opVal);
     document.getElementById("lblFloatingWidgetOpacityVal").textContent = `${opVal}%`;
+    const fwSizeSel = document.getElementById("setFloatingWidgetSize");
+    if (fwSizeSel) fwSizeSel.value = s.floating_widget_size || "standard";
+    const fwTop = document.getElementById("setFloatingWidgetAlwaysOnTop");
+    if (fwTop) fwTop.checked = s.floating_widget_always_on_top !== false;
+    const fwGraph = document.getElementById("setFloatingWidgetShowGraph");
+    if (fwGraph) fwGraph.checked = s.floating_widget_show_graph !== false;
+    const fwTopT = document.getElementById("setFloatingWidgetShowTopTorrent");
+    if (fwTopT) fwTopT.checked = s.floating_widget_show_top_torrent !== false;
 
     updateSettingsLiveIndicators();
     syncAllDropdowns();
@@ -4668,7 +4965,7 @@
   function populateAddCategorySelect(selectedVal) {
     const sel = document.getElementById("addCategory");
     const prev = selectedVal !== undefined ? selectedVal : sel.value;
-    const cats = (appState && appState.categories) || [];
+    const cats = getMergedCategories();
     sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
       cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
     if (prev && cats.some((c) => c.name === prev)) {
@@ -4734,10 +5031,27 @@
   function updateAddModalTitle() {
     const el = document.getElementById("addModalTitle");
     if (!el) return;
+    const baseTitle = activeAddTab === "magnet"
+      ? tr("addMagnetDialogTitle", "Добавить Magnet-ссылку")
+      : tr("addTorrentDialogTitle", "Добавить торрент");
     const customEl = document.getElementById("addCustomName");
     const custom = customEl ? customEl.value.trim() : "";
     const name = custom || (pendingInspectPreview && pendingInspectPreview.name) || "";
-    el.textContent = name ? `${tr("add_modal_title")} - ${name}` : tr("add_modal_title");
+    el.textContent = name ? `${baseTitle} - ${name}` : baseTitle;
+  }
+
+  function updateAddMagnetCountPill() {
+    const pill = document.getElementById("addMagnetCountPill");
+    const inp = document.getElementById("addMagnetInput");
+    if (!pill || !inp) return;
+    const lines = String(inp.value || "").split(/\r?\n/).map((s) => s.trim()).filter((s) => /^magnet:\?/i.test(s));
+    if (lines.length > 1) {
+      pill.textContent = tr("addMagnetCountFmt", "Ссылок: {count}").replace("{count}", String(lines.length));
+      pill.classList.remove("hidden");
+    } else {
+      pill.classList.add("hidden");
+      pill.textContent = "";
+    }
   }
 
   function updateAddFinalPathPreview() {
@@ -4785,6 +5099,8 @@
     } else if (status === "loading") {
       pill.classList.add("loading");
       txt.textContent = tr("metadata_loading");
+    } else if (status === "waiting") {
+      txt.textContent = tr("addMagnetWaiting", "Вставьте Magnet-ссылку для загрузки метаданных");
     } else {
       txt.textContent = "-";
     }
@@ -4796,7 +5112,7 @@
     const regions = (window.Storm1G1R && window.Storm1G1R.ALL_SELECTABLE_REGIONS) || [];
     const activeSet = new Set(selected1garRegions);
     wrap.innerHTML = regions
-      .map((r) => `<button class="region-chip ${activeSet.has(r.key) ? "active" : ""}" data-rom-region="${escapeHtml(r.key)}" type="button">${escapeHtml(r.label)}</button>`)
+      .map((r) => `<button class="region-chip one-gar-region-chip ${activeSet.has(r.key) ? "active" : ""}" data-rom-region="${escapeHtml(r.key)}" type="button">${escapeHtml(r.label)}</button>`)
       .join("");
   }
 
@@ -4837,14 +5153,13 @@
       return;
     }
 
-    const presetId = (document.getElementById("addRomPreset") && document.getElementById("addRomPreset").value) || "jp-us-eu-w";
-    const excludeBeta = !!(document.getElementById("chkRomHideBeta") && document.getElementById("chkRomHideBeta").checked);
-    const excludeUnl = !!(document.getElementById("chkRomHideUnl") && document.getElementById("chkRomHideUnl").checked);
+    const presetId = (document.getElementById("addRomPreset") && document.getElementById("addRomPreset").value) || "ru-eu-us-w-jp";
+    const flags = getExcludeFlagValues();
     const items = addFilesState.map((f) => ({ id: f.index, name: f.origPath, size: f.size_bytes }));
 
     const res = is1gar
-      ? window.Storm1G1R.compute1GAR(items, { presetId, allowedRegions: selected1garRegions, excludeBeta, excludeUnl })
-      : window.Storm1G1R.compute1G1R(items, { presetId, excludeBeta, excludeUnl });
+      ? window.Storm1G1R.compute1GAR(items, Object.assign({ presetId, allowedRegions: selected1garRegions }, flags))
+      : window.Storm1G1R.compute1G1R(items, Object.assign({ presetId }, flags));
 
     for (let i = 0; i < addFilesState.length; i += 1) {
       const f = addFilesState[i];
@@ -5167,8 +5482,9 @@
     modal.classList.add("hidden");
   }
 
-  function openAddModal(tab, prefillUrl, sourcePath) {
+  function openAddModal(tab, prefillUrl, sourcePath, dedicated) {
     activeAddTab = tab || "magnet";
+    addModalDedicatedMode = dedicated !== false;
     pendingInspectPreview = null;
     pendingTorrentBase64 = null;
     addModalSourcePath = sourcePath || "";
@@ -5197,8 +5513,7 @@
     document.getElementById("chkRom1GAR").checked = false;
     document.getElementById("addRomRegionsRow").classList.add("hidden");
     document.getElementById("addRomSavingsBadge").classList.add("hidden");
-    document.getElementById("chkRomHideBeta").checked = true;
-    document.getElementById("chkRomHideUnl").checked = true;
+    resetAll7ExcludeFlags(true);
 
     if (addTagPicker) addTagPicker.setTags([]);
 
@@ -5247,22 +5562,35 @@
     syncAllDropdowns();
     openModal("addModal");
 
+    updateAddMagnetCountPill();
     if (activeAddTab === "magnet") {
       const magEl = document.getElementById("addMagnetInput");
       magEl.focus();
-      if (prefillUrl && /^magnet:\?/i.test(prefillUrl.trim())) {
-        inspectMagnetUrl(prefillUrl.trim(), true);
+      const firstLine = String(prefillUrl || "").split(/\r?\n/).map((s) => s.trim()).find((s) => /^magnet:\?/i.test(s));
+      if (firstLine) {
+        inspectMagnetUrl(firstLine, true);
+      } else {
+        updateAddMetaStatus("waiting");
+        sendIpc("read_clipboard", {});
       }
     }
   }
 
   function switchAddModalTab(tab) {
     activeAddTab = tab;
+    const modal = document.getElementById("addModal");
+    if (modal) {
+      modal.classList.toggle("add-mode-file", tab === "file");
+      modal.classList.toggle("add-mode-magnet", tab === "magnet");
+    }
+    const switcher = document.getElementById("addSourceSwitcher");
+    if (switcher) switcher.classList.toggle("hidden", addModalDedicatedMode);
     document.querySelectorAll("[data-add-tab]").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-add-tab") === tab);
     });
     document.getElementById("addTabMagnet").classList.toggle("hidden", tab !== "magnet");
     document.getElementById("addTabFile").classList.toggle("hidden", tab !== "file");
+    updateAddModalTitle();
   }
 
   function renderAddPreview(preview) {
@@ -5425,7 +5753,7 @@
     const sel = document.getElementById(selectId);
     if (!sel) return;
     const prev = currentVal !== undefined ? currentVal : sel.value;
-    const cats = (appState && appState.categories) || [];
+    const cats = getMergedCategories();
     sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
       cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
     sel.value = prev && cats.some((c) => c.name === prev) ? prev : "";
@@ -5479,6 +5807,38 @@
           : "";
       }
     }
+    const spEl = document.getElementById("createLiveSpeed");
+    const etaEl = document.getElementById("createLiveEta");
+    const pcEl = document.getElementById("createLivePieceInfo");
+    if (spEl) spEl.textContent = `${tr("creatorSpeed", "Скорость")}: ${p.speed_bps ? formatSpeed(p.speed_bps) : "-"}`;
+    if (etaEl) etaEl.textContent = `${tr("creatorEta", "Осталось")}: ${p.eta_secs != null ? formatEta(p.eta_secs) : "-"}`;
+    if (pcEl) {
+      const bits = [];
+      if (p.piece_length > 0) bits.push(formatBytes(p.piece_length));
+      if (p.files_count > 0) bits.push(`${formatNumber(p.files_count)} ${tr("creatorFilesCount", "Файлов")}`);
+      if (p.source_bytes > 0) bits.push(formatBytes(p.source_bytes));
+      pcEl.textContent = bits.length > 0 ? bits.join(" | ") : "-";
+    }
+  }
+
+  function renderCreateSourceInfo(info) {
+    const box = document.getElementById("createSourceSummary");
+    if (!box) return;
+    if (!info || (!info.total_bytes && !info.files_count)) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    const szEl = document.getElementById("createSrcTotalSize");
+    const cntEl = document.getElementById("createSrcFilesCount");
+    const recEl = document.getElementById("createSrcRecPiece");
+    if (szEl) szEl.textContent = formatBytes(info.total_bytes || 0);
+    if (cntEl) cntEl.textContent = formatNumber(info.files_count || 0);
+    if (recEl) recEl.textContent = info.recommended_piece_length ? formatBytes(info.recommended_piece_length) : "-";
+    const outEl = document.getElementById("createOutputPath");
+    if (outEl && info.default_output_path && !outEl.value.trim()) {
+      outEl.value = info.default_output_path;
+    }
   }
 
   function openRssModal() {
@@ -5486,6 +5846,41 @@
     renderRssModal();
     openModal("rssModal");
     sendIpc("get_rss", {});
+    sendIpc("get_rss_recommendations", {});
+  }
+
+  function renderRssRecommendations() {
+    const listEl = document.getElementById("rssRecsList");
+    if (!listEl) return;
+    const feeds = (rssStore && Array.isArray(rssStore.feeds)) ? rssStore.feeds : [];
+    const existingUrls = new Set(feeds.map((f) => String(f.url || "").trim().toLowerCase()));
+    if (!Array.isArray(rssRecommendations) || rssRecommendations.length === 0) {
+      listEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("rssRecEmpty", "Загрузка списка рекомендуемых RSS-лент..."))}</div>`;
+      return;
+    }
+    listEl.innerHTML = rssRecommendations
+      .map((rec) => {
+        const url = String(rec.url || "").trim();
+        const subscribed = existingUrls.has(url.toLowerCase());
+        return `
+          <div class="rss-rec-card">
+            <div class="rss-rec-meta">
+              <div class="rss-rec-name">${escapeHtml(rec.name || url)}</div>
+              <div class="rss-rec-desc">${escapeHtml(rec.description || "")}</div>
+              <div class="rss-rec-tags">
+                ${rec.category ? `<span class="mini-chip">${escapeHtml(rec.category)}</span>` : ""}
+                ${rec.lang ? `<span class="mini-chip">${escapeHtml(rec.lang)}</span>` : ""}
+              </div>
+            </div>
+            <button class="btn-3d ${subscribed ? "btn-ghost" : "btn-primary"} btn-sm" type="button"
+              data-rss-subscribe-url="${escapeHtml(url)}"
+              data-rss-subscribe-name="${escapeHtml(rec.name || url)}"
+              ${subscribed ? "disabled" : ""}>
+              ${escapeHtml(subscribed ? tr("rssRecSubscribed", "Подписано") : tr("rssRecSubscribe", "Подписаться"))}
+            </button>
+          </div>`;
+      })
+      .join("");
   }
 
   function resetRssRuleForm(rule) {
@@ -5573,8 +5968,13 @@
     // Tabs visibility
     document.getElementById("btnRssTabItems").classList.toggle("active", rssActiveTab === "items");
     document.getElementById("btnRssTabRules").classList.toggle("active", rssActiveTab === "rules");
+    const recTab = document.getElementById("btnRssTabRecs");
+    if (recTab) recTab.classList.toggle("active", rssActiveTab === "recommendations");
     document.getElementById("rssPaneItems").classList.toggle("hidden", rssActiveTab !== "items");
     document.getElementById("rssPaneRules").classList.toggle("hidden", rssActiveTab !== "rules");
+    const recPane = document.getElementById("rssPaneRecs");
+    if (recPane) recPane.classList.toggle("hidden", rssActiveTab !== "recommendations");
+    renderRssRecommendations();
 
     // Items list
     const itemsEl = document.getElementById("rssItemsList");
@@ -5681,17 +6081,137 @@
     setT("statCompletedActive", formatNumber(st.total_completed || 0));
     setT("statActiveTimeSub", formatDuration(st.total_active_secs || 0));
 
-    // Category breakdown
+    // Period buttons active state
+    document.querySelectorAll("#statsPeriodBar [data-stats-period]").forEach((btn) => {
+      const p = parseInt(btn.getAttribute("data-stats-period"), 10) || 30;
+      btn.classList.toggle("active", p === statsPeriodDays);
+    });
+    const dailyTitle = document.getElementById("lblStatsDailyTitle");
+    if (dailyTitle) {
+      dailyTitle.textContent = `${tr("statsDailyChart", "Трафик за последние")} (${statsPeriodDays})`;
+    }
+
+    // Today / Week / Month / All-Time summary strip
+    const rawDaily = Array.isArray(st.daily) ? st.daily : [];
+    const dailyByDate = new Map();
+    for (let i = 0; i < rawDaily.length; i += 1) {
+      dailyByDate.set(rawDaily[i].date, rawDaily[i]);
+    }
+    const sumRecentDays = (daysCount) => {
+      let sDl = 0;
+      let sUl = 0;
+      const now = new Date();
+      for (let i = 0; i < daysCount; i += 1) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const row = dailyByDate.get(iso);
+        if (row) {
+          sDl += Number(row.downloaded_bytes) || 0;
+          sUl += Number(row.uploaded_bytes) || 0;
+        }
+      }
+      return { dl: sDl, ul: sUl };
+    };
+    const tSum = sumRecentDays(1);
+    const wSum = sumRecentDays(7);
+    const mSum = sumRecentDays(30);
+    setT("statSumTodayDl", formatBytes(tSum.dl));
+    setT("statSumTodayUl", formatBytes(tSum.ul));
+    setT("statSumWeekDl", formatBytes(wSum.dl));
+    setT("statSumWeekUl", formatBytes(wSum.ul));
+    setT("statSumMonthDl", formatBytes(mSum.dl));
+    setT("statSumMonthUl", formatBytes(mSum.ul));
+    setT("statSumAllDl", formatBytes(dl));
+    setT("statSumAllUl", formatBytes(ul));
+
+    const torrents = (appState && Array.isArray(appState.torrents)) ? appState.torrents : [];
+
+    // Status Distribution bar & legend
+    const sBar = document.getElementById("statsStatusBar");
+    const sLeg = document.getElementById("statsStatusLegend");
+    if (sBar && sLeg) {
+      const buckets = [
+        { key: "downloading", label: tr("nav_downloading", "Загружаются"), color: "#38bdf8", count: 0 },
+        { key: "seeding", label: tr("nav_seeding", "Раздаются"), color: "#10b981", count: 0 },
+        { key: "completed", label: tr("nav_completed", "Завершённые"), color: "#8b5cf6", count: 0 },
+        { key: "paused", label: tr("nav_paused", "На паузе"), color: "#64748b", count: 0 },
+        { key: "error", label: tr("nav_errors", "С ошибками"), color: "#f43f5e", count: 0 }
+      ];
+      for (let i = 0; i < torrents.length; i += 1) {
+        const t = torrents[i];
+        if (matchesFilter(t, "error")) buckets[4].count += 1;
+        else if (matchesFilter(t, "paused")) buckets[3].count += 1;
+        else if (matchesFilter(t, "seeding")) buckets[1].count += 1;
+        else if (matchesFilter(t, "downloading")) buckets[0].count += 1;
+        else buckets[2].count += 1;
+      }
+      const totalB = Math.max(1, buckets.reduce((a, b) => a + b.count, 0));
+      if (torrents.length === 0) {
+        sBar.innerHTML = "";
+        sLeg.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoTopData", "Нет активных данных"))}</div>`;
+      } else {
+        sBar.innerHTML = buckets
+          .filter((b) => b.count > 0)
+          .map((b) => `<div class="stats-status-seg" style="width:${((b.count / totalB) * 100).toFixed(2)}%;background:${b.color};" title="${escapeHtml(b.label)}: ${b.count}"></div>`)
+          .join("");
+        sLeg.innerHTML = buckets
+          .map((b) => `<span class="legend-item"><span class="legend-dot" style="background:${b.color};"></span><span>${escapeHtml(b.label)}: <strong class="tabular">${b.count}</strong></span></span>`)
+          .join("");
+      }
+    }
+
+    // Top 5 Largest & Top 5 Uploaded
+    const renderTopList = (elId, sorted, valFn) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (sorted.length === 0) {
+        el.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoTopData", "Нет данных"))}</div>`;
+        return;
+      }
+      el.innerHTML = sorted
+        .map((t, idx) => `
+          <div class="stats-top-row">
+            <span class="stats-top-rank">${idx + 1}.</span>
+            <span class="stats-top-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
+            <strong class="tabular stats-top-val">${escapeHtml(valFn(t))}</strong>
+          </div>`)
+        .join("");
+    };
+    renderTopList(
+      "statsTopLargest",
+      torrents.slice().sort((a, b) => (Number(b.size_bytes) || 0) - (Number(a.size_bytes) || 0)).slice(0, 5),
+      (t) => formatBytes(t.size_bytes || 0)
+    );
+    renderTopList(
+      "statsTopUploaded",
+      torrents.slice().sort((a, b) => (Number(b.uploaded_bytes) || 0) - (Number(a.uploaded_bytes) || 0)).slice(0, 5),
+      (t) => formatBytes(t.uploaded_bytes || 0)
+    );
+
+    // Category breakdown (with live fallback from torrents if backend by_category is empty)
     const catList = document.getElementById("statsCategoryList");
     if (catList) {
-      const cats = Array.isArray(st.by_category) ? st.by_category : [];
+      let cats = Array.isArray(st.by_category) && st.by_category.length > 0 ? st.by_category : [];
+      if (cats.length === 0 && torrents.length > 0) {
+        const cMap = new Map();
+        for (let i = 0; i < torrents.length; i += 1) {
+          const t = torrents[i];
+          const k = t.category || "";
+          const prev = cMap.get(k) || { category: k, count: 0, total_bytes: 0, downloaded_bytes: 0 };
+          prev.count += 1;
+          prev.total_bytes += Number(t.size_bytes) || 0;
+          prev.downloaded_bytes += Number(t.downloaded_bytes) || 0;
+          cMap.set(k, prev);
+        }
+        cats = Array.from(cMap.values()).sort((a, b) => b.total_bytes - a.total_bytes);
+      }
       if (cats.length === 0) {
         catList.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoCategories", "Нет данных по категориям"))}</div>`;
       } else {
         const maxBytes = Math.max(1, ...cats.map((c) => Number(c.total_bytes) || Number(c.downloaded_bytes) || 0));
         catList.innerHTML = cats
           .map((c) => {
-            const label = c.category || tr("cat_none");
+            const label = c.category || tr("noCategory", "Без категории");
             const sz = Number(c.total_bytes) || 0;
             const got = Number(c.downloaded_bytes) || 0;
             const wPct = Math.min(100, Math.max(2, (sz / maxBytes) * 100));
@@ -5700,6 +6220,44 @@
                 <div class="stats-cat-meta">
                   <strong>${escapeHtml(label)} (${formatNumber(c.count || 0)})</strong>
                   <span class="tabular">${escapeHtml(formatBytes(got))} / ${escapeHtml(formatBytes(sz))}</span>
+                </div>
+                <div class="stats-cat-track stats-cat-bar-track">
+                  <div class="stats-cat-fill stats-cat-bar-fill" style="width:${wPct.toFixed(1)}%;"></div>
+                </div>
+              </div>`;
+          })
+          .join("");
+      }
+    }
+
+    // Drive breakdown
+    const driveList = document.getElementById("statsDriveList");
+    if (driveList) {
+      const dMap = new Map();
+      for (let i = 0; i < torrents.length; i += 1) {
+        const t = torrents[i];
+        const sp = String(t.save_path || "").trim();
+        const m = sp.match(/^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/);
+        const drv = m ? m[1].toUpperCase() : (sp.startsWith("/") ? "/" : "-");
+        const prev = dMap.get(drv) || { drive: drv, count: 0, total_bytes: 0, downloaded_bytes: 0 };
+        prev.count += 1;
+        prev.total_bytes += Number(t.size_bytes) || 0;
+        prev.downloaded_bytes += Number(t.downloaded_bytes) || 0;
+        dMap.set(drv, prev);
+      }
+      const drives = Array.from(dMap.values()).sort((a, b) => b.total_bytes - a.total_bytes);
+      if (drives.length === 0) {
+        driveList.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoDriveData", "Нет данных по дискам"))}</div>`;
+      } else {
+        const maxDrv = Math.max(1, ...drives.map((d) => d.total_bytes || d.downloaded_bytes || 0));
+        driveList.innerHTML = drives
+          .map((d) => {
+            const wPct = Math.min(100, Math.max(2, (d.total_bytes / maxDrv) * 100));
+            return `
+              <div class="stats-cat-row">
+                <div class="stats-cat-meta">
+                  <strong class="mono">${escapeHtml(d.drive)} (${formatNumber(d.count)})</strong>
+                  <span class="tabular">${escapeHtml(formatBytes(d.downloaded_bytes))} / ${escapeHtml(formatBytes(d.total_bytes))}</span>
                 </div>
                 <div class="stats-cat-track stats-cat-bar-track">
                   <div class="stats-cat-fill stats-cat-bar-fill" style="width:${wPct.toFixed(1)}%;"></div>
@@ -5741,9 +6299,10 @@
     for (let i = 0; i < rawDaily.length; i += 1) {
       byDate.set(rawDaily[i].date, rawDaily[i]);
     }
+    const daysCount = Math.max(1, statsPeriodDays || 30);
     const days30 = [];
     const today = new Date();
-    for (let i = 29; i >= 0; i -= 1) {
+    for (let i = daysCount - 1; i >= 0; i -= 1) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const existing = byDate.get(iso);
@@ -5816,7 +6375,8 @@
         ctx.fillRect(cx + 0.5, padT + plotH - ulH, barW, ulH);
       }
 
-      if (i % 5 === 0 || i === days30.length - 1) {
+      const labelStep = days30.length <= 7 ? 1 : (days30.length <= 14 ? 2 : 5);
+      if (i % labelStep === 0 || i === days30.length - 1) {
         ctx.fillStyle = lblColor;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
@@ -5835,8 +6395,8 @@
   function closeAllModals() {
     closeContextMenu();
     closeAllCustomPopups();
-    const colPop = document.getElementById("colPickerPopover");
-    if (colPop) colPop.classList.add("hidden");
+    closeColumnPickerPopover();
+    closeInlineCategoryPopover();
     document.getElementById("dropOverlay").classList.add("hidden");
     closeAddModal(false);
     document.querySelectorAll(".modal-backdrop").forEach((m) => {
@@ -5983,10 +6543,29 @@
   window.__stormReceiveRss = function (store) {
     if (!store) return;
     rssStore = store;
+    if (rssRefreshing) {
+      rssRefreshing = false;
+      const stPill = document.getElementById("rssRefreshStatus");
+      if (stPill) stPill.classList.add("hidden");
+      const refBtn = document.getElementById("btnRssRefreshAll");
+      if (refBtn) refBtn.disabled = false;
+    }
     const modal = document.getElementById("rssModal");
     if (modal && !modal.classList.contains("hidden")) {
       renderRssModal();
     }
+  };
+
+  window.__stormRssRecommendations = function (list) {
+    rssRecommendations = Array.isArray(list) ? list : [];
+    const modal = document.getElementById("rssModal");
+    if (modal && !modal.classList.contains("hidden")) {
+      renderRssRecommendations();
+    }
+  };
+
+  window.__stormCreateSourceInfo = function (info) {
+    renderCreateSourceInfo(info);
   };
 
   window.__stormNetworkInterfaces = function (ifaces) {
@@ -6125,6 +6704,7 @@
         const trimmed = path.replace(/[\\/]+$/, "");
         outEl.value = `${trimmed}.torrent`;
       }
+      sendIpc("inspect_create_source", { path });
     } else if (target === "create_output_path") {
       const outEl = document.getElementById("createOutputPath");
       if (outEl) outEl.value = path;
@@ -6186,13 +6766,22 @@
   window.__stormClipboardText = function (text) {
     const val = String(text || "").trim();
     if (!val) return;
-    if (/^magnet:\?/i.test(val)) {
-      window.__stormClipboardMagnet(val);
+    const modal = document.getElementById("addModal");
+    const modalOpen = modal && !modal.classList.contains("hidden");
+    const input = document.getElementById("addMagnetInput");
+    const magnetLines = val.split(/\r?\n/).map((s) => s.trim()).filter((s) => /^magnet:\?/i.test(s));
+    if (modalOpen && activeAddTab === "magnet" && input && magnetLines.length > 0 && !input.value.trim()) {
+      input.value = magnetLines.join("\n");
+      updateAddMagnetCountPill();
+      updateAddInfoGrid(pendingInspectPreview);
+      inspectMagnetUrl(magnetLines[0], true);
       return;
     }
-    const modal = document.getElementById("addModal");
-    const input = document.getElementById("addMagnetInput");
-    if (modal && !modal.classList.contains("hidden") && input) {
+    if (magnetLines.length > 0) {
+      window.__stormClipboardMagnet(magnetLines[0]);
+      return;
+    }
+    if (modalOpen && input && !input.value.trim()) {
       input.value = val;
     }
   };
@@ -6337,9 +6926,11 @@
     if (!e.target.closest(".storm-dd") && !e.target.closest(".tag-picker")) {
       closeAllCustomPopups();
     }
-    if (!e.target.closest("#tableColumnsWrap")) {
-      const pop = document.getElementById("colPickerPopover");
-      if (pop) pop.classList.add("hidden");
+    if (!e.target.closest("#tableColumnsWrap") && !e.target.closest("#colPickerPopover")) {
+      closeColumnPickerPopover();
+    }
+    if (!e.target.closest(".inline-cat-popover") && !e.target.closest("[data-inline-cat]")) {
+      closeInlineCategoryPopover();
     }
   });
 
@@ -6381,9 +6972,23 @@
   document.getElementById("btnWinMin").addEventListener("click", () => sendIpc("window_minimize", {}));
   document.getElementById("btnWinMax").addEventListener("click", () => sendIpc("window_toggle_maximize", {}));
   document.getElementById("btnWinClose").addEventListener("click", () => sendIpc("window_hide_to_tray", {}));
+  document.getElementById("btnToggleSidebar").addEventListener("click", () => {
+    const nextCollapsed = !document.body.classList.contains("sidebar-collapsed");
+    document.body.classList.toggle("sidebar-collapsed", nextCollapsed);
+    document.getElementById("btnToggleSidebar").classList.toggle("active", nextCollapsed);
+    if (appState && appState.settings) {
+      appState.settings.sidebar_collapsed = nextCollapsed;
+    }
+    sendIpc("save_sidebar_collapsed", { collapsed: nextCollapsed });
+  });
   document.getElementById("btnCompact").addEventListener("click", () => {
     if (appState && appState.settings) {
-      updateSettingsPatch({ compact_mode: !appState.settings.compact_mode });
+      const nextCompact = !appState.settings.compact_mode;
+      if (nextCompact) {
+        const drawer = document.getElementById("detailsDrawer");
+        if (drawer) drawer.classList.add("collapsed");
+      }
+      updateSettingsPatch({ compact_mode: nextCompact });
     }
     sendIpc("window_toggle_compact", {});
   });
@@ -6545,16 +7150,22 @@
   });
 
   // Main toolbar
-  document.getElementById("btnToolbarAddFile").addEventListener("click", () => openAddModal("file"));
+  document.getElementById("btnToolbarAddFile").addEventListener("click", () => sendIpc("pick_torrent_file", {}));
   document.getElementById("btnToolbarAddMagnet").addEventListener("click", () => openAddModal("magnet"));
-  document.getElementById("btnEmptyAddFile").addEventListener("click", () => openAddModal("file"));
+  document.getElementById("btnEmptyAddFile").addEventListener("click", () => sendIpc("pick_torrent_file", {}));
   document.getElementById("btnEmptyAddMagnet").addEventListener("click", () => openAddModal("magnet"));
 
+  function allTorrentHashes() {
+    return ((appState && appState.torrents) || []).map((t) => t.hash).filter(Boolean);
+  }
+
   document.getElementById("btnToolbarStart").addEventListener("click", () => {
-    if (selectedHashes.size > 0) sendIpc("resume", { hashes: Array.from(selectedHashes) });
+    const hashes = allTorrentHashes();
+    if (hashes.length > 0) sendIpc("resume", { hashes });
   });
   document.getElementById("btnToolbarPause").addEventListener("click", () => {
-    if (selectedHashes.size > 0) sendIpc("pause", { hashes: Array.from(selectedHashes) });
+    const hashes = allTorrentHashes();
+    if (hashes.length > 0) sendIpc("pause", { hashes });
   });
   function toggleForceStartForHashes(hashes) {
     if (!hashes || hashes.length === 0) return;
@@ -6566,10 +7177,12 @@
   }
 
   document.getElementById("btnToolbarForceStart").addEventListener("click", () => {
-    if (selectedHashes.size > 0) toggleForceStartForHashes(Array.from(selectedHashes));
+    const hashes = allTorrentHashes();
+    if (hashes.length > 0) toggleForceStartForHashes(hashes);
   });
   document.getElementById("btnToolbarRecheck").addEventListener("click", () => {
-    if (selectedHashes.size > 0) sendIpc("recheck", { hashes: Array.from(selectedHashes) });
+    const hashes = allTorrentHashes();
+    if (hashes.length > 0) sendIpc("recheck", { hashes });
   });
   document.getElementById("btnToolbarDelete").addEventListener("click", () => {
     requestDeleteTorrents(Array.from(selectedHashes));
@@ -6584,9 +7197,19 @@
     const pop = document.getElementById("colPickerPopover");
     if (!pop) return;
     const willShow = pop.classList.contains("hidden");
-    if (willShow) renderColumnPicker();
-    pop.classList.toggle("hidden", !willShow);
+    if (willShow) {
+      closeInlineCategoryPopover();
+      renderColumnPicker();
+      pop.classList.remove("hidden");
+      positionColPickerPopover();
+    } else {
+      closeColumnPickerPopover();
+    }
   });
+  window.addEventListener("scroll", () => {
+    const pop = document.getElementById("colPickerPopover");
+    if (pop && !pop.classList.contains("hidden")) positionColPickerPopover();
+  }, true);
   document.getElementById("colPickerList").addEventListener("change", (e) => {
     const chk = e.target.closest("[data-col-toggle]");
     if (!chk || !appState || !appState.settings) return;
@@ -6702,6 +7325,17 @@
 
   // Torrent selection, double-click open folder, actions, and right-click context menu
   function handleTorrentRowClick(e) {
+    if (e.target.closest(".inline-rename-input")) {
+      e.stopPropagation();
+      return;
+    }
+    const catBtn = e.target.closest("[data-inline-cat]");
+    if (catBtn) {
+      e.stopPropagation();
+      const catHash = catBtn.getAttribute("data-inline-cat");
+      if (catHash) openInlineCategoryPopover(catHash, catBtn);
+      return;
+    }
     const actBtn = e.target.closest("[data-card-act]");
     if (actBtn) {
       e.stopPropagation();
@@ -6755,7 +7389,26 @@
   }
 
   function handleTorrentRowDblClick(e) {
-    if (e.target.closest("button, a, input")) return;
+    if (e.target.closest("input, a")) return;
+    const catBtn = e.target.closest("[data-inline-cat], td[data-col='category']");
+    if (catBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = e.target.closest("[data-hash]");
+      if (row) openInlineCategoryPopover(row.getAttribute("data-hash"), catBtn);
+      return;
+    }
+    const nameCell = e.target.closest('td[data-col="name"], .torrent-name, .torrent-title');
+    if (nameCell) {
+      const row = e.target.closest("[data-hash]");
+      if (row) {
+        e.preventDefault();
+        e.stopPropagation();
+        startInlineTorrentRename(nameCell, row.getAttribute("data-hash"));
+        return;
+      }
+    }
+    if (e.target.closest("button")) return;
     const row = e.target.closest("[data-hash]");
     if (!row) return;
     const hash = row.getAttribute("data-hash");
@@ -6890,6 +7543,9 @@
   });
   document.getElementById("chkDetailFirstLast").addEventListener("change", (e) => {
     if (selectedHash) sendIpc("set_first_last_piece", { hashes: [selectedHash], value: e.target.checked });
+  });
+  document.getElementById("selDetailCategory").addEventListener("change", (e) => {
+    if (selectedHash) sendIpc("set_category", { hashes: [selectedHash], category: e.target.value || "" });
   });
   document.getElementById("btnApplyDetailLimits").addEventListener("click", () => {
     if (!selectedHash) return;
@@ -7219,31 +7875,36 @@
     if (h && h !== "-") copyToClipboard(h);
   });
 
-  // Magnet auto-inspect
+  // Magnet auto-inspect (supports multiple magnets one per line)
   document.getElementById("addMagnetInput").addEventListener("input", (e) => {
-    const val = (e.target.value || "").trim();
+    const raw = e.target.value || "";
+    updateAddMagnetCountPill();
     updateAddInfoGrid(pendingInspectPreview);
     clearTimeout(magnetInspectTimer);
-    if (/^magnet:\?xt=urn:btih:[a-zA-Z0-9]{16,}/i.test(val)) {
-      magnetInspectTimer = setTimeout(() => inspectMagnetUrl(val, false), 450);
+    const first = raw.split(/\r?\n/).map((s) => s.trim()).find((s) => /^magnet:\?xt=urn:btih:[a-zA-Z0-9]{16,}/i.test(s));
+    if (first) {
+      magnetInspectTimer = setTimeout(() => inspectMagnetUrl(first, false), 450);
     }
   });
   document.getElementById("addMagnetInput").addEventListener("paste", () => {
     setTimeout(() => {
-      const val = document.getElementById("addMagnetInput").value.trim();
-      if (/^magnet:\?/i.test(val)) inspectMagnetUrl(val, true);
+      updateAddMagnetCountPill();
+      const first = document.getElementById("addMagnetInput").value.split(/\r?\n/).map((s) => s.trim()).find((s) => /^magnet:\?/i.test(s));
+      if (first) inspectMagnetUrl(first, true);
     }, 20);
   });
   document.getElementById("addMagnetInput").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const val = document.getElementById("addMagnetInput").value.trim();
-      if (val) inspectMagnetUrl(val, true);
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey) {
+      const lines = document.getElementById("addMagnetInput").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (lines.length === 1 && /^magnet:\?/i.test(lines[0])) {
+        e.preventDefault();
+        inspectMagnetUrl(lines[0], true);
+      }
     }
   });
   document.getElementById("btnInspectMagnet").addEventListener("click", () => {
-    const val = document.getElementById("addMagnetInput").value.trim();
-    if (val) inspectMagnetUrl(val, true);
+    const first = document.getElementById("addMagnetInput").value.split(/\r?\n/).map((s) => s.trim()).find((s) => /^magnet:\?/i.test(s));
+    if (first) inspectMagnetUrl(first, true);
   });
   document.getElementById("btnAddInlineCat").addEventListener("click", openInlineCategoryCreator);
   document.getElementById("btnBrowseInlineCatPath").addEventListener("click", () => {
@@ -7398,8 +8059,18 @@
     applyRomFilterMode();
   });
   document.getElementById("addRomPreset").addEventListener("change", applyRomFilterMode);
-  document.getElementById("chkRomHideBeta").addEventListener("change", applyRomFilterMode);
-  document.getElementById("chkRomHideUnl").addEventListener("change", applyRomFilterMode);
+  [
+    "chkRomHideBeta",
+    "chkRomHideProto",
+    "chkRomHideDemo",
+    "chkRomHideSample",
+    "chkRomHideUnl",
+    "chkRomHidePirate",
+    "chkRomHideBios"
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", applyRomFilterMode);
+  });
   document.getElementById("addRomRegionChips").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-rom-region]");
     if (!chip) return;
@@ -7613,16 +8284,17 @@
         .map((s) => s.trim())
         .filter(Boolean);
       if (urls.length === 0) return;
+      const isBatch = urls.length > 1;
       sendIpc("add_torrent_url", {
         urls,
         save_path: savePath,
-        rename: customName,
+        rename: isBatch ? null : customName,
         paused,
         category,
         tags,
-        only_files: onlyFiles,
-        file_priorities: filePriorities,
-        renamed_files: renamedFiles,
+        only_files: isBatch ? null : onlyFiles,
+        file_priorities: isBatch ? {} : filePriorities,
+        renamed_files: isBatch ? {} : renamedFiles,
         sequential,
         first_last_piece: firstLast,
         skip_checking: skipChecking,
@@ -7889,6 +8561,18 @@
     document.getElementById("lblFloatingWidgetOpacityVal").textContent = `${val}%`;
     updateSettingsPatch({ floating_widget_opacity: val });
   });
+  document.getElementById("setFloatingWidgetSize").addEventListener("change", (e) => {
+    updateSettingsPatch({ floating_widget_size: e.target.value || "standard" });
+  });
+  document.getElementById("setFloatingWidgetAlwaysOnTop").addEventListener("change", (e) => {
+    updateSettingsPatch({ floating_widget_always_on_top: e.target.checked });
+  });
+  document.getElementById("setFloatingWidgetShowGraph").addEventListener("change", (e) => {
+    updateSettingsPatch({ floating_widget_show_graph: e.target.checked });
+  });
+  document.getElementById("setFloatingWidgetShowTopTorrent").addEventListener("change", (e) => {
+    updateSettingsPatch({ floating_widget_show_top_torrent: e.target.checked });
+  });
   document.getElementById("btnExportFullBackup").addEventListener("click", () => sendIpc("export_full_backup", {}));
   document.getElementById("btnImportFullBackup").addEventListener("click", () => sendIpc("import_full_backup", {}));
   document.getElementById("btnCheckUpdates").addEventListener("click", () => sendIpc("check_updates", {}));
@@ -7901,7 +8585,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.0.2"}.json`;
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.1.0"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -8009,6 +8693,11 @@
   document.getElementById("btnPickCreateSourceFolder").addEventListener("click", () => {
     sendIpc("pick_source_folder", { target: "create_source_path" });
   });
+  document.getElementById("createSourcePath").addEventListener("change", (e) => {
+    const p = e.target.value.trim();
+    if (p) sendIpc("inspect_create_source", { path: p });
+    else renderCreateSourceInfo(null);
+  });
   document.getElementById("btnPickCreateOutput").addEventListener("click", () => {
     const src = document.getElementById("createSourcePath").value.trim().replace(/[\\/]+$/, "");
     const base = src ? src.split(/[\\/]/).pop() : "archive";
@@ -8048,7 +8737,24 @@
   });
 
   // RSS Modal wiring
-  document.getElementById("btnRssRefreshAll").addEventListener("click", () => sendIpc("refresh_rss", {}));
+  document.getElementById("btnRssRefreshAll").addEventListener("click", () => {
+    rssRefreshing = true;
+    const refBtn = document.getElementById("btnRssRefreshAll");
+    if (refBtn) refBtn.disabled = true;
+    const stPill = document.getElementById("rssRefreshStatus");
+    if (stPill) {
+      stPill.textContent = tr("rssRefreshing", "Обновление...");
+      stPill.classList.remove("hidden");
+    }
+    sendIpc("refresh_rss", {});
+    setTimeout(() => {
+      if (rssRefreshing) {
+        rssRefreshing = false;
+        if (refBtn) refBtn.disabled = false;
+        if (stPill) stPill.classList.add("hidden");
+      }
+    }, 10000);
+  });
   document.getElementById("btnRssAddFeed").addEventListener("click", () => {
     const url = document.getElementById("rssNewUrl").value.trim();
     if (!url) return;
@@ -8091,6 +8797,26 @@
   document.getElementById("btnRssTabRules").addEventListener("click", () => {
     rssActiveTab = "rules";
     renderRssModal();
+  });
+  document.getElementById("btnRssTabRecs").addEventListener("click", () => {
+    rssActiveTab = "recommendations";
+    renderRssModal();
+    if (rssRecommendations.length === 0) {
+      sendIpc("get_rss_recommendations", {});
+    }
+  });
+  document.getElementById("rssRecsList").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-rss-subscribe-url]");
+    if (!btn || btn.disabled) return;
+    const url = btn.getAttribute("data-rss-subscribe-url") || "";
+    const name = btn.getAttribute("data-rss-subscribe-name") || url;
+    if (!url) return;
+    sendIpc("add_rss_feed", { name, url, poll_interval_mins: 30 });
+    btn.disabled = true;
+    btn.textContent = tr("rssRecSubscribed", "Подписано");
+    btn.classList.remove("btn-primary");
+    btn.classList.add("btn-ghost");
+    window.__stormToast("success", `${name} - ${tr("rssRecSubscribed", "Подписано")}`);
   });
   document.getElementById("rssItemFilter").addEventListener("input", (e) => {
     rssItemSearch = e.target.value || "";
@@ -8149,6 +8875,16 @@
   });
 
   // Lifetime Stats Modal wiring & chart hover tooltip
+  document.getElementById("statsPeriodBar").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-stats-period]");
+    if (!btn) return;
+    const days = parseInt(btn.getAttribute("data-stats-period"), 10);
+    if (days === 7 || days === 14 || days === 30) {
+      statsPeriodDays = days;
+      statsDailyHoverIdx = -1;
+      renderStatsModal();
+    }
+  });
   document.getElementById("btnResetLifetimeStats").addEventListener("click", () => {
     document.getElementById("statsResetConfirmRow").classList.remove("hidden");
   });
@@ -8279,7 +9015,7 @@
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
       e.preventDefault();
-      openAddModal("file");
+      sendIpc("pick_torrent_file", {});
       return;
     }
     const active = document.activeElement;
@@ -8405,6 +9141,8 @@
 
   window.addEventListener("resize", () => {
     clampVisibleModals();
+    const colPop = document.getElementById("colPickerPopover");
+    if (colPop && !colPop.classList.contains("hidden")) positionColPickerPopover();
     if (appState) {
       renderHeaderAndKpis();
       renderDetailsDrawer();
@@ -8434,6 +9172,8 @@
   upgradeDropdown(document.getElementById("rssRuleCategory"));
   upgradeDropdown(document.getElementById("rssRuleRomMode"));
   upgradeDropdown(document.getElementById("renameCategorySelect"));
+  upgradeDropdown(document.getElementById("selDetailCategory"));
+  upgradeDropdown(document.getElementById("setFloatingWidgetSize"));
 
   addTagPicker = createTagPicker("addTagPicker");
   editTagPicker = createTagPicker("editTagPicker");

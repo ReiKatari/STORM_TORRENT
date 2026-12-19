@@ -2,12 +2,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
@@ -16,13 +17,16 @@ use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 
-use crate::models::{CreateTorrentProgress, CreateTorrentRequest};
+use crate::models::{CreateSourceInfo, CreateTorrentProgress, CreateTorrentRequest};
 use crate::storage;
 
 const MIN_PIECE_LENGTH: u32 = 16 * 1024; // 16 KiB
 const MAX_PIECE_LENGTH: u32 = 64 * 1024 * 1024; // 64 MiB
 const TARGET_MAX_PIECES: u64 = 1500;
-const READ_BUF_SIZE: usize = 64 * 1024;
+const READ_BUF_SIZE: usize = 1024 * 1024; // 1 MiB buffered I/O
+const PARALLEL_MAX_PIECE_LEN: u32 = 16 * 1024 * 1024; // Cap parallel buffer RAM for huge 32/64 MiB pieces
+const PARALLEL_QUEUE_RAM_BUDGET: usize = 32 * 1024 * 1024; // 32 MiB bounded queue budget
+const PROGRESS_THROTTLE_MS: u64 = 50;
 
 /// Pure Rust FIPS 180-4 SHA-1 streaming hasher (zero external dependencies).
 #[derive(Clone)]
@@ -340,6 +344,396 @@ fn update_progress(
     }
 }
 
+fn hash_worker_count() -> usize {
+    let cpus = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
+    (cpus / 4).max(2).min(4)
+}
+
+fn lower_current_thread_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+/// Inspects a file or directory before creating a `.torrent` file.
+/// Returns total byte size, non-empty file count, recommended piece length (16 KiB..64 MiB),
+/// and default output `<path>.torrent`.
+pub fn inspect_create_source(path: &Path) -> Result<CreateSourceInfo> {
+    let raw_str = path.to_string_lossy();
+    let trimmed = raw_str.trim();
+    if trimmed.is_empty() {
+        bail!("Source path is empty");
+    }
+    let clean_path = PathBuf::from(trimmed);
+    let long_source = storage::to_long_path(&clean_path);
+    let meta = fs::metadata(&long_source)
+        .with_context(|| format!("Source path does not exist or is unreadable: {trimmed}"))?;
+
+    let is_dir = meta.is_dir();
+    if !is_dir && !meta.is_file() {
+        bail!("Source path must be a regular file or directory");
+    }
+
+    let name = clean_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("torrent")
+        .to_string();
+
+    let (total_bytes, files_count) = if is_dir {
+        let mut collected = Vec::new();
+        collect_directory_files(&clean_path, &[], &mut collected)?;
+        let total = collected.iter().fold(0u64, |acc, f| acc.saturating_add(f.size));
+        (total, collected.len())
+    } else {
+        let len = meta.len();
+        (len, usize::from(len > 0))
+    };
+
+    let recommended_piece_length = choose_piece_length(total_bytes, 0);
+    let default_output_path = resolve_output_path(&clean_path, &name, "")
+        .to_string_lossy()
+        .to_string();
+
+    Ok(CreateSourceInfo {
+        path: clean_path.to_string_lossy().to_string(),
+        name,
+        is_dir,
+        total_bytes,
+        files_count,
+        recommended_piece_length,
+        default_output_path,
+    })
+}
+
+fn compute_speed_eta(done_bytes: u64, total_bytes: u64, started: Instant) -> (u64, Option<u64>) {
+    let elapsed = started.elapsed().as_secs_f64().max(0.001);
+    let speed_bps = (done_bytes as f64 / elapsed) as u64;
+    let remaining = total_bytes.saturating_sub(done_bytes);
+    let eta_secs = if remaining == 0 {
+        Some(0)
+    } else if speed_bps > 0 {
+        Some(remaining.div_ceil(speed_bps))
+    } else {
+        None
+    };
+    (speed_bps, eta_secs)
+}
+
+fn hash_pieces_sequential(
+    files: &[CollectedFile],
+    total_bytes: u64,
+    piece_length: u32,
+    total_pieces: usize,
+    progress: &Option<Arc<RwLock<CreateTorrentProgress>>>,
+    cancel: Option<&AtomicBool>,
+    started: Instant,
+) -> Result<(Vec<u8>, u64)> {
+    let piece_len_u64 = piece_length as u64;
+    let mut pieces = Vec::with_capacity(total_pieces * 20);
+    let mut hasher = Sha1::new();
+    let mut in_piece_bytes: u64 = 0;
+    let mut pieces_hashed: usize = 0;
+    let mut bytes_hashed: u64 = 0;
+    let mut read_buf = vec![0u8; READ_BUF_SIZE];
+    let mut last_emit = Instant::now();
+
+    for file_entry in files {
+        let long_file = storage::to_long_path(&file_entry.path);
+        let file = File::open(&long_file)
+            .with_context(|| format!("Failed to open {}", file_entry.path.display()))?;
+        let mut reader = BufReader::with_capacity(READ_BUF_SIZE, file);
+        let mut file_bytes_read: u64 = 0;
+
+        loop {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                bail!("Torrent creation cancelled");
+            }
+            let n = reader
+                .read(&mut read_buf)
+                .with_context(|| format!("Failed reading {}", file_entry.path.display()))?;
+            if n == 0 {
+                break;
+            }
+            file_bytes_read += n as u64;
+
+            let mut offset = 0usize;
+            while offset < n {
+                let remaining_in_piece = (piece_len_u64 - in_piece_bytes) as usize;
+                let take = (n - offset).min(remaining_in_piece);
+                hasher.update(&read_buf[offset..offset + take]);
+                in_piece_bytes += take as u64;
+                bytes_hashed += take as u64;
+                offset += take;
+
+                if in_piece_bytes == piece_len_u64 {
+                    let digest = hasher.finalize();
+                    pieces.extend_from_slice(&digest);
+                    hasher = Sha1::new();
+                    in_piece_bytes = 0;
+                    pieces_hashed += 1;
+
+                    if pieces_hashed == total_pieces
+                        || last_emit.elapsed() >= Duration::from_millis(PROGRESS_THROTTLE_MS)
+                    {
+                        last_emit = Instant::now();
+                        let pct = (pieces_hashed as f64 / total_pieces.max(1) as f64).min(1.0);
+                        let (speed_bps, eta_secs) =
+                            compute_speed_eta(bytes_hashed, total_bytes, started);
+                        update_progress(progress, |p| {
+                            p.pieces_hashed = pieces_hashed;
+                            p.progress = pct;
+                            p.speed_bps = speed_bps;
+                            p.eta_secs = eta_secs;
+                        });
+                    }
+                }
+            }
+        }
+
+        if file_bytes_read != file_entry.size {
+            bail!(
+                "File size changed while hashing {} (expected {} bytes, read {} bytes)",
+                file_entry.path.display(),
+                file_entry.size,
+                file_bytes_read
+            );
+        }
+    }
+
+    if in_piece_bytes > 0 {
+        let digest = hasher.finalize();
+        pieces.extend_from_slice(&digest);
+        pieces_hashed += 1;
+    }
+
+    let (speed_bps, _) = compute_speed_eta(bytes_hashed, total_bytes, started);
+    update_progress(progress, |p| {
+        p.pieces_hashed = pieces_hashed;
+        p.progress = 1.0;
+        p.speed_bps = speed_bps;
+        p.eta_secs = Some(0);
+    });
+
+    Ok((pieces, speed_bps))
+}
+
+fn hash_pieces_parallel(
+    files: &[CollectedFile],
+    total_bytes: u64,
+    piece_length: u32,
+    total_pieces: usize,
+    workers: usize,
+    progress: &Option<Arc<RwLock<CreateTorrentProgress>>>,
+    cancel: Option<&AtomicBool>,
+    started: Instant,
+) -> Result<(Vec<u8>, u64)> {
+    let piece_len = piece_length as usize;
+    let worker_count = workers.clamp(2, 4).min(total_pieces.max(1));
+    let queue_cap = (PARALLEL_QUEUE_RAM_BUDGET / piece_len.max(1)).clamp(1, worker_count * 2);
+
+    let (job_tx, job_rx) = mpsc::sync_channel::<(usize, Vec<u8>)>(queue_cap);
+    let rx_shared = Mutex::new(job_rx);
+    let digests = Mutex::new(vec![[0u8; 20]; total_pieces]);
+    let pieces_done = AtomicUsize::new(0);
+    let bytes_done = AtomicU64::new(0);
+    let abort_flag = AtomicBool::new(false);
+    let last_emit_ms = AtomicU64::new(0);
+
+    let read_result: Result<()> = thread::scope(|scope| {
+        for _ in 0..worker_count {
+            let rx_ref = &rx_shared;
+            let digests_ref = &digests;
+            let pieces_ref = &pieces_done;
+            let bytes_ref = &bytes_done;
+            let abort_ref = &abort_flag;
+            let last_emit_ref = &last_emit_ms;
+
+            scope.spawn(move || {
+                lower_current_thread_priority();
+                loop {
+                    let msg = match rx_ref.lock() {
+                        Ok(guard) => guard.recv(),
+                        Err(_) => break,
+                    };
+                    let Ok((piece_idx, buf)) = msg else {
+                        break;
+                    };
+                    if abort_ref.load(Ordering::Relaxed)
+                        || cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+                    {
+                        abort_ref.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    let buf_len = buf.len() as u64;
+                    let digest = sha1_digest(&buf);
+                    if let Ok(mut table) = digests_ref.lock() {
+                        if let Some(slot) = table.get_mut(piece_idx) {
+                            *slot = digest;
+                        }
+                    }
+                    let done_p = pieces_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                    let done_b = bytes_ref.fetch_add(buf_len, Ordering::Relaxed) + buf_len;
+
+                    let now_ms = started.elapsed().as_millis() as u64;
+                    let prev_ms = last_emit_ref.load(Ordering::Relaxed);
+                    if done_p == total_pieces
+                        || (now_ms.saturating_sub(prev_ms) >= PROGRESS_THROTTLE_MS
+                            && last_emit_ref
+                                .compare_exchange(
+                                    prev_ms,
+                                    now_ms,
+                                    Ordering::Relaxed,
+                                    Ordering::Relaxed,
+                                )
+                                .is_ok())
+                    {
+                        let pct = (done_p as f64 / total_pieces.max(1) as f64).min(1.0);
+                        let (speed_bps, eta_secs) =
+                            compute_speed_eta(done_b, total_bytes, started);
+                        update_progress(progress, |p| {
+                            p.pieces_hashed = done_p;
+                            p.progress = pct;
+                            p.speed_bps = speed_bps;
+                            p.eta_secs = eta_secs;
+                        });
+                    }
+                }
+            });
+        }
+
+        let mut producer_err: Option<anyhow::Error> = None;
+        let mut piece_buf = Vec::with_capacity(piece_len);
+        let mut next_piece_idx: usize = 0;
+        let mut read_buf = vec![0u8; READ_BUF_SIZE];
+
+        'files: for file_entry in files {
+            let long_file = storage::to_long_path(&file_entry.path);
+            let file = match File::open(&long_file)
+                .with_context(|| format!("Failed to open {}", file_entry.path.display()))
+            {
+                Ok(f) => f,
+                Err(e) => {
+                    producer_err = Some(e);
+                    break;
+                }
+            };
+            let mut reader = BufReader::with_capacity(READ_BUF_SIZE, file);
+            let mut file_bytes_read: u64 = 0;
+
+            loop {
+                if abort_flag.load(Ordering::Relaxed)
+                    || cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+                {
+                    producer_err = Some(anyhow!("Torrent creation cancelled"));
+                    break 'files;
+                }
+                let n = match reader
+                    .read(&mut read_buf)
+                    .with_context(|| format!("Failed reading {}", file_entry.path.display()))
+                {
+                    Ok(n) => n,
+                    Err(e) => {
+                        producer_err = Some(e);
+                        break 'files;
+                    }
+                };
+                if n == 0 {
+                    break;
+                }
+                file_bytes_read += n as u64;
+
+                let mut offset = 0usize;
+                while offset < n {
+                    let take = (n - offset).min(piece_len - piece_buf.len());
+                    piece_buf.extend_from_slice(&read_buf[offset..offset + take]);
+                    offset += take;
+
+                    if piece_buf.len() == piece_len {
+                        let ready = std::mem::replace(&mut piece_buf, Vec::with_capacity(piece_len));
+                        if job_tx.send((next_piece_idx, ready)).is_err() {
+                            producer_err = Some(anyhow!("Piece hashing worker stopped unexpectedly"));
+                            break 'files;
+                        }
+                        next_piece_idx += 1;
+                    }
+                }
+            }
+
+            if file_bytes_read != file_entry.size {
+                producer_err = Some(anyhow!(
+                    "File size changed while hashing {} (expected {} bytes, read {} bytes)",
+                    file_entry.path.display(),
+                    file_entry.size,
+                    file_bytes_read
+                ));
+                break;
+            }
+        }
+
+        if producer_err.is_none() && !piece_buf.is_empty() {
+            if job_tx.send((next_piece_idx, piece_buf)).is_err() {
+                producer_err = Some(anyhow!("Piece hashing worker stopped unexpectedly"));
+            } else {
+                next_piece_idx += 1;
+            }
+        }
+
+        if producer_err.is_some() {
+            abort_flag.store(true, Ordering::Relaxed);
+        }
+        drop(job_tx);
+
+        if let Some(err) = producer_err {
+            Err(err)
+        } else if next_piece_idx != total_pieces {
+            Err(anyhow!(
+                "Piece count mismatch while reading (expected {total_pieces}, read {next_piece_idx})"
+            ))
+        } else {
+            Ok(())
+        }
+    });
+
+    read_result?;
+
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        bail!("Torrent creation cancelled");
+    }
+
+    let completed = pieces_done.load(Ordering::Relaxed);
+    if completed != total_pieces {
+        bail!("Piece hashing incomplete (expected {total_pieces}, hashed {completed})");
+    }
+
+    let table = digests
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut pieces = Vec::with_capacity(total_pieces * 20);
+    for digest in table {
+        pieces.extend_from_slice(&digest);
+    }
+
+    let done_b = bytes_done.load(Ordering::Relaxed);
+    let (speed_bps, _) = compute_speed_eta(done_b, total_bytes, started);
+    update_progress(progress, |p| {
+        p.pieces_hashed = total_pieces;
+        p.progress = 1.0;
+        p.speed_bps = speed_bps;
+        p.eta_secs = Some(0);
+    });
+
+    Ok((pieces, speed_bps))
+}
+
 /// Creates a standard BEP-3/BEP-12/BEP-19/BEP-27 `.torrent` file with live per-piece progress reporting.
 /// Returns `(info_hash_hex, output_path, encoded_torrent_bytes)`.
 pub fn create_torrent(
@@ -433,9 +827,11 @@ fn create_torrent_inner(
         bail!("Source contains 0 bytes of data");
     }
 
+    let files_count = files.len();
     let piece_length = choose_piece_length(total_bytes, req.piece_length);
     let piece_len_u64 = piece_length as u64;
     let total_pieces = total_bytes.div_ceil(piece_len_u64) as usize;
+    let started = Instant::now();
 
     update_progress(progress, |p| {
         p.active = true;
@@ -446,75 +842,35 @@ fn create_torrent_inner(
         p.output_path = output_path.to_string_lossy().to_string();
         p.info_hash.clear();
         p.error = None;
+        p.source_bytes = total_bytes;
+        p.files_count = files_count;
+        p.piece_length = piece_length;
+        p.speed_bps = 0;
+        p.eta_secs = None;
     });
 
-    let mut pieces = Vec::with_capacity(total_pieces * 20);
-    let mut hasher = Sha1::new();
-    let mut in_piece_bytes: u64 = 0;
-    let mut pieces_hashed: usize = 0;
-    let mut read_buf = vec![0u8; READ_BUF_SIZE];
-
-    for file_entry in &files {
-        let long_file = storage::to_long_path(&file_entry.path);
-        let mut reader = File::open(&long_file)
-            .with_context(|| format!("Failed to open {}", file_entry.path.display()))?;
-        let mut file_bytes_read: u64 = 0;
-
-        loop {
-            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-                bail!("Torrent creation cancelled");
-            }
-            let n = reader
-                .read(&mut read_buf)
-                .with_context(|| format!("Failed reading {}", file_entry.path.display()))?;
-            if n == 0 {
-                break;
-            }
-            file_bytes_read += n as u64;
-
-            let mut offset = 0usize;
-            while offset < n {
-                let remaining_in_piece = (piece_len_u64 - in_piece_bytes) as usize;
-                let take = (n - offset).min(remaining_in_piece);
-                hasher.update(&read_buf[offset..offset + take]);
-                in_piece_bytes += take as u64;
-                offset += take;
-
-                if in_piece_bytes == piece_len_u64 {
-                    let digest = hasher.finalize();
-                    pieces.extend_from_slice(&digest);
-                    hasher = Sha1::new();
-                    in_piece_bytes = 0;
-                    pieces_hashed += 1;
-
-                    let pct = (pieces_hashed as f64 / total_pieces.max(1) as f64).min(1.0);
-                    update_progress(progress, |p| {
-                        p.pieces_hashed = pieces_hashed;
-                        p.progress = pct;
-                    });
-                }
-            }
-        }
-
-        if file_bytes_read != file_entry.size {
-            bail!(
-                "File size changed while hashing {} (expected {} bytes, read {} bytes)",
-                file_entry.path.display(),
-                file_entry.size,
-                file_bytes_read
-            );
-        }
-    }
-
-    if in_piece_bytes > 0 {
-        let digest = hasher.finalize();
-        pieces.extend_from_slice(&digest);
-        pieces_hashed += 1;
-        update_progress(progress, |p| {
-            p.pieces_hashed = pieces_hashed;
-            p.progress = 1.0;
-        });
-    }
+    let (pieces, final_speed_bps) = if total_pieces > 1 && piece_length <= PARALLEL_MAX_PIECE_LEN {
+        hash_pieces_parallel(
+            &files,
+            total_bytes,
+            piece_length,
+            total_pieces,
+            hash_worker_count(),
+            progress,
+            cancel,
+            started,
+        )?
+    } else {
+        hash_pieces_sequential(
+            &files,
+            total_bytes,
+            piece_length,
+            total_pieces,
+            progress,
+            cancel,
+            started,
+        )?
+    };
 
     if pieces.len() != total_pieces * 20 {
         bail!(
@@ -616,6 +972,11 @@ fn create_torrent_inner(
         p.output_path = out_str;
         p.info_hash = info_hash.clone();
         p.error = None;
+        p.source_bytes = total_bytes;
+        p.files_count = files_count;
+        p.piece_length = piece_length;
+        p.speed_bps = final_speed_bps;
+        p.eta_secs = Some(0);
     });
 
     Ok((info_hash, output_path, torrent_bytes))
@@ -1016,5 +1377,89 @@ mod tests {
         assert_eq!(&pieces[0..20], &sha1_digest(&concat[0..16384]));
         assert_eq!(&pieces[20..40], &sha1_digest(&concat[16384..32768]));
         assert_eq!(&pieces[40..60], &sha1_digest(&concat[32768..]));
+    }
+
+    #[test]
+    fn inspect_create_source_single_file_and_directory() {
+        let dir = TempDirGuard::new("inspect_source");
+        let single = dir.0.join("ubuntu.iso");
+        fs::write(&single, vec![0xABu8; 50_000]).unwrap();
+
+        let info = inspect_create_source(&single).expect("inspect single file");
+        assert_eq!(info.name, "ubuntu.iso");
+        assert!(!info.is_dir);
+        assert_eq!(info.total_bytes, 50_000);
+        assert_eq!(info.files_count, 1);
+        assert_eq!(info.recommended_piece_length, 16 * 1024);
+        assert!(info.default_output_path.ends_with("ubuntu.iso.torrent"));
+
+        let folder = dir.0.join("DistroPack");
+        fs::create_dir_all(folder.join("sub")).unwrap();
+        fs::write(folder.join("empty.txt"), b"").unwrap();
+        fs::write(folder.join("a.bin"), vec![1u8; 20_000]).unwrap();
+        fs::write(folder.join("sub").join("b.bin"), vec![2u8; 35_000]).unwrap();
+
+        let dinfo = inspect_create_source(&folder).expect("inspect directory");
+        assert_eq!(dinfo.name, "DistroPack");
+        assert!(dinfo.is_dir);
+        assert_eq!(dinfo.total_bytes, 55_000);
+        assert_eq!(dinfo.files_count, 2);
+        assert!(dinfo.recommended_piece_length >= MIN_PIECE_LENGTH);
+        assert!(dinfo.recommended_piece_length <= MAX_PIECE_LENGTH);
+        assert!(dinfo.default_output_path.ends_with("DistroPack.torrent"));
+    }
+
+    #[test]
+    fn parallel_hashing_matches_sequential_sha1_exact() {
+        let dir = TempDirGuard::new("par_vs_seq");
+        let folder = dir.0.join("BigMulti");
+        fs::create_dir_all(folder.join("nested")).unwrap();
+
+        // 25 pieces across multiple file boundaries (16 KiB piece size)
+        let a: Vec<u8> = (0..130_000).map(|i| ((i * 31) % 256) as u8).collect();
+        let b: Vec<u8> = (0..175_555).map(|i| ((i * 17 + 7) % 256) as u8).collect();
+        let c: Vec<u8> = (0..98_304).map(|i| ((i * 13 + 3) % 256) as u8).collect();
+        fs::write(folder.join("01_alpha.bin"), &a).unwrap();
+        fs::write(folder.join("nested").join("02_beta.bin"), &b).unwrap();
+        fs::write(folder.join("03_gamma.bin"), &c).unwrap();
+
+        let mut files = Vec::new();
+        collect_directory_files(&folder, &[], &mut files).unwrap();
+        files.sort_by(|x, y| x.relative_components.cmp(&y.relative_components));
+        let total_bytes: u64 = files.iter().map(|f| f.size).sum();
+        let piece_len = 16 * 1024u32;
+        let total_pieces = total_bytes.div_ceil(piece_len as u64) as usize;
+
+        let progress_seq = Arc::new(RwLock::new(CreateTorrentProgress::default()));
+        let (seq_pieces, _) = hash_pieces_sequential(
+            &files,
+            total_bytes,
+            piece_len,
+            total_pieces,
+            &Some(progress_seq.clone()),
+            None,
+            Instant::now(),
+        )
+        .expect("sequential hash");
+
+        let progress_par = Arc::new(RwLock::new(CreateTorrentProgress::default()));
+        let (par_pieces, par_speed) = hash_pieces_parallel(
+            &files,
+            total_bytes,
+            piece_len,
+            total_pieces,
+            4,
+            &Some(progress_par.clone()),
+            None,
+            Instant::now(),
+        )
+        .expect("parallel hash");
+
+        assert_eq!(par_pieces.len(), total_pieces * 20);
+        assert_eq!(par_pieces, seq_pieces);
+        let p = progress_par.read().unwrap();
+        assert_eq!(p.pieces_hashed, total_pieces);
+        assert_eq!(p.eta_secs, Some(0));
+        assert!(par_speed > 0 || p.speed_bps > 0);
     }
 }
