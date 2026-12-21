@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::IoSlice;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use anyhow::Context;
@@ -18,6 +19,7 @@ pub struct FlatTargetConfig {
     pub output_folder: PathBuf,
     pub flatten_files: bool,
     pub custom_paths: HashMap<usize, String>,
+    pub preallocate: bool,
 }
 
 /// Normalizes a user-supplied relative file path (`\` -> `/`), strips leading `/`,
@@ -259,13 +261,20 @@ pub fn should_auto_flatten_strings(output_folder: &Path, rel_paths: &[String]) -
 pub struct StormStorageFactory {
     registry: FlatModeRegistry,
     override_cfg: Option<FlatTargetConfig>,
+    preallocate: Arc<AtomicBool>,
 }
 
 impl StormStorageFactory {
+    #[allow(dead_code)]
     pub fn new(registry: FlatModeRegistry) -> Self {
+        Self::new_with_preallocate(registry, Arc::new(AtomicBool::new(false)))
+    }
+
+    pub fn new_with_preallocate(registry: FlatModeRegistry, preallocate: Arc<AtomicBool>) -> Self {
         Self {
             registry,
             override_cfg: None,
+            preallocate,
         }
     }
 
@@ -275,14 +284,37 @@ impl StormStorageFactory {
         output_folder: PathBuf,
         flatten_files: bool,
     ) -> Self {
-        Self::new_with_override_and_paths(registry, output_folder, flatten_files, HashMap::new())
+        Self::new_with_override_and_options(
+            registry,
+            output_folder,
+            flatten_files,
+            HashMap::new(),
+            false,
+        )
     }
 
+    #[allow(dead_code)]
     pub fn new_with_override_and_paths(
         registry: FlatModeRegistry,
         output_folder: PathBuf,
         flatten_files: bool,
         custom_paths: HashMap<usize, String>,
+    ) -> Self {
+        Self::new_with_override_and_options(
+            registry,
+            output_folder,
+            flatten_files,
+            custom_paths,
+            false,
+        )
+    }
+
+    pub fn new_with_override_and_options(
+        registry: FlatModeRegistry,
+        output_folder: PathBuf,
+        flatten_files: bool,
+        custom_paths: HashMap<usize, String>,
+        preallocate: bool,
     ) -> Self {
         Self {
             registry,
@@ -290,7 +322,9 @@ impl StormStorageFactory {
                 output_folder,
                 flatten_files,
                 custom_paths,
+                preallocate,
             }),
+            preallocate: Arc::new(AtomicBool::new(preallocate)),
         }
     }
 }
@@ -304,6 +338,7 @@ impl StorageFactory for StormStorageFactory {
         metadata: &TorrentMetadata,
     ) -> anyhow::Result<Self::Storage> {
         let hash = shared.info_hash.as_string().to_lowercase();
+        let has_override = self.override_cfg.is_some();
         let cfg = self.override_cfg.clone().or_else(|| {
             self.registry
                 .read()
@@ -311,35 +346,49 @@ impl StorageFactory for StormStorageFactory {
                 .get(&hash)
                 .cloned()
         });
+        let default_prealloc = self.preallocate.load(Ordering::Relaxed);
 
-        if let Some(cfg) = cfg {
+        let (output_folder, should_flat, custom_paths, preallocate) = if let Some(cfg) = cfg {
             let should_flat = cfg.flatten_files
                 || should_auto_flatten_file_infos(&cfg.output_folder, &metadata.file_infos);
-            if should_flat || !cfg.custom_paths.is_empty() {
-                if should_flat && !cfg.flatten_files {
-                    if let Ok(mut reg) = self.registry.write() {
-                        reg.insert(
-                            hash,
-                            FlatTargetConfig {
-                                output_folder: cfg.output_folder.clone(),
-                                flatten_files: true,
-                                custom_paths: cfg.custom_paths.clone(),
-                            },
-                        );
-                    }
+            if should_flat && !cfg.flatten_files {
+                if let Ok(mut reg) = self.registry.write() {
+                    reg.insert(
+                        hash,
+                        FlatTargetConfig {
+                            output_folder: cfg.output_folder.clone(),
+                            flatten_files: true,
+                            custom_paths: cfg.custom_paths.clone(),
+                            preallocate: cfg.preallocate,
+                        },
+                    );
                 }
-                return Ok(StormTorrentStorage::Flat(
-                    FlatFilesystemStorage::new_with_paths(
-                        cfg.output_folder,
-                        should_flat,
-                        cfg.custom_paths,
-                    ),
-                ));
             }
-        }
+            let prealloc = if has_override {
+                cfg.preallocate
+            } else {
+                default_prealloc
+            };
+            (cfg.output_folder, should_flat, cfg.custom_paths, prealloc)
+        } else {
+            (
+                shared.output_folder().to_path_buf(),
+                false,
+                HashMap::new(),
+                default_prealloc,
+            )
+        };
 
-        let std_storage = FilesystemStorageFactory::default().create(shared, metadata)?;
-        Ok(StormTorrentStorage::Standard(std_storage))
+        // Always use FlatFilesystemStorage on Windows for lazy open, \\?\ long paths,
+        // and zero startup preallocation write storms even when flatten_files == false.
+        Ok(StormTorrentStorage::Flat(
+            FlatFilesystemStorage::new_with_options(
+                output_folder,
+                should_flat,
+                custom_paths,
+                preallocate,
+            ),
+        ))
     }
 
     fn is_type_id(&self, type_id: TypeId) -> bool {
@@ -352,6 +401,7 @@ impl StorageFactory for StormStorageFactory {
 }
 
 pub enum StormTorrentStorage {
+    #[allow(dead_code)]
     Standard(FilesystemStorage),
     Flat(FlatFilesystemStorage),
 }
@@ -492,24 +542,36 @@ pub struct FlatFilesystemStorage {
     output_folder: PathBuf,
     flatten_files: bool,
     custom_paths: HashMap<usize, String>,
+    preallocate: bool,
     slots: Vec<FlatFileSlot>,
 }
 
 impl FlatFilesystemStorage {
     #[allow(dead_code)]
     pub fn new(output_folder: PathBuf) -> Self {
-        Self::new_with_paths(output_folder, true, HashMap::new())
+        Self::new_with_options(output_folder, true, HashMap::new(), false)
     }
 
+    #[allow(dead_code)]
     pub fn new_with_paths(
         output_folder: PathBuf,
         flatten_files: bool,
         custom_paths: HashMap<usize, String>,
     ) -> Self {
+        Self::new_with_options(output_folder, flatten_files, custom_paths, false)
+    }
+
+    pub fn new_with_options(
+        output_folder: PathBuf,
+        flatten_files: bool,
+        custom_paths: HashMap<usize, String>,
+        preallocate: bool,
+    ) -> Self {
         Self {
             output_folder,
             flatten_files,
             custom_paths,
+            preallocate,
             slots: Vec::new(),
         }
     }
@@ -660,6 +722,15 @@ impl TorrentStorage for FlatFilesystemStorage {
         if slot.is_padding {
             return Ok(());
         }
+        if !self.preallocate {
+            return Ok(());
+        }
+        let lp = storage::to_long_path(&slot.full_path);
+        if let Ok(meta) = std::fs::metadata(&lp) {
+            if meta.len() == length {
+                return Ok(());
+            }
+        }
         let guard = slot.open_for_write()?;
         let file = guard.as_ref().context("file closed")?;
         file.set_len(length)?;
@@ -671,6 +742,7 @@ impl TorrentStorage for FlatFilesystemStorage {
             output_folder: self.output_folder.clone(),
             flatten_files: self.flatten_files,
             custom_paths: self.custom_paths.clone(),
+            preallocate: self.preallocate,
             slots: self.slots.iter().map(FlatFileSlot::take_slot).collect(),
         }))
     }
@@ -804,6 +876,54 @@ mod tests {
         assert_eq!(resolved[0], PathBuf::from("same.bin"));
         assert_eq!(resolved[1], PathBuf::from("same (2).bin"));
 
+        drop(store);
+        let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn ensure_file_length_lazy_zero_prealloc_creates_no_files() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_lazy_prealloc_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_tmp);
+        std::fs::create_dir_all(&base_tmp).unwrap();
+
+        let mut store = FlatFilesystemStorage::new_with_options(
+            base_tmp.clone(),
+            false,
+            HashMap::new(),
+            false,
+        );
+        let entries = [
+            (Path::new("nested/a.bin"), false),
+            (Path::new("b.bin"), false),
+        ];
+        store.init_from_entries(&entries).unwrap();
+        store.ensure_file_length(0, 1024 * 1024).unwrap();
+        store.ensure_file_length(1, 2048).unwrap();
+        assert!(!base_tmp.join("nested").join("a.bin").exists());
+        assert!(!base_tmp.join("nested").exists());
+        assert!(!base_tmp.join("b.bin").exists());
+
+        // Missing file returns an error on pread_exact without panicking
+        let mut buf = [0u8; 4];
+        assert!(store.pread_exact(0, 0, &mut buf).is_err());
+
+        // Preallocate = true still creates and sizes the file cleanly
+        let mut prealloc_store = FlatFilesystemStorage::new_with_options(
+            base_tmp.clone(),
+            false,
+            HashMap::new(),
+            true,
+        );
+        prealloc_store.init_from_entries(&entries).unwrap();
+        prealloc_store.ensure_file_length(1, 128).unwrap();
+        assert_eq!(std::fs::metadata(base_tmp.join("b.bin")).unwrap().len(), 128);
+        // Calling ensure_file_length again when size matches succeeds without error
+        prealloc_store.ensure_file_length(1, 128).unwrap();
+
+        drop(prealloc_store);
         drop(store);
         let _ = std::fs::remove_dir_all(&base_tmp);
     }

@@ -142,6 +142,8 @@ pub struct TorrentEngine {
     disk_guard_toast_sent: AtomicBool,
     game_mode_check: RwLock<GameModeCheck>,
     flat_registry: FlatModeRegistry,
+    explicit_recheck_hashes: RwLock<HashSet<String>>,
+    preallocate_flag: Arc<AtomicBool>,
 }
 
 impl TorrentEngine {
@@ -202,6 +204,7 @@ impl TorrentEngine {
             settings.listen_port
         };
 
+        let preallocate_flag = Arc::new(AtomicBool::new(settings.preallocate));
         let flat_registry = flat_storage::new_flat_registry();
         {
             let mut reg = flat_registry.write().unwrap_or_else(|e| e.into_inner());
@@ -225,6 +228,7 @@ impl TorrentEngine {
                             output_folder: PathBuf::from(effective_out),
                             flatten_files: tm.flatten_files,
                             custom_paths,
+                            preallocate: settings.preallocate,
                         },
                     );
                 }
@@ -239,8 +243,13 @@ impl TorrentEngine {
 
         // Tier 1: Full user settings (DHT always uses port: Some(0) to avoid stale Hyper-V port conflicts)
         let mut opts_t1 = build_session_options(&settings, tier1_port, tier1_dht);
-        opts_t1.default_storage_factory =
-            Some(StormStorageFactory::new(flat_registry.clone()).boxed());
+        opts_t1.default_storage_factory = Some(
+            StormStorageFactory::new_with_preallocate(
+                flat_registry.clone(),
+                preallocate_flag.clone(),
+            )
+            .boxed(),
+        );
         match Session::new_with_opts(download_dir.clone(), opts_t1).await {
             Ok(s) => {
                 session_opt = Some(s);
@@ -264,8 +273,13 @@ impl TorrentEngine {
         safe_t2.ip_blocklist_enabled = false;
         if session_opt.is_none() {
             let mut opts_t2 = build_session_options(&safe_t2, 0, tier1_dht);
-            opts_t2.default_storage_factory =
-                Some(StormStorageFactory::new(flat_registry.clone()).boxed());
+            opts_t2.default_storage_factory = Some(
+                StormStorageFactory::new_with_preallocate(
+                    flat_registry.clone(),
+                    preallocate_flag.clone(),
+                )
+                .boxed(),
+            );
             match Session::new_with_opts(download_dir.clone(), opts_t2).await {
                 Ok(s) => {
                     started_tier = 2;
@@ -295,8 +309,13 @@ impl TorrentEngine {
                 DhtMode::EphemeralNoFile
             };
             let mut opts_t3 = build_session_options(&safe_t3, 0, tier3_dht);
-            opts_t3.default_storage_factory =
-                Some(StormStorageFactory::new(flat_registry.clone()).boxed());
+            opts_t3.default_storage_factory = Some(
+                StormStorageFactory::new_with_preallocate(
+                    flat_registry.clone(),
+                    preallocate_flag.clone(),
+                )
+                .boxed(),
+            );
             match Session::new_with_opts(download_dir.clone(), opts_t3).await {
                 Ok(s) => {
                     started_tier = 3;
@@ -323,8 +342,13 @@ impl TorrentEngine {
         safe_t4.enable_lsd = false;
         if session_opt.is_none() {
             let mut opts_t4 = build_session_options(&safe_t4, 0, DhtMode::Disabled);
-            opts_t4.default_storage_factory =
-                Some(StormStorageFactory::new(flat_registry.clone()).boxed());
+            opts_t4.default_storage_factory = Some(
+                StormStorageFactory::new_with_preallocate(
+                    flat_registry.clone(),
+                    preallocate_flag.clone(),
+                )
+                .boxed(),
+            );
             match Session::new_with_opts(download_dir.clone(), opts_t4).await {
                 Ok(s) => {
                     started_tier = 4;
@@ -368,8 +392,13 @@ impl TorrentEngine {
 
             let build_tier5_opts = |with_persistence: bool| {
                 let mut opts = build_session_options(&safe_t4, 0, DhtMode::Disabled);
-                opts.default_storage_factory =
-                    Some(StormStorageFactory::new(flat_registry.clone()).boxed());
+                opts.default_storage_factory = Some(
+                    StormStorageFactory::new_with_preallocate(
+                        flat_registry.clone(),
+                        preallocate_flag.clone(),
+                    )
+                    .boxed(),
+                );
                 opts.listen = None;
                 opts.dht = None;
                 opts.ipv4_only = true;
@@ -620,6 +649,8 @@ impl TorrentEngine {
             disk_guard_toast_sent: AtomicBool::new(false),
             game_mode_check: RwLock::new(GameModeCheck::default()),
             flat_registry,
+            explicit_recheck_hashes: RwLock::new(HashSet::new()),
+            preallocate_flag,
         });
 
         for (level, msg) in startup_logs {
@@ -1322,6 +1353,7 @@ impl TorrentEngine {
                     output_folder: PathBuf::from(&effective_output_folder),
                     flatten_files: effective_flatten,
                     custom_paths: custom_paths.clone(),
+                    preallocate: self.preallocate_flag.load(Ordering::Relaxed),
                 },
             );
         }
@@ -1345,11 +1377,12 @@ impl TorrentEngine {
             },
             peer_limit: Some(peer_limit),
             storage_factory: Some(
-                StormStorageFactory::new_with_override_and_paths(
+                StormStorageFactory::new_with_override_and_options(
                     self.flat_registry.clone(),
                     PathBuf::from(&effective_output_folder),
                     effective_flatten,
                     custom_paths,
+                    self.preallocate_flag.load(Ordering::Relaxed),
                 )
                 .boxed(),
             ),
@@ -1682,6 +1715,7 @@ impl TorrentEngine {
                     output_folder: PathBuf::from(&effective_out),
                     flatten_files: effective_flatten,
                     custom_paths,
+                    preallocate: self.preallocate_flag.load(Ordering::Relaxed),
                 },
             );
         }
@@ -1753,11 +1787,12 @@ impl TorrentEngine {
             },
             peer_limit: Some(settings.max_peers_per_torrent),
             storage_factory: Some(
-                StormStorageFactory::new_with_override_and_paths(
+                StormStorageFactory::new_with_override_and_options(
                     self.flat_registry.clone(),
                     PathBuf::from(&effective_out),
                     req.flatten_files,
                     custom_paths,
+                    self.preallocate_flag.load(Ordering::Relaxed),
                 )
                 .boxed(),
             ),
@@ -1908,6 +1943,7 @@ impl TorrentEngine {
                         output_folder: handle.output_folder().to_path_buf(),
                         flatten_files: effective_flatten,
                         custom_paths,
+                        preallocate: self.preallocate_flag.load(Ordering::Relaxed),
                     },
                 );
             }
@@ -2050,15 +2086,26 @@ impl TorrentEngine {
                 }
             }
         }
-        for (hash, handle) in &targets {
-            if let Err(err) = self.session.pause(handle).await {
-                let msg = format!("{err:#}");
-                if !msg.contains("already paused") {
-                    self.log("warn", format!("Pause {hash}: {msg}"));
-                }
+        let raw_handles: Vec<_> = targets.iter().map(|(_, h)| h.clone()).collect();
+        let pause_errors = self.session.pause_many(&raw_handles).await;
+        for (idx, err) in pause_errors {
+            if let Some((hash, _)) = targets.get(idx) {
+                self.log("warn", format!("Pause {hash}: {err:#}"));
             }
         }
         let pending_targets = self.resolve_pending_hashes(hashes);
+        {
+            let mut explicit = self
+                .explicit_recheck_hashes
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for (hash, _) in &targets {
+                explicit.remove(&hash.to_lowercase());
+            }
+            for hash in &pending_targets {
+                explicit.remove(&hash.to_lowercase());
+            }
+        }
         if !pending_targets.is_empty() {
             let mut guard = self
                 .pending_torrents
@@ -2075,6 +2122,7 @@ impl TorrentEngine {
             let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
             for (hash, _) in &targets {
                 if let Some(t) = meta.torrents.get_mut(hash) {
+                    t.force_start = false;
                     t.paused_by_queue = false;
                     t.paused_by_schedule = false;
                     t.paused_by_game_mode = false;
@@ -2084,6 +2132,7 @@ impl TorrentEngine {
             }
             for hash in &pending_targets {
                 if let Some(t) = meta.torrents.get_mut(hash) {
+                    t.force_start = false;
                     t.paused_by_queue = false;
                     t.paused_by_schedule = false;
                     t.paused_by_game_mode = false;
@@ -2115,12 +2164,11 @@ impl TorrentEngine {
             anyhow::bail!("VPN Kill Switch is active: bound network interface is down");
         }
         let targets = self.resolve_handles(hashes);
-        for (hash, handle) in &targets {
-            if let Err(err) = self.session.unpause(handle).await {
-                let msg = format!("{err:#}");
-                if !msg.contains("already live") {
-                    self.log("warn", format!("Resume {hash}: {msg}"));
-                }
+        let raw_handles: Vec<_> = targets.iter().map(|(_, h)| h.clone()).collect();
+        let resume_errors = self.session.unpause_many(&raw_handles).await;
+        for (idx, err) in resume_errors {
+            if let Some((hash, _)) = targets.get(idx) {
+                self.log("warn", format!("Resume {hash}: {err:#}"));
             }
         }
         let pending_targets = self.resolve_pending_hashes(hashes);
@@ -2251,6 +2299,11 @@ impl TorrentEngine {
                         up.remove(h);
                     }
                 }
+                if let Ok(mut explicit) = self.explicit_recheck_hashes.write() {
+                    for h in &removed_set {
+                        explicit.remove(&h.to_lowercase());
+                    }
+                }
             }
         }
         self.log(
@@ -2265,7 +2318,9 @@ impl TorrentEngine {
 
     pub async fn recheck(&self, hashes: &[String]) -> anyhow::Result<()> {
         let targets = self.resolve_handles(hashes);
+        let preallocate = self.preallocate_flag.load(Ordering::Relaxed);
         for (hash, handle) in targets {
+            let norm_hash = hash.to_lowercase();
             let was_paused = handle.is_paused();
             let only_files = handle.only_files();
             let output_folder = handle.output_folder().to_string_lossy().to_string();
@@ -2290,27 +2345,73 @@ impl TorrentEngine {
                 .map(|u| u.to_string())
                 .collect();
 
-            self.session
+            let (flatten_files, custom_paths) = {
+                let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+                if let Some(tm) = meta.torrents.get(&norm_hash) {
+                    (tm.flatten_files, extract_custom_paths_from_meta(tm))
+                } else {
+                    let reg = self
+                        .flat_registry
+                        .read()
+                        .unwrap_or_else(|e| e.into_inner());
+                    reg.get(&norm_hash)
+                        .map(|c| (c.flatten_files, c.custom_paths.clone()))
+                        .unwrap_or((false, HashMap::new()))
+                }
+            };
+
+            self.explicit_recheck_hashes
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(norm_hash.clone());
+
+            if let Err(err) = self
+                .session
                 .delete(TorrentIdOrHash::Id(handle.id()), false)
                 .await
-                .with_context(|| format!("Failed to detach torrent {hash} for recheck"))?;
+            {
+                self.explicit_recheck_hashes
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&norm_hash);
+                return Err(err)
+                    .with_context(|| format!("Failed to detach torrent {hash} for recheck"));
+            }
 
             let opts = AddTorrentOptions {
                 paused: was_paused,
                 overwrite: true,
-                output_folder: Some(output_folder),
+                output_folder: Some(output_folder.clone()),
                 only_files,
                 trackers: if trackers.is_empty() {
                     None
                 } else {
                     Some(trackers)
                 },
+                storage_factory: Some(
+                    StormStorageFactory::new_with_override_and_options(
+                        self.flat_registry.clone(),
+                        PathBuf::from(&output_folder),
+                        flatten_files,
+                        custom_paths,
+                        preallocate,
+                    )
+                    .boxed(),
+                ),
                 ..Default::default()
             };
-            self.session
+            if let Err(err) = self
+                .session
                 .add_torrent(AddTorrent::from_bytes(bytes), Some(opts))
                 .await
-                .with_context(|| format!("Failed to re-add torrent {hash} for recheck"))?;
+            {
+                self.explicit_recheck_hashes
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&norm_hash);
+                return Err(err)
+                    .with_context(|| format!("Failed to re-add torrent {hash} for recheck"));
+            }
             self.log("info", format!("Rechecking torrent {hash}"));
         }
         for hash in self.resolve_pending_hashes(hashes) {
@@ -2749,6 +2850,7 @@ impl TorrentEngine {
                         output_folder: target_dir.clone(),
                         flatten_files: is_flat,
                         custom_paths,
+                        preallocate: self.preallocate_flag.load(Ordering::Relaxed),
                     },
                 );
             }
@@ -3557,6 +3659,8 @@ impl TorrentEngine {
             }
         }
 
+        self.preallocate_flag
+            .store(new_settings.preallocate, Ordering::Relaxed);
         self.apply_effective_ratelimits(&new_settings);
         storage::save_settings(&new_settings).map_err(|e| anyhow::anyhow!(e))?;
 
@@ -4436,6 +4540,12 @@ impl TorrentEngine {
 
     pub fn get_torrents_view(&self) -> Vec<TorrentView> {
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let explicit_rechecks = self
+            .explicit_recheck_hashes
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut finished_rechecks: Vec<String> = Vec::new();
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
         let api = Api::new(self.session.clone(), None);
 
@@ -4446,12 +4556,23 @@ impl TorrentEngine {
             .map(|handle| {
                 let hash = handle.info_hash().as_string().to_lowercase();
                 let stats = handle.stats();
+                let is_explicit = explicit_rechecks.contains(&hash);
+                if is_explicit && !matches!(stats.state, TorrentStatsState::Initializing { .. }) {
+                    finished_rechecks.push(hash.clone());
+                }
                 let live_up = stats
                     .uploaded_bytes
                     .max(stats.live.as_ref().map(|l| l.snapshot.uploaded_bytes).unwrap_or(0));
                 let total_uploaded =
                     self.resolve_uploaded_bytes(&hash, live_up, stats.live.is_some());
-                let tv = build_torrent_view(handle.id(), &handle, &meta, &api, total_uploaded);
+                let tv = build_torrent_view(
+                    handle.id(),
+                    &handle,
+                    &meta,
+                    &api,
+                    total_uploaded,
+                    is_explicit,
+                );
                 live_hashes.insert(tv.hash.clone());
                 tv
             })
@@ -4466,6 +4587,16 @@ impl TorrentEngine {
                 if !live_hashes.contains(hash) {
                     list.push(build_pending_torrent_view(1_000_000 + idx, p, &meta));
                 }
+            }
+        }
+        drop(meta);
+        if !finished_rechecks.is_empty() {
+            let mut explicit = self
+                .explicit_recheck_hashes
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            for h in finished_rechecks {
+                explicit.remove(&h);
             }
         }
 
@@ -4650,12 +4781,30 @@ impl TorrentEngine {
         let torrent = if let Some(view) = precomputed_view {
             view
         } else {
+            let is_explicit = self
+                .explicit_recheck_hashes
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&norm_hash);
+            if is_explicit && !matches!(stats.state, TorrentStatsState::Initializing { .. }) {
+                self.explicit_recheck_hashes
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&norm_hash);
+            }
             let live_up = stats
                 .uploaded_bytes
                 .max(stats.live.as_ref().map(|l| l.snapshot.uploaded_bytes).unwrap_or(0));
             let total_uploaded =
                 self.resolve_uploaded_bytes(&norm_hash, live_up, stats.live.is_some());
-            build_torrent_view(handle.id(), &handle, &meta, &api, total_uploaded)
+            build_torrent_view(
+                handle.id(),
+                &handle,
+                &meta,
+                &api,
+                total_uploaded,
+                is_explicit,
+            )
         };
         let tmeta = meta.torrents.get(&norm_hash);
         let only_files = handle.only_files();
@@ -7506,6 +7655,7 @@ pub(crate) fn build_session_options(
         disable_local_service_discovery: !settings.enable_lsd || kill_switch_isolated,
         ipv4_only: settings.ipv4_only,
         peer_limit: Some(settings.max_peers_per_torrent),
+        concurrent_init_limit: Some(8),
         ratelimits,
         trackers,
         client_name_and_version: Some(format!("STORM TORRENT/{}", env!("CARGO_PKG_VERSION"))),
@@ -7655,6 +7805,7 @@ fn build_torrent_view(
     meta: &EngineMetaStore,
     api: &Api,
     total_uploaded_bytes: u64,
+    explicit_recheck: bool,
 ) -> TorrentView {
     let hash = handle.info_hash().as_string().to_lowercase();
     let stats = handle.stats();
@@ -7689,8 +7840,36 @@ fn build_torrent_view(
     let is_initializing = matches!(stats.state, TorrentStatsState::Initializing { .. });
     let is_forced = tmeta.is_some_and(|m| m.force_start);
 
+    // Honest fast-resume display: during Initializing, stats.progress_bytes is checked_bytes,
+    // NOT real downloaded bytes! Use persisted last_downloaded_bytes so display never jumps.
+    let size_bytes = if stats.total_bytes > 0 {
+        stats.total_bytes
+    } else {
+        tmeta.map(|m| m.last_size_bytes).unwrap_or(0)
+    };
+    let downloaded_bytes = if is_initializing {
+        let saved_dl = tmeta.map(|m| m.last_downloaded_bytes).unwrap_or(0);
+        if size_bytes > 0 {
+            saved_dl.min(size_bytes)
+        } else {
+            saved_dl
+        }
+    } else if size_bytes > 0 {
+        stats.progress_bytes.min(size_bytes)
+    } else {
+        stats.progress_bytes
+    };
+    let uploaded_bytes = total_uploaded_bytes.max(stats.uploaded_bytes);
+    let progress = if size_bytes > 0 {
+        (downloaded_bytes as f64 / size_bytes as f64).clamp(0.0, 1.0)
+    } else if stats.finished {
+        1.0
+    } else {
+        0.0
+    };
+
     let checking_progress = match stats.state {
-        TorrentStatsState::Initializing { .. } => {
+        TorrentStatsState::Initializing { paused } if explicit_recheck || !paused => {
             let pct = if stats.total_bytes > 0 {
                 (stats.progress_bytes as f64 / stats.total_bytes as f64).clamp(0.0, 1.0)
             } else {
@@ -7704,8 +7883,14 @@ fn build_torrent_view(
     let state = match stats.state {
         TorrentStatsState::Error => "error",
         TorrentStatsState::Initializing { paused } => {
-            if paused {
-                "checkingResumeData"
+            if explicit_recheck {
+                "checkingDL"
+            } else if paused {
+                if progress >= 0.9999 {
+                    "pausedUP"
+                } else {
+                    "pausedDL"
+                }
             } else {
                 "checkingDL"
             }
@@ -7742,34 +7927,6 @@ fn build_torrent_view(
         }
     }
     .to_string();
-
-    // Honest fast-resume display: during Initializing, stats.progress_bytes is checked_bytes,
-    // NOT real downloaded bytes! Use persisted last_downloaded_bytes so display never jumps.
-    let size_bytes = if stats.total_bytes > 0 {
-        stats.total_bytes
-    } else {
-        tmeta.map(|m| m.last_size_bytes).unwrap_or(0)
-    };
-    let downloaded_bytes = if is_initializing {
-        let saved_dl = tmeta.map(|m| m.last_downloaded_bytes).unwrap_or(0);
-        if size_bytes > 0 {
-            saved_dl.min(size_bytes)
-        } else {
-            saved_dl
-        }
-    } else if size_bytes > 0 {
-        stats.progress_bytes.min(size_bytes)
-    } else {
-        stats.progress_bytes
-    };
-    let uploaded_bytes = total_uploaded_bytes.max(stats.uploaded_bytes);
-    let progress = if size_bytes > 0 {
-        (downloaded_bytes as f64 / size_bytes as f64).clamp(0.0, 1.0)
-    } else if stats.finished {
-        1.0
-    } else {
-        0.0
-    };
 
     let remaining_bytes = size_bytes.saturating_sub(downloaded_bytes);
     let active_download_secs = tmeta.map(|m| m.active_download_secs).unwrap_or(0);
@@ -10094,5 +10251,213 @@ mod tests {
         let detail = eng_live.get_torrent_detail(&h_live).unwrap();
         assert_eq!(detail.files[0].relative_path, custom_rel);
         eng_live.delete(&[h_live], false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fastresume_restart_trusts_bitv_without_disk_hash() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_fastresume_instant_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let src_root = base_tmp.join("src");
+        let target_dir = base_tmp.join("dl");
+        let session_dir = base_tmp.join("session");
+        std::fs::create_dir_all(&src_root).unwrap();
+        std::fs::create_dir_all(&target_dir).unwrap();
+        std::fs::create_dir_all(&session_dir).unwrap();
+        let _guard = CleanDir(base_tmp.clone());
+
+        let payload = vec![0x3Cu8; 32 * 1024];
+        std::fs::write(src_root.join("fast.bin"), &payload).unwrap();
+        std::fs::write(target_dir.join("fast.bin"), &payload).unwrap();
+
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let created = librqbit::create_torrent(
+            &src_root,
+            librqbit::CreateTorrentOptions {
+                name: Some("fast.bin"),
+                piece_length: Some(16 * 1024),
+                ..Default::default()
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+
+        let flat_reg = flat_storage::new_flat_registry();
+        let prealloc = Arc::new(AtomicBool::new(false));
+        let make_opts = || SessionOptions {
+            fastresume: true,
+            persistence: Some(SessionPersistenceConfig::Json {
+                folder: Some(session_dir.clone()),
+            }),
+            dht: None,
+            listen: None,
+            disable_local_service_discovery: true,
+            concurrent_init_limit: Some(8),
+            default_storage_factory: Some(
+                StormStorageFactory::new_with_preallocate(flat_reg.clone(), prealloc.clone())
+                    .boxed(),
+            ),
+            ..Default::default()
+        };
+
+        let s1 = Session::new_with_opts(target_dir.clone(), make_opts())
+            .await
+            .unwrap();
+        let added = s1
+            .add_torrent(
+                AddTorrent::from_bytes(torrent_bytes),
+                Some(AddTorrentOptions {
+                    paused: true,
+                    overwrite: true,
+                    output_folder: Some(target_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        let h1 = added.into_handle().unwrap();
+        h1.wait_until_initialized().await.unwrap();
+        assert!(h1.stats().finished);
+        drop(h1);
+        drop(s1);
+
+        // Remove the file on disk: if SHA-1 hashing ran on restart, finished would become false!
+        std::fs::remove_file(target_dir.join("fast.bin")).unwrap();
+
+        let t0 = Instant::now();
+        let s2 = Session::new_with_opts(target_dir.clone(), make_opts())
+            .await
+            .unwrap();
+        let handles = collect_session_handles(&s2);
+        assert_eq!(handles.len(), 1);
+        handles[0].wait_until_initialized().await.unwrap();
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "fast-resume restart took too long: {elapsed:?}"
+        );
+        assert!(
+            handles[0].stats().finished,
+            "fast-resume must trust valid .bitv without SHA-1 disk hashing"
+        );
+        assert!(handles[0].is_paused());
+        assert!(!target_dir.join("fast.bin").exists());
+        drop(handles);
+        drop(s2);
+    }
+
+    #[tokio::test]
+    async fn pause_many_aborts_initializing_and_view_reports_paused_dl() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_pause_init_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let src_root = base_tmp.join("src");
+        let target_dir = base_tmp.join("dl");
+        let session_dir = base_tmp.join("session");
+        std::fs::create_dir_all(&src_root).unwrap();
+        std::fs::create_dir_all(&target_dir).unwrap();
+        std::fs::create_dir_all(&session_dir).unwrap();
+        let _guard = CleanDir(base_tmp.clone());
+
+        let payload = vec![0x2Au8; 64 * 1024];
+        std::fs::write(src_root.join("big.bin"), &payload).unwrap();
+
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let created = librqbit::create_torrent(
+            &src_root,
+            librqbit::CreateTorrentOptions {
+                name: Some("big.bin"),
+                piece_length: Some(16 * 1024),
+                ..Default::default()
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+
+        let flat_reg = flat_storage::new_flat_registry();
+        let prealloc = Arc::new(AtomicBool::new(false));
+        let session = Session::new_with_opts(
+            target_dir.clone(),
+            SessionOptions {
+                fastresume: true,
+                persistence: Some(SessionPersistenceConfig::Json {
+                    folder: Some(session_dir.clone()),
+                }),
+                dht: None,
+                listen: None,
+                disable_local_service_discovery: true,
+                concurrent_init_limit: Some(1),
+                default_storage_factory: Some(
+                    StormStorageFactory::new_with_preallocate(flat_reg, prealloc).boxed(),
+                ),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        // Add torrent without file on disk and immediately pause it.
+        let added = session
+            .add_torrent(
+                AddTorrent::from_bytes(torrent_bytes),
+                Some(AddTorrentOptions {
+                    paused: false,
+                    overwrite: true,
+                    output_folder: Some(target_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        let handle = added.into_handle().unwrap();
+        let errs = session.pause_many(std::slice::from_ref(&handle)).await;
+        assert!(errs.is_empty(), "pause_many errors: {errs:?}");
+        assert!(handle.is_paused());
+
+        let api = Api::new(session.clone(), None);
+        let meta = EngineMetaStore::default();
+        let view_paused = build_torrent_view(handle.id(), &handle, &meta, &api, 0, false);
+        assert_eq!(view_paused.state, "pausedDL");
+        assert_eq!(view_paused.checking_progress, None);
+
+        // If the handle is still Initializing and explicit_recheck is true, view reports checkingDL.
+        if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+            let view_recheck = build_torrent_view(handle.id(), &handle, &meta, &api, 0, true);
+            assert_eq!(view_recheck.state, "checkingDL");
+            assert!(view_recheck.checking_progress.is_some());
+        }
+
+        // Lazy zero-prealloc: file was never created on disk.
+        assert!(!target_dir.join("big.bin").exists());
+
+        // Batch unpause works cleanly without errors.
+        let resume_errs = session.unpause_many(std::slice::from_ref(&handle)).await;
+        assert!(resume_errs.is_empty(), "unpause_many errors: {resume_errs:?}");
+        assert!(!handle.is_paused());
+        let pause_errs2 = session.pause_many(std::slice::from_ref(&handle)).await;
+        assert!(pause_errs2.is_empty(), "second pause_many errors: {pause_errs2:?}");
+        assert!(handle.is_paused());
+        drop(handle);
+        drop(session);
     }
 }

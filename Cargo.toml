@@ -1,6 +1,6 @@
 [package]
 name = "storm-torrent"
-version = "2.2.0"
+version = "2.2.1"
 edition = "2021"
 description = "STORM TORRENT - Modern BitTorrent client for Windows"
 
@@ -67,3 +67,6 @@ features = [
 
 [build-dependencies]
 winres = "0.1"
+
+[patch.crates-io]
+librqbit = { path = "vendor/librqbit" }

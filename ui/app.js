@@ -2936,7 +2936,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.2.0";
+    const ver = appState.version || "2.2.1";
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -3022,16 +3022,16 @@
     const dlLimitStr = `${effDlLim} ${tr("unit_kbps")}`;
     const ulLimitStr = `${effUlLim} ${tr("unit_kbps")}`;
     document.getElementById("kpiDlSub").textContent = effDlLim > 0
-      ? tr("kpiLimitValue").replace("{limit}", dlLimitStr).replace("{value}", dlLimitStr)
+      ? tr("kpiLimitValue").replace("{val}", dlLimitStr).replace("{limit}", dlLimitStr).replace("{value}", dlLimitStr)
       : tr("kpiLimitUnlimited");
     document.getElementById("kpiUlSub").textContent = effUlLim > 0
-      ? tr("kpiLimitValue").replace("{limit}", ulLimitStr).replace("{value}", ulLimitStr)
+      ? tr("kpiLimitValue").replace("{val}", ulLimitStr).replace("{limit}", ulLimitStr).replace("{value}", ulLimitStr)
       : tr("kpiLimitUnlimited");
 
     document.getElementById("kpiActiveTorrents").textContent = `${activeCount} / ${torrents.length}`;
     const peersTpl = tr("kpiPeersLabel");
-    document.getElementById("kpiPeersSub").textContent = peersTpl.includes("{count}")
-      ? peersTpl.replace("{count}", String(peersSum))
+    document.getElementById("kpiPeersSub").textContent = (peersTpl.includes("{n}") || peersTpl.includes("{count}"))
+      ? peersTpl.replace("{n}", String(peersSum)).replace("{count}", String(peersSum))
       : `${peersTpl}: ${peersSum}`;
 
     const sesDl = appState.session_downloaded_bytes || 0;
@@ -3039,8 +3039,8 @@
     const sesRatio = sesDl > 0 ? (sesUl / sesDl).toFixed(2) : "0.00";
     document.getElementById("kpiSessionTraffic").textContent = `${formatBytes(sesDl)} / ${formatBytes(sesUl)}`;
     const ratioTpl = tr("kpiRatioLabel");
-    document.getElementById("kpiSessionRatio").textContent = ratioTpl.includes("{ratio}")
-      ? ratioTpl.replace("{ratio}", sesRatio)
+    document.getElementById("kpiSessionRatio").textContent = (ratioTpl.includes("{val}") || ratioTpl.includes("{ratio}"))
+      ? ratioTpl.replace("{val}", sesRatio).replace("{ratio}", sesRatio)
       : `${ratioTpl}: ${sesRatio}`;
 
     document.getElementById("chartDlLive").textContent = formatSpeed(dl);
@@ -4612,7 +4612,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.2.0";
+    const ver = appState.version || "2.2.1";
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -9845,7 +9845,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.2.0"}.json`;
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.2.1"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
