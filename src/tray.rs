@@ -97,12 +97,19 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
+    #[allow(dead_code)]
+    pub fn is_active(&self) -> bool {
+        self.hwnd != 0
+    }
+
     pub fn update_theme(&self, theme: &str, accent: &str) {
         if let Ok(mut s) = self.shared.lock() {
             s.colors = theme_tray_colors(theme, accent);
         }
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_REFRESH_MENU, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_REFRESH_MENU, 0, 0);
+            }
         }
     }
 
@@ -110,8 +117,10 @@ impl TrayHandle {
         if let Ok(mut s) = self.shared.lock() {
             s.language = lang.to_string();
         }
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_REFRESH_MENU, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_REFRESH_MENU, 0, 0);
+            }
         }
     }
 
@@ -119,8 +128,10 @@ impl TrayHandle {
         if let Ok(mut s) = self.shared.lock() {
             s.tooltip = text.to_string();
         }
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_UPDATE_TOOLTIP, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_UPDATE_TOOLTIP, 0, 0);
+            }
         }
     }
 
@@ -128,14 +139,18 @@ impl TrayHandle {
         if let Ok(mut s) = self.shared.lock() {
             s.alt_speed_active = active;
         }
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_REFRESH_MENU, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_REFRESH_MENU, 0, 0);
+            }
         }
     }
 
     pub fn destroy(&self) {
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY_THREAD, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY_THREAD, 0, 0);
+            }
         }
     }
 }
@@ -426,7 +441,7 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
     let shared_clone = Arc::clone(&shared);
     let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
 
-    std::thread::Builder::new()
+    let spawn_res = std::thread::Builder::new()
         .name("storm-torrent-tray".to_string())
         .spawn(move || unsafe {
             let hinstance = GetModuleHandleW(ptr::null());
@@ -527,10 +542,15 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
             }
 
             let _ = Box::from_raw(ctx_ptr);
-        })
-        .expect("Failed to spawn tray thread");
+        });
 
-    let hwnd = rx.recv().unwrap_or(0);
+    let hwnd = match spawn_res {
+        Ok(_) => rx.recv().unwrap_or(0),
+        Err(err) => {
+            eprintln!("STORM TORRENT: failed to spawn tray thread: {err}");
+            0
+        }
+    };
     TrayHandle { hwnd, shared }
 }
 

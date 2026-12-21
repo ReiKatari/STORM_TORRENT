@@ -45,12 +45,12 @@ pub mod stats;
 
 use std::{
     borrow::Cow,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
     num::NonZeroU32,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -170,7 +170,25 @@ impl TorrentStateLocked {
     }
 }
 
-const FLUSH_BITV_EVERY_BYTES: u64 = 16 * 1024 * 1024;
+const FLUSH_BITV_EVERY_BYTES: u64 = 64 * 1024 * 1024;
+const DEFAULT_PIECE_WRITE_CACHE_BYTES: usize = 128 * 1024 * 1024;
+const MAX_CACHED_PIECE_BYTES: usize = 32 * 1024 * 1024;
+
+enum PieceCacheSlot {
+    Ram(Vec<u8>),
+    DirectDisk,
+}
+
+struct CacheBudgetGuard<'a> {
+    state: &'a TorrentStateLive,
+    bytes: usize,
+}
+
+impl Drop for CacheBudgetGuard<'_> {
+    fn drop(&mut self) {
+        self.state.release_cache_bytes(self.bytes);
+    }
+}
 
 pub enum AddIncomingPeerResult {
     Added,
@@ -214,6 +232,12 @@ pub struct TorrentStateLive {
         ChunkInfo,
     )>,
     ratelimits: Limits,
+
+    piece_write_cache: dashmap::DashMap<ValidPieceIndex, Arc<Mutex<PieceCacheSlot>>>,
+    piece_write_cache_bytes: AtomicUsize,
+    piece_write_cache_limit: usize,
+    cache_hits: AtomicU64,
+    cache_misses: AtomicU64,
 }
 
 impl TorrentStateLive {
@@ -264,6 +288,11 @@ impl TorrentStateLive {
             ChunkInfo,
         )>();
         let ratelimits = Limits::new(paused.shared.options.ratelimits);
+        let piece_write_cache_limit = paused
+            .shared
+            .options
+            .piece_write_cache_bytes
+            .unwrap_or(DEFAULT_PIECE_WRITE_CACHE_BYTES);
 
         let state = Arc::new(TorrentStateLive {
             shared: paused.shared.clone(),
@@ -303,6 +332,11 @@ impl TorrentStateLive {
                 .collect(),
             ratelimit_upload_tx,
             ratelimits,
+            piece_write_cache: dashmap::DashMap::new(),
+            piece_write_cache_bytes: AtomicUsize::new(0),
+            piece_write_cache_limit,
+            cache_hits: AtomicU64::new(0),
+            cache_misses: AtomicU64::new(0),
         });
 
         state.spawn(
@@ -346,7 +380,137 @@ impl TorrentStateLive {
             format!("[{}]upload_scheduler", state.shared.id),
             state.clone().task_upload_scheduler(ratelimit_upload_rx),
         );
+
+        state.spawn(
+            debug_span!(parent: state.shared.span.clone(), "stalled_peer_rotator"),
+            format!("[{}]stalled_peer_rotator", state.shared.id),
+            {
+                let state = Arc::downgrade(&state);
+                async move {
+                    let mut prev_fetched: HashMap<SocketAddr, (u64, u8)> = HashMap::new();
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(20)).await;
+                        let state = match state.upgrade() {
+                            Some(state) => state,
+                            None => return Ok(()),
+                        };
+                        if state.is_finished()
+                            || state.peer_semaphore.available_permits() > 0
+                            || state.peers.states.is_empty()
+                        {
+                            prev_fetched.clear();
+                            continue;
+                        }
+
+                        let mut active_addrs = HashSet::new();
+                        let mut candidates: Vec<(bool, u64, PeerTx)> = Vec::new();
+                        for entry in state.peers.states.iter() {
+                            let addr = *entry.key();
+                            let peer = entry.value();
+                            let PeerState::Live(live) = peer.get_state() else {
+                                continue;
+                            };
+                            active_addrs.insert(addr);
+                            let fetched = peer.stats.counters.fetched_bytes.load(Ordering::Relaxed);
+                            let entry_state = prev_fetched.entry(addr).or_insert((fetched, 0));
+                            if fetched > entry_state.0 {
+                                *entry_state = (fetched, 0);
+                            } else {
+                                entry_state.1 = entry_state.1.saturating_add(1);
+                                if entry_state.1 >= 2 {
+                                    candidates.push((
+                                        live.peer_interested,
+                                        fetched,
+                                        live.tx.clone(),
+                                    ));
+                                }
+                            }
+                        }
+                        prev_fetched.retain(|addr, _| active_addrs.contains(addr));
+
+                        candidates.sort_by_key(|(interested, fetched, _)| (*interested, *fetched));
+                        for (_, _, tx) in candidates.into_iter().take(8) {
+                            let _ = tx.send(WriterRequest::Disconnect(Ok(())));
+                        }
+                    }
+                }
+            },
+        );
         Ok(state)
+    }
+
+    fn try_reserve_cache_bytes(&self, bytes: usize) -> bool {
+        if bytes == 0 || bytes > MAX_CACHED_PIECE_BYTES || bytes > self.piece_write_cache_limit {
+            return false;
+        }
+        let mut current = self.piece_write_cache_bytes.load(Ordering::Relaxed);
+        loop {
+            let Some(next) = current.checked_add(bytes) else {
+                return false;
+            };
+            if next > self.piece_write_cache_limit {
+                return false;
+            }
+            match self.piece_write_cache_bytes.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    fn release_cache_bytes(&self, bytes: usize) {
+        if bytes > 0 {
+            self.piece_write_cache_bytes
+                .fetch_sub(bytes, Ordering::AcqRel);
+        }
+    }
+
+    fn get_or_init_piece_cache_slot(
+        &self,
+        piece_index: ValidPieceIndex,
+    ) -> Arc<Mutex<PieceCacheSlot>> {
+        if let Some(existing) = self.piece_write_cache.get(&piece_index) {
+            return existing.value().clone();
+        }
+        let piece_len = self.lengths.piece_length(piece_index) as usize;
+        self.piece_write_cache
+            .entry(piece_index)
+            .or_insert_with(|| {
+                let slot = if !cfg!(feature = "_disable_disk_write_net_benchmark")
+                    && self.try_reserve_cache_bytes(piece_len)
+                {
+                    PieceCacheSlot::Ram(vec![0u8; piece_len])
+                } else {
+                    PieceCacheSlot::DirectDisk
+                };
+                Arc::new(Mutex::new(slot))
+            })
+            .value()
+            .clone()
+    }
+
+    fn take_cached_piece_bytes(&self, piece_index: ValidPieceIndex) -> Option<Vec<u8>> {
+        let (_, slot_arc) = self.piece_write_cache.remove(&piece_index)?;
+        let mut guard = slot_arc.lock();
+        match &mut *guard {
+            PieceCacheSlot::Ram(buf) => {
+                let taken = std::mem::take(buf);
+                *guard = PieceCacheSlot::DirectDisk;
+                if taken.is_empty() { None } else { Some(taken) }
+            }
+            PieceCacheSlot::DirectDisk => None,
+        }
+    }
+
+    fn evict_cached_piece(&self, piece_index: ValidPieceIndex) {
+        if let Some(buf) = self.take_cached_piece_bytes(piece_index) {
+            self.release_cache_bytes(buf.len());
+        }
     }
 
     #[track_caller]
@@ -448,21 +612,63 @@ impl TorrentStateLive {
         )>,
     ) -> crate::Result<()> {
         while let Some((tx, ci)) = rx.recv().await {
-            tokio::select! {
-                _ = tx.closed() => {
-                    continue;
-                }
-                res = self.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {
-                    res?;
-                }
+            if tx.is_closed() || self.shared.options.disable_upload() {
+                continue;
+            }
+            let torrent_up_bps = self.ratelimits.get_upload_bps().map(|v| v.get());
+            let session_ref = self.shared.session.upgrade();
+            let session_up_bps = session_ref
+                .as_ref()
+                .and_then(|s| s.ratelimits.get_upload_bps().map(|v| v.get()));
+
+            // Upload-disabled sentinel (1 B/s): drop upload request cleanly without
+            // failing governor::InsufficientCapacity or stalling downloads.
+            if torrent_up_bps.is_some_and(|b| b <= 1) || session_up_bps.is_some_and(|b| b <= 1) {
+                continue;
+            }
+
+            let Some(chunk_len) = NonZeroU32::new(ci.size) else {
+                continue;
             };
-            if let Some(session) = self.shared.session.upgrade() {
+
+            if torrent_up_bps.is_some_and(|b| b < ci.size) {
+                let wait_ms = ((ci.size as u64 * 1000) / torrent_up_bps.unwrap() as u64).min(60_000);
+                tokio::select! {
+                    _ = tx.closed() => continue,
+                    _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+                }
+            } else {
                 tokio::select! {
                     _ = tx.closed() => {
                         continue;
                     }
-                    res = session.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {
-                        res?;
+                    res = self.ratelimits.prepare_for_upload(chunk_len) => {
+                        if let Err(e) = res {
+                            tracing::debug!(error = %e, "torrent upload rate limiter skipped chunk");
+                            continue;
+                        }
+                    }
+                };
+            }
+
+            if let Some(session) = session_ref {
+                if session_up_bps.is_some_and(|b| b < ci.size) {
+                    let wait_ms = ((ci.size as u64 * 1000) / session_up_bps.unwrap() as u64).min(60_000);
+                    tokio::select! {
+                        _ = tx.closed() => continue,
+                        _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+                    }
+                } else {
+                    tokio::select! {
+                        _ = tx.closed() => {
+                            continue;
+                        }
+                        res = session.ratelimits.prepare_for_upload(chunk_len) => {
+                            if let Err(e) = res {
+                                tracing::debug!(error = %e, "session upload rate limiter skipped chunk");
+                                continue;
+                            }
+                        }
                     }
                 }
             }
@@ -1004,7 +1210,7 @@ impl TorrentStateLive {
     }
 }
 
-const DEFAULT_PEER_REQUEST_WINDOW: usize = 128;
+const DEFAULT_PEER_REQUEST_WINDOW: usize = 512;
 
 struct PeerFlowControl {
     i_am_choked: bool,
@@ -1287,7 +1493,13 @@ impl PeerHandler {
 
                 // Release all pieces owned by this peer (fixes the bug where pieces
                 // could be in both queue_pieces AND inflight_pieces after peer death)
-                let released = g.get_pieces_mut()?.release_pieces_owned_by(self.addr);
+                let released_pieces = g
+                    .get_pieces_mut()?
+                    .release_pieces_owned_by_collecting(self.addr);
+                let released = released_pieces.len();
+                for piece_idx in released_pieces {
+                    self.state.evict_cached_piece(piece_idx);
+                }
                 if released > 0 {
                     trace!(
                         "peer dead, released {} in-flight pieces back to queue",
@@ -1706,19 +1918,31 @@ impl PeerHandler {
 
                 aframe!(self.wait_for_request_slot()).await;
 
-                self.state
-                    .ratelimits
-                    .prepare_for_download(NonZeroU32::new(request.length).unwrap())
-                    .await?;
+                let torrent_limited = self.state.ratelimits.get_download_bps().is_some();
+                let session_ref = self.state.torrent().session.upgrade();
+                let session_limited = session_ref
+                    .as_ref()
+                    .is_some_and(|s| s.ratelimits.get_download_bps().is_some());
 
-                if let Some(session) = self.state.torrent().session.upgrade() {
+                if torrent_limited {
+                    self.state
+                        .ratelimits
+                        .prepare_for_download(NonZeroU32::new(request.length).unwrap())
+                        .await?;
+                }
+
+                if session_limited
+                    && let Some(session) = session_ref
+                {
                     session
                         .ratelimits
                         .prepare_for_download(NonZeroU32::new(request.length).unwrap())
                         .await?;
                 }
 
-                aframe!(self.wait_for_request_slot()).await;
+                if torrent_limited || session_limited {
+                    aframe!(self.wait_for_request_slot()).await;
+                }
 
                 match self
                     .state
@@ -1831,7 +2055,65 @@ impl PeerHandler {
             .fetched_bytes
             .fetch_add(piece.len() as u64, Ordering::Relaxed);
 
-        fn write_to_disk(
+        fn finish_verified_piece(
+            state: &TorrentStateLive,
+            addr: PeerHandle,
+            counters: &AtomicPeerCounters,
+            piece_index: ValidPieceIndex,
+            full_piece_download_time: Duration,
+        ) -> anyhow::Result<()> {
+            {
+                let mut g = state.lock_write("mark_piece_downloaded");
+                g.get_pieces_mut()?.mark_piece_hash_ok(piece_index);
+            }
+
+            let piece_len = state.lengths.piece_length(piece_index) as u64;
+            state
+                .stats
+                .downloaded_and_checked_bytes
+                .fetch_add(piece_len, Ordering::Release);
+            state
+                .stats
+                .downloaded_and_checked_pieces
+                .fetch_add(1, Ordering::Release);
+            state.stats.have_bytes.fetch_add(piece_len, Ordering::Relaxed);
+            #[allow(clippy::cast_possible_truncation)]
+            state.stats.total_piece_download_ms.fetch_add(
+                full_piece_download_time.as_millis() as u64,
+                Ordering::Relaxed,
+            );
+
+            counters.on_piece_completed(piece_len, full_piece_download_time);
+            state.peers.reset_peer_backoff(addr);
+
+            trace!(piece = piece_index.get(), "successfully downloaded and verified");
+
+            state.on_piece_completed(piece_index)?;
+            state.transmit_haves(piece_index);
+            Ok(())
+        }
+
+        fn fail_piece_hash(
+            state: &TorrentStateLive,
+            addr: PeerHandle,
+            piece_index: ValidPieceIndex,
+        ) -> anyhow::Result<()> {
+            warn!(
+                id = state.shared.id,
+                info_hash = ?state.shared.info_hash,
+                ?addr,
+                "checksum for piece={} did not validate. disconnecting peer.",
+                piece_index.get()
+            );
+            state
+                .lock_write("mark_piece_broken")
+                .get_pieces_mut()?
+                .mark_piece_hash_failed(piece_index);
+            state.new_pieces_notify.notify_waiters();
+            anyhow::bail!("i am probably a bogus peer. dying.")
+        }
+
+        fn write_to_disk_direct(
             state: &TorrentStateLive,
             addr: PeerHandle,
             counters: &AtomicPeerCounters,
@@ -1840,11 +2122,6 @@ impl PeerHandler {
         ) -> anyhow::Result<()> {
             let index = piece.index;
 
-            // If someone stole the piece by now, ignore it.
-            // However if they didn't, don't let them steal it while we are writing.
-            // So that by the time we are done writing AND if it was the last piece,
-            // we can actually checksum etc.
-            // Otherwise it might get into some weird state.
             let ppl_guard = {
                 let g = state.lock_read("check_steal");
 
@@ -1874,11 +2151,6 @@ impl PeerHandler {
                 ppl
             };
 
-            // While we hold per piece lock, noone can steal it.
-            // So we can proceed writing knowing that the piece is ours now and will still be by the time
-            // the write is finished.
-            //
-
             if !cfg!(feature = "_disable_disk_write_net_benchmark") {
                 match state.file_ops().write_chunk(addr, piece, chunk_info) {
                     Ok(()) => {}
@@ -1901,12 +2173,13 @@ impl PeerHandler {
                 match chunk_marking_result {
                     Some(ChunkMarkingResult::Completed) => {
                         trace!("piece={} done, will write and checksum", piece.index);
-                        // Remove from inflight to prevent others from stealing it during hash check.
                         g.get_pieces_mut()?.take_inflight(chunk_info.piece_index)
                     }
                     Some(ChunkMarkingResult::PreviouslyCompleted) => {
-                        // TODO: we might need to send cancellations here.
                         debug!("piece={} was done by someone else, ignoring", piece.index);
+                        drop(g);
+                        drop(ppl_guard);
+                        state.evict_cached_piece(chunk_info.piece_index);
                         return Ok(());
                     }
                     Some(ChunkMarkingResult::NotCompleted) => None,
@@ -1919,8 +2192,6 @@ impl PeerHandler {
                 }
             };
 
-            // We don't care about per piece lock anymore, as it's removed from inflight pieces.
-            // It shouldn't impact perf anyway, but dropping just in case.
             drop(ppl_guard);
 
             let full_piece_download_time = match full_piece_download_time {
@@ -1928,78 +2199,226 @@ impl PeerHandler {
                 None => return Ok(()),
             };
 
-            match state
+            state.evict_cached_piece(chunk_info.piece_index);
+
+            if state
                 .file_ops()
                 .check_piece(chunk_info.piece_index)
                 .with_context(|| format!("error checking piece={index}"))?
             {
-                true => {
-                    {
-                        let mut g = state.lock_write("mark_piece_downloaded");
-                        g.get_pieces_mut()?
-                            .mark_piece_hash_ok(chunk_info.piece_index);
-                    }
-
-                    // Global piece counters.
-                    let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
-                    state
-                        .stats
-                        .downloaded_and_checked_bytes
-                        // This counter is used to compute "is_finished", so using
-                        // stronger ordering.
-                        .fetch_add(piece_len, Ordering::Release);
-                    state
-                        .stats
-                        .downloaded_and_checked_pieces
-                        // This counter is used to compute "is_finished", so using
-                        // stronger ordering.
-                        .fetch_add(1, Ordering::Release);
-                    state
-                        .stats
-                        .have_bytes
-                        .fetch_add(piece_len, Ordering::Relaxed);
-                    #[allow(clippy::cast_possible_truncation)]
-                    state.stats.total_piece_download_ms.fetch_add(
-                        full_piece_download_time.as_millis() as u64,
-                        Ordering::Relaxed,
-                    );
-
-                    // Per-peer piece counters.
-                    counters.on_piece_completed(piece_len, full_piece_download_time);
-                    state.peers.reset_peer_backoff(addr);
-
-                    trace!(piece = index, "successfully downloaded and verified");
-
-                    state.on_piece_completed(chunk_info.piece_index)?;
-
-                    state.transmit_haves(chunk_info.piece_index);
-                }
-                false => {
-                    warn!(
-                        id = state.shared.id,
-                        info_hash = ?state.shared.info_hash,
-                        ?addr,
-                        "checksum for piece={} did not validate. disconnecting peer.", index
-                    );
-                    state
-                        .lock_write("mark_piece_broken")
-                        .get_pieces_mut()?
-                        .mark_piece_hash_failed(chunk_info.piece_index);
-                    state.new_pieces_notify.notify_waiters();
-                    anyhow::bail!("i am probably a bogus peer. dying.")
-                }
-            };
+                finish_verified_piece(
+                    state,
+                    addr,
+                    counters,
+                    chunk_info.piece_index,
+                    full_piece_download_time,
+                )?;
+            } else {
+                fail_piece_hash(state, addr, chunk_info.piece_index)?;
+            }
             Ok(())
         }
 
-        self.state
-            .shared
-            .spawner
-            .block_in_place_with_semaphore(|| {
-                write_to_disk(&self.state, self.addr, &self.counters, &piece, &chunk_info)
-            })
-            .await
-            .with_context(|| format!("error processing received chunk {chunk_info:?}"))?;
+        enum RamCopyOutcome {
+            Done,
+            Completed(Duration, Option<Vec<u8>>),
+            UseDirectDisk,
+        }
+
+        let ram_outcome = {
+            let ppl_guard = {
+                let g = self.state.lock_read("check_steal");
+                let ppl = self
+                    .state
+                    .per_piece_locks
+                    .get(piece.index as usize)
+                    .map(|l| l.read());
+
+                match g.get_pieces()?.get_inflight(chunk_info.piece_index) {
+                    Some(inflight) if inflight.peer == self.addr => {}
+                    Some(inflight) => {
+                        debug!(
+                            "in-flight piece {} was stolen by {}, ignoring",
+                            chunk_info.piece_index, inflight.peer
+                        );
+                        return Ok(());
+                    }
+                    None => {
+                        debug!(
+                            "in-flight piece {} not found. it was probably completed by someone else",
+                            chunk_info.piece_index
+                        );
+                        return Ok(());
+                    }
+                }
+                ppl
+            };
+
+            let slot_arc = self
+                .state
+                .get_or_init_piece_cache_slot(chunk_info.piece_index);
+            let mut slot_guard = slot_arc.lock();
+            match &mut *slot_guard {
+                PieceCacheSlot::Ram(buf) => {
+                    self.state.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    let begin = chunk_info.offset as usize;
+                    let (b0, b1) = piece.data();
+                    let total_len = b0.len() + b1.len();
+                    if begin.saturating_add(total_len) > buf.len() {
+                        anyhow::bail!(
+                            "piece {} chunk offset {} + len {} exceeds piece buffer len {}",
+                            piece.index,
+                            begin,
+                            total_len,
+                            buf.len()
+                        );
+                    }
+                    buf[begin..begin + b0.len()].copy_from_slice(b0);
+                    if !b1.is_empty() {
+                        buf[begin + b0.len()..begin + total_len].copy_from_slice(b1);
+                    }
+                    drop(slot_guard);
+
+                    let full_piece_download_time = {
+                        let mut g = self.state.lock_write("mark_chunk_downloaded");
+                        let chunk_marking_result =
+                            g.get_pieces_mut()?.mark_chunk_downloaded(&piece);
+                        trace!(?piece, chunk_marking_result=?chunk_marking_result);
+
+                        match chunk_marking_result {
+                            Some(ChunkMarkingResult::Completed) => {
+                                trace!("piece={} done in RAM cache, will verify and write", piece.index);
+                                g.get_pieces_mut()?.take_inflight(chunk_info.piece_index)
+                            }
+                            Some(ChunkMarkingResult::PreviouslyCompleted) => {
+                                debug!("piece={} was done by someone else, ignoring", piece.index);
+                                drop(g);
+                                drop(ppl_guard);
+                                self.state.evict_cached_piece(chunk_info.piece_index);
+                                return Ok(());
+                            }
+                            Some(ChunkMarkingResult::NotCompleted) => None,
+                            None => {
+                                anyhow::bail!(
+                                    "bogus data received: {:?}, cannot map this to a chunk, dropping peer",
+                                    piece
+                                );
+                            }
+                        }
+                    };
+
+                    match full_piece_download_time {
+                        None => RamCopyOutcome::Done,
+                        Some(t) => {
+                            let cached_buf = self
+                                .state
+                                .take_cached_piece_bytes(chunk_info.piece_index);
+                            drop(ppl_guard);
+                            RamCopyOutcome::Completed(t, cached_buf)
+                        }
+                    }
+                }
+                PieceCacheSlot::DirectDisk => {
+                    self.state.cache_misses.fetch_add(1, Ordering::Relaxed);
+                    drop(slot_guard);
+                    drop(ppl_guard);
+                    RamCopyOutcome::UseDirectDisk
+                }
+            }
+        };
+
+        match ram_outcome {
+            RamCopyOutcome::Done => {}
+            RamCopyOutcome::Completed(full_piece_download_time, Some(buf)) => {
+                let budget_guard = CacheBudgetGuard {
+                    state: &self.state,
+                    bytes: buf.len(),
+                };
+                let state = &self.state;
+                let addr = self.addr;
+                let counters = &self.counters;
+                let piece_index = chunk_info.piece_index;
+                state
+                    .shared
+                    .spawner
+                    .block_in_place_with_semaphore(move || {
+                        let _guard = budget_guard;
+                        let hash_ok = state
+                            .file_ops()
+                            .check_piece_bytes(piece_index, &buf)
+                            .with_context(|| format!("error checking piece={}", piece_index.get()))?;
+                        if hash_ok {
+                            if let Err(e) = state.file_ops().write_piece(piece_index, &buf) {
+                                error!(
+                                    id = state.shared.id,
+                                    info_hash = ?state.shared.info_hash,
+                                    "FATAL: error writing piece to disk: {e:#}"
+                                );
+                                return state.on_fatal_error(e);
+                            }
+                            drop(buf);
+                            drop(_guard);
+                            finish_verified_piece(
+                                state,
+                                addr,
+                                counters,
+                                piece_index,
+                                full_piece_download_time,
+                            )
+                        } else {
+                            drop(buf);
+                            drop(_guard);
+                            fail_piece_hash(state, addr, piece_index)
+                        }
+                    })
+                    .await
+                    .with_context(|| format!("error processing received chunk {chunk_info:?}"))?;
+            }
+            RamCopyOutcome::Completed(full_piece_download_time, None) => {
+                let state = &self.state;
+                let addr = self.addr;
+                let counters = &self.counters;
+                let piece_index = chunk_info.piece_index;
+                state
+                    .shared
+                    .spawner
+                    .block_in_place_with_semaphore(move || {
+                        if state
+                            .file_ops()
+                            .check_piece(piece_index)
+                            .with_context(|| format!("error checking piece={}", piece_index.get()))?
+                        {
+                            finish_verified_piece(
+                                state,
+                                addr,
+                                counters,
+                                piece_index,
+                                full_piece_download_time,
+                            )
+                        } else {
+                            fail_piece_hash(state, addr, piece_index)
+                        }
+                    })
+                    .await
+                    .with_context(|| format!("error processing received chunk {chunk_info:?}"))?;
+            }
+            RamCopyOutcome::UseDirectDisk => {
+                self.state
+                    .shared
+                    .spawner
+                    .block_in_place_with_semaphore(|| {
+                        write_to_disk_direct(
+                            &self.state,
+                            self.addr,
+                            &self.counters,
+                            &piece,
+                            &chunk_info,
+                        )
+                    })
+                    .await
+                    .with_context(|| format!("error processing received chunk {chunk_info:?}"))?;
+            }
+        }
 
         Ok(())
     }

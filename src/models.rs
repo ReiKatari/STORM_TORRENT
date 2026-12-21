@@ -149,6 +149,22 @@ fn default_schedule_mode() -> String {
     "normal".to_string()
 }
 
+fn default_max_request_window() -> usize {
+    512
+}
+
+fn default_write_cache_mib() -> usize {
+    128
+}
+
+fn default_auto_task_snapshot_interval_hours() -> u32 {
+    24
+}
+
+fn default_auto_task_snapshot_keep() -> u32 {
+    5
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct TableColumnConfig {
@@ -383,6 +399,21 @@ pub struct AppSettings {
     pub default_rom_exclude_pirate: bool,
     #[serde(default = "default_true")]
     pub default_rom_exclude_bios: bool,
+    // 2.3.0 Engine throughput & Task Snapshot auto-backup
+    #[serde(default = "default_max_request_window")]
+    pub max_request_window: usize,
+    #[serde(default = "default_write_cache_mib")]
+    pub write_cache_mib: usize,
+    #[serde(default)]
+    pub auto_task_snapshot_enabled: bool,
+    #[serde(default)]
+    pub auto_task_snapshot_dir: String,
+    #[serde(default = "default_auto_task_snapshot_interval_hours")]
+    pub auto_task_snapshot_interval_hours: u32,
+    #[serde(default = "default_auto_task_snapshot_keep")]
+    pub auto_task_snapshot_keep: u32,
+    #[serde(default = "default_true")]
+    pub auto_task_snapshot_on_exit: bool,
 }
 
 impl Default for AppSettings {
@@ -439,7 +470,7 @@ impl Default for AppSettings {
             enable_lsd: true,
             enable_upnp: true,
             enable_utp: true,
-            max_peers_per_torrent: 128,
+            max_peers_per_torrent: 256,
             ipv4_only: false,
             web_enabled: true,
             web_port: 18090,
@@ -530,6 +561,13 @@ impl Default for AppSettings {
             default_rom_exclude_unl: default_true(),
             default_rom_exclude_pirate: default_true(),
             default_rom_exclude_bios: default_true(),
+            max_request_window: default_max_request_window(),
+            write_cache_mib: default_write_cache_mib(),
+            auto_task_snapshot_enabled: false,
+            auto_task_snapshot_dir: String::new(),
+            auto_task_snapshot_interval_hours: default_auto_task_snapshot_interval_hours(),
+            auto_task_snapshot_keep: default_auto_task_snapshot_keep(),
+            auto_task_snapshot_on_exit: default_true(),
         }
     }
 }

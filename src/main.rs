@@ -8,6 +8,7 @@ mod network_guard;
 mod stats;
 mod storage;
 mod taskbar;
+mod tasks_snapshot;
 mod torrent_creator;
 mod tray;
 mod web;
@@ -781,19 +782,26 @@ fn open_torrent_folder(engine: &TorrentEngine, hash: &str) -> Result<(), String>
 
     let base = Path::new(&save_path);
     if detail.files.len() == 1 {
-        let single_file = base.join(&detail.files[0].relative_path);
-        if single_file.exists() {
-            let _ = std::process::Command::new("explorer.exe")
-                .arg(format!("/select,{}", single_file.display()))
-                .spawn();
-            return Ok(());
+        if let Some(safe_rel) =
+            crate::flat_storage::sanitize_relative_file_path(&detail.files[0].relative_path)
+        {
+            let single_file = base.join(safe_rel);
+            if single_file.exists() {
+                let _ = std::process::Command::new("explorer.exe")
+                    .arg(format!("/select,{}", single_file.display()))
+                    .spawn();
+                return Ok(());
+            }
         }
     }
 
-    let named_subdir = base.join(&detail.torrent.name);
-    if named_subdir.is_dir() {
-        open::that(&named_subdir).map_err(|e| format!("{e}"))?;
-        return Ok(());
+    if let Some(safe_name) = crate::flat_storage::sanitize_relative_file_path(&detail.torrent.name)
+    {
+        let named_subdir = base.join(safe_name);
+        if named_subdir.is_dir() {
+            open::that(&named_subdir).map_err(|e| format!("{e}"))?;
+            return Ok(());
+        }
     }
 
     if base.exists() {
@@ -2857,6 +2865,168 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 })
                 .ok();
         }
+        "export_tasks_snapshot" => {
+            let opts: crate::tasks_snapshot::TaskSnapshotExportOptions =
+                serde_json::from_value(msg.payload).unwrap_or_default();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-export-tasks-snapshot".to_string())
+                .spawn(move || {
+                    if let Some(dest) = rfd::FileDialog::new()
+                        .add_filter("STORM TORRENT Tasks Snapshot", &["stormtasks"])
+                        .set_file_name(crate::tasks_snapshot::make_timestamped_snapshot_filename())
+                        .save_file()
+                    {
+                        let payload = match c.engine.export_tasks_snapshot(&dest, &opts) {
+                            Ok(res) => {
+                                let mut val = serde_json::to_value(&res).unwrap_or_else(|_| json!({}));
+                                if let Some(obj) = val.as_object_mut() {
+                                    obj.insert("ok".to_string(), json!(true));
+                                }
+                                val
+                            }
+                            Err(err) => json!({
+                                "ok": false,
+                                "error": format!("{err:#}"),
+                            }),
+                        };
+                        if let Ok(json_str) = serde_json::to_string(&payload) {
+                            c.eval_js(format!(
+                                "window.__stormTaskSnapshotExportResult && window.__stormTaskSnapshotExportResult({json_str});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "pick_inspect_tasks_snapshot" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-inspect-tasks-snapshot".to_string())
+                .spawn(move || {
+                    if let Some(src) = rfd::FileDialog::new()
+                        .add_filter("STORM TORRENT Tasks Snapshot", &["stormtasks", "zip"])
+                        .pick_file()
+                    {
+                        let payload = match c.engine.inspect_tasks_snapshot_file(&src) {
+                            Ok(preview) => {
+                                let mut val =
+                                    serde_json::to_value(&preview).unwrap_or_else(|_| json!({}));
+                                if let Some(obj) = val.as_object_mut() {
+                                    obj.insert("ok".to_string(), json!(true));
+                                }
+                                val
+                            }
+                            Err(err) => json!({
+                                "ok": false,
+                                "error": format!("{err:#}"),
+                            }),
+                        };
+                        if let Ok(json_str) = serde_json::to_string(&payload) {
+                            c.eval_js(format!(
+                                "window.__stormTaskSnapshotPreview && window.__stormTaskSnapshotPreview({json_str});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "restore_tasks_snapshot" => {
+            let source_path = msg
+                .payload
+                .get("source_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let opts: crate::tasks_snapshot::TaskSnapshotRestoreOptions =
+                serde_json::from_value(msg.payload).unwrap_or_default();
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-restore-tasks-snapshot".to_string())
+                .spawn(move || {
+                    let payload = if source_path.is_empty() {
+                        json!({
+                            "ok": false,
+                            "error": "Source snapshot path is empty",
+                        })
+                    } else {
+                        match c
+                            .rt
+                            .block_on(c.engine.restore_tasks_snapshot_file(Path::new(&source_path), opts))
+                        {
+                            Ok(res) => {
+                                c.push_state();
+                                let mut val =
+                                    serde_json::to_value(&res).unwrap_or_else(|_| json!({}));
+                                if let Some(obj) = val.as_object_mut() {
+                                    obj.insert("ok".to_string(), json!(true));
+                                }
+                                val
+                            }
+                            Err(err) => json!({
+                                "ok": false,
+                                "error": format!("{err:#}"),
+                            }),
+                        }
+                    };
+                    if let Ok(json_str) = serde_json::to_string(&payload) {
+                        c.eval_js(format!(
+                            "window.__stormTaskSnapshotRestoreResult && window.__stormTaskSnapshotRestoreResult({json_str});"
+                        ));
+                    }
+                })
+                .ok();
+        }
+        "pick_snapshot_dir" => {
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-snapshot-dir-picker".to_string())
+                .spawn(move || {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        let path_str = folder.to_string_lossy().to_string();
+                        if let Ok(json_str) = serde_json::to_string(&path_str) {
+                            c.eval_js(format!(
+                                "window.__stormSnapshotDirPicked && window.__stormSnapshotDirPicked({json_str});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
+        "pick_remap_folder" => {
+            let index = msg.payload.get("index").cloned().unwrap_or_else(|| json!(0));
+            let current = msg
+                .payload
+                .get("current")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let c = ctrl.clone();
+            std::thread::Builder::new()
+                .name("storm-remap-folder-picker".to_string())
+                .spawn(move || {
+                    let mut dlg = rfd::FileDialog::new();
+                    if let Some(cur) = current {
+                        let p = Path::new(&cur);
+                        if p.exists() {
+                            dlg = dlg.set_directory(p);
+                        }
+                    }
+                    if let Some(folder) = dlg.pick_folder() {
+                        let payload = json!({
+                            "index": index,
+                            "path": folder.to_string_lossy().to_string(),
+                        });
+                        if let Ok(json_str) = serde_json::to_string(&payload) {
+                            c.eval_js(format!(
+                                "window.__stormRemapFolderPicked && window.__stormRemapFolderPicked({json_str});"
+                            ));
+                        }
+                    }
+                })
+                .ok();
+        }
         "save_table_columns" => {
             let cols_val = msg
                 .payload
@@ -3110,8 +3280,13 @@ fn main() {
     let start_hidden_to_tray =
         (settings.start_minimized || cli_minimized) && initial_cli_arg.is_none();
 
+    let worker_threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(8)
+        .clamp(6, 16);
     let rt = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(4)
+        .worker_threads(worker_threads)
+        .max_blocking_threads(64)
         .enable_all()
         .build()
     {

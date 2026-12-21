@@ -28,6 +28,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RDW_FRAME, RDW_INVALIDATE,
     RDW_UPDATENOW, SRCCOPY, TRANSPARENT,
 };
+use windows_sys::Win32::Storage::FileSystem::{
+    MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -99,6 +102,8 @@ const MENU_CMD_RESET_POS: u32 = 2040;
 
 const CREATE_NO_WINDOW_BELOW_NORMAL: u32 = 0x0800_4000;
 const MAX_BACKUP_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_BACKUP_ENTRIES: usize = 10_000;
+const MAX_BACKUP_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 const BACKUP_TOP_LEVEL_FILES: &[&str] = &["settings.json", "meta.json", "stats.json", "rss.json"];
 const BACKUP_PRE_BAK_JSON_FILES: &[&str] = &[
     "settings.json",
@@ -2692,18 +2697,40 @@ fn write_file_atomic(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create directory {}", parent.display()))?;
     }
-    let tmp_path = PathBuf::from(format!("{}.tmp", target.display()));
+    let tmp_path = PathBuf::from(format!("{}.{}.tmp", target.display(), std::process::id()));
     {
         let mut f = File::create(&tmp_path)
             .with_context(|| format!("failed to create temp file {}", tmp_path.display()))?;
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    if let Err(err) = fs::rename(&tmp_path, target) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err).with_context(|| format!("failed to replace {}", target.display()));
+
+    let src_w = to_wide(&tmp_path.to_string_lossy());
+    let dst_w = to_wide(&target.to_string_lossy());
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    let delays_ms = [0u64, 30, 60, 120, 240, 480];
+    let mut last_err = 0u32;
+
+    for delay in delays_ms {
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+        if ok != 0 {
+            return Ok(());
+        }
+        last_err = unsafe { GetLastError() };
+        if last_err != 5 && last_err != 32 && last_err != 33 {
+            break;
+        }
     }
-    Ok(())
+
+    let _ = fs::remove_file(&tmp_path);
+    anyhow::bail!(
+        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+        tmp_path.display(),
+        target.display()
+    );
 }
 
 pub fn export_full_backup(
@@ -2821,13 +2848,30 @@ pub fn import_full_backup(
         .with_context(|| format!("failed to open archive {}", archive_path.display()))?;
     let mut archive = ZipArchive::new(file).context("invalid zip archive")?;
 
+    if archive.len() > MAX_BACKUP_ENTRIES {
+        anyhow::bail!(
+            "Backup archive exceeds maximum entry count ({} > {})",
+            archive.len(),
+            MAX_BACKUP_ENTRIES
+        );
+    }
+
     let mut staged_files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total_staged_bytes: u64 = 0;
     let mut has_manifest = false;
     let mut torrents_count = 0usize;
 
     for idx in 0..archive.len() {
         let mut entry = archive.by_index(idx)?;
         let raw_name = entry.name().to_string();
+
+        if entry
+            .unix_mode()
+            .map(|m| (m & 0o170000) == 0o120000)
+            .unwrap_or(false)
+        {
+            anyhow::bail!("Symlink entry rejected in backup archive: {}", raw_name);
+        }
 
         if entry.enclosed_name().is_none() {
             anyhow::bail!("Unsafe path (Zip-Slip) in backup archive: {}", raw_name);
@@ -2847,14 +2891,27 @@ pub fn import_full_backup(
         if entry.size() > MAX_BACKUP_FILE_BYTES {
             anyhow::bail!("Backup entry exceeds size limit: {}", normalized);
         }
+        let remaining_budget = MAX_BACKUP_TOTAL_BYTES.saturating_sub(total_staged_bytes);
+        if entry.size() > remaining_budget {
+            anyhow::bail!(
+                "Backup archive exceeds maximum total unpacked size ({MAX_BACKUP_TOTAL_BYTES} bytes)"
+            );
+        }
 
+        let read_cap = MAX_BACKUP_FILE_BYTES.min(remaining_budget).saturating_add(1);
         let mut buf = Vec::new();
         entry
             .by_ref()
-            .take(MAX_BACKUP_FILE_BYTES + 1)
+            .take(read_cap)
             .read_to_end(&mut buf)?;
         if buf.len() as u64 > MAX_BACKUP_FILE_BYTES {
             anyhow::bail!("Backup entry exceeds unpacked size limit: {}", normalized);
+        }
+        total_staged_bytes = total_staged_bytes.saturating_add(buf.len() as u64);
+        if total_staged_bytes > MAX_BACKUP_TOTAL_BYTES {
+            anyhow::bail!(
+                "Backup archive exceeds maximum total unpacked size ({MAX_BACKUP_TOTAL_BYTES} bytes)"
+            );
         }
 
         if normalized == "backup_manifest.json" {
@@ -2870,8 +2927,29 @@ pub fn import_full_backup(
         }
 
         if normalized.to_ascii_lowercase().ends_with(".json") {
-            let _: serde_json::Value = serde_json::from_slice(&buf)
+            let mut val: serde_json::Value = serde_json::from_slice(&buf)
                 .with_context(|| format!("corrupt JSON in backup entry {}", normalized))?;
+            if normalized == "settings.json" {
+                if let Some(obj) = val.as_object_mut() {
+                    let cmd_enabled = obj
+                        .get("post_download_cmd_enabled")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let has_cmd = obj
+                        .get("post_download_cmd")
+                        .and_then(|v| v.as_str())
+                        .map(|s| !s.trim().is_empty())
+                        .unwrap_or(false);
+                    if cmd_enabled || obj.contains_key("post_download_cmd_enabled") || has_cmd {
+                        obj.insert(
+                            "post_download_cmd_enabled".to_string(),
+                            serde_json::Value::Bool(false),
+                        );
+                        buf = serde_json::to_vec_pretty(&val)
+                            .context("failed to serialize sanitized settings.json")?;
+                    }
+                }
+            }
         }
 
         if normalized.to_ascii_lowercase().ends_with(".torrent") {
@@ -3157,5 +3235,44 @@ mod tests {
             let tel = widget_telemetry_text(lang, 5, 42, "1.2 MB/s");
             assert!(!tel.chars().any(|c| forbidden.contains(&c)));
         }
+    }
+
+    #[test]
+    fn import_neutralizes_post_download_cmd_and_enforces_cumulative_limit() {
+        let dst_dir = TempTestDir::new("backup_sec_dst");
+        let arc_dir = TempTestDir::new("backup_sec_arc");
+
+        let rce_zip = arc_dir.path.join("rce.zip");
+        {
+            let f = File::create(&rce_zip).expect("create rce zip");
+            let mut w = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            w.start_file("settings.json", opts).unwrap();
+            w.write_all(br#"{"theme":"midnight","post_download_cmd_enabled":true,"post_download_cmd":"calc.exe"}"#).unwrap();
+            w.finish().unwrap();
+        }
+        import_full_backup(&dst_dir.path, &rce_zip).expect("import settings");
+        let restored: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(dst_dir.path.join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(restored["post_download_cmd_enabled"], serde_json::Value::Bool(false));
+
+        // Verify cumulative unpacked limit rejects archives totaling > MAX_BACKUP_TOTAL_BYTES
+        let big_zip = arc_dir.path.join("too_big.zip");
+        {
+            let f = File::create(&big_zip).expect("create big zip");
+            let mut w = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            let chunk = vec![0u8; 60 * 1024 * 1024];
+            for i in 0..9 {
+                w.start_file(format!("session/part{i}.bitv"), opts).unwrap();
+                w.write_all(&chunk).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let err = import_full_backup(&dst_dir.path, &big_zip)
+            .expect_err("must reject cumulative backup size > 512 MiB");
+        assert!(err.to_string().contains("total unpacked size"));
     }
 }

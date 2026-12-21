@@ -4,13 +4,15 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use chrono::{Datelike, Local, Timelike};
 use regex::RegexBuilder;
 use sysinfo::{Pid, System};
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
@@ -32,6 +34,14 @@ use crate::storage;
 
 pub const RSS_USER_AGENT: &str = "STORM-TORRENT/2.1";
 const MAX_TORRENT_DOWNLOAD_BYTES: usize = 20 * 1024 * 1024;
+const MAX_RSS_FEED_BYTES: usize = 10 * 1024 * 1024;
+const MAX_EXTRACT_ENTRIES: usize = 50_000;
+const MAX_EXTRACT_TOTAL_BYTES: u64 = 100 * 1024 * 1024 * 1024;
+const MAX_COMPRESS_RATIO: u64 = 200;
+const RATIO_CHECK_MIN_BYTES: u64 = 10 * 1024 * 1024;
+
+static RSS_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const DETACHED_LOW_PRIO_FLAGS: u32 = CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
 const COPY_BUF_SIZE: usize = 64 * 1024;
@@ -555,9 +565,38 @@ fn extract_zip_archive(archive_path: &Path) -> Result<()> {
     let mut archive = ZipArchive::new(BufReader::new(file))
         .with_context(|| format!("Invalid zip archive {}", archive_path.display()))?;
 
+    if archive.len() > MAX_EXTRACT_ENTRIES {
+        return Err(anyhow!(
+            "Zip archive exceeds maximum entry count ({} > {})",
+            archive.len(),
+            MAX_EXTRACT_ENTRIES
+        ));
+    }
+
     let mut validated_names = Vec::with_capacity(archive.len());
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
+        if entry
+            .unix_mode()
+            .map(|m| (m & 0o170000) == 0o120000)
+            .unwrap_or(false)
+        {
+            return Err(anyhow!("Zip symlink entry rejected: {}", entry.name()));
+        }
+
+        let uncompressed = entry.size();
+        let compressed = entry.compressed_size();
+        if uncompressed >= RATIO_CHECK_MIN_BYTES
+            && (compressed == 0 || uncompressed / compressed > MAX_COMPRESS_RATIO)
+        {
+            return Err(anyhow!(
+                "Zip bomb compression ratio rejected for {}: {} bytes from {} compressed bytes",
+                entry.name(),
+                uncompressed,
+                compressed
+            ));
+        }
+
         let rel = validate_zip_entry_path(entry.name(), entry.enclosed_name())?;
         validated_names.push(rel);
     }
@@ -570,31 +609,88 @@ fn extract_zip_archive(archive_path: &Path) -> Result<()> {
     };
     fs::create_dir_all(&base_dest)
         .with_context(|| format!("Failed to create extract dir {}", base_dest.display()))?;
+    let canon_base = fs::canonicalize(&base_dest)
+        .with_context(|| format!("Failed to canonicalize extract dir {}", base_dest.display()))?;
+
+    let mut total_written: u64 = 0;
 
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i)?;
+        let entry = archive.by_index(i)?;
+        let entry_name = entry.name().to_string();
+        let declared_size = entry.size();
         let rel = &validated_names[i];
         let dest_path = base_dest.join(rel);
         if !dest_path.starts_with(&base_dest) {
             return Err(anyhow!(
                 "Zip Slip path traversal blocked for entry {}",
-                entry.name()
+                entry_name
             ));
         }
 
         if entry.is_dir() {
+            if let Some(p) = dest_path.parent() {
+                fs::create_dir_all(p)?;
+                let canon_p = fs::canonicalize(p)?;
+                if !canon_p.starts_with(&canon_base) {
+                    return Err(anyhow!(
+                        "Zip symlink/junction escape blocked for {}",
+                        entry_name
+                    ));
+                }
+            }
             fs::create_dir_all(&dest_path)?;
+            let canon_dir = fs::canonicalize(&dest_path)?;
+            if !canon_dir.starts_with(&canon_base) {
+                return Err(anyhow!(
+                    "Zip symlink/junction escape blocked for {}",
+                    entry_name
+                ));
+            }
             continue;
         }
 
-        if let Some(p) = dest_path.parent() {
-            fs::create_dir_all(p)?;
+        let parent_dir = dest_path.parent().unwrap_or(&base_dest);
+        fs::create_dir_all(parent_dir)?;
+        let canon_parent = fs::canonicalize(parent_dir)?;
+        if !canon_parent.starts_with(&canon_base) {
+            return Err(anyhow!(
+                "Zip symlink/junction containment check failed for {}",
+                entry_name
+            ));
         }
+        if let Ok(meta) = fs::symlink_metadata(&dest_path) {
+            if meta.file_type().is_symlink() {
+                return Err(anyhow!(
+                    "Refusing to overwrite symlink at {}",
+                    dest_path.display()
+                ));
+            }
+        }
+
+        let remaining_budget = MAX_EXTRACT_TOTAL_BYTES.saturating_sub(total_written);
+        if remaining_budget == 0 && declared_size > 0 {
+            return Err(anyhow!(
+                "Zip archive exceeds maximum extracted size ({MAX_EXTRACT_TOTAL_BYTES} bytes)"
+            ));
+        }
+
         let out_file = File::create(&dest_path)
             .with_context(|| format!("Failed to create extracted file {}", dest_path.display()))?;
         let mut writer = BufWriter::with_capacity(COPY_BUF_SIZE, out_file);
-        copy_buffered(&mut entry, &mut writer)?;
+        let read_limit = declared_size.min(remaining_budget).saturating_add(1);
+        let mut limited_reader = entry.take(read_limit);
+        let copied = copy_buffered(&mut limited_reader, &mut writer)?;
         writer.flush()?;
+
+        if copied > declared_size || total_written.saturating_add(copied) > MAX_EXTRACT_TOTAL_BYTES {
+            drop(writer);
+            let _ = fs::remove_file(&dest_path);
+            return Err(anyhow!(
+                "Zip archive entry {} exceeded declared or total extracted size limit",
+                entry_name
+            ));
+        }
+        total_written = total_written.saturating_add(copied);
     }
     Ok(())
 }
@@ -642,9 +738,119 @@ fn detect_single_root_dir(paths: &[PathBuf]) -> bool {
     root.is_some()
 }
 
+fn validate_7z_list_output(stdout: &str) -> Result<()> {
+    let mut in_entries = false;
+    let mut entry_count: usize = 0;
+    let mut total_bytes: u64 = 0;
+    let mut current_size: u64 = 0;
+    let mut current_packed: Option<u64> = None;
+
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        if !in_entries {
+            if line.starts_with("----------") {
+                in_entries = true;
+            }
+            continue;
+        }
+
+        if line.is_empty() {
+            if current_size >= RATIO_CHECK_MIN_BYTES {
+                if let Some(packed) = current_packed {
+                    if packed == 0 || current_size / packed > MAX_COMPRESS_RATIO {
+                        return Err(anyhow!(
+                            "7z archive entry exceeds compression ratio limit ({current_size} from {packed})"
+                        ));
+                    }
+                }
+            }
+            current_size = 0;
+            current_packed = None;
+            continue;
+        }
+
+        if let Some((key, val)) = line.split_once('=') {
+            let key = key.trim();
+            let val = val.trim();
+            if key.eq_ignore_ascii_case("Path") {
+                entry_count += 1;
+                if entry_count > MAX_EXTRACT_ENTRIES {
+                    return Err(anyhow!(
+                        "7z archive exceeds maximum entry count ({entry_count} > {MAX_EXTRACT_ENTRIES})"
+                    ));
+                }
+                if val.contains('\0')
+                    || val.starts_with('/')
+                    || val.starts_with('\\')
+                    || val.contains(':')
+                    || val.split(['/', '\\']).any(|seg| seg == "..")
+                {
+                    return Err(anyhow!("7z unsafe entry path rejected: {val}"));
+                }
+            } else if key.eq_ignore_ascii_case("Symbolic Link") && !val.is_empty() {
+                return Err(anyhow!("7z symbolic link entry rejected: {val}"));
+            } else if key.eq_ignore_ascii_case("Hard Link") && !val.is_empty() {
+                return Err(anyhow!("7z hard link entry rejected: {val}"));
+            } else if key.eq_ignore_ascii_case("Mode") {
+                let lower = val.to_ascii_lowercase();
+                if lower.starts_with('l') {
+                    return Err(anyhow!("7z symlink mode entry rejected: Mode = {val}"));
+                }
+            } else if key.eq_ignore_ascii_case("Size") {
+                if let Ok(sz) = val.parse::<u64>() {
+                    current_size = sz;
+                    total_bytes = total_bytes.saturating_add(sz);
+                    if total_bytes > MAX_EXTRACT_TOTAL_BYTES {
+                        return Err(anyhow!(
+                            "7z archive exceeds maximum extracted size ({total_bytes} > {MAX_EXTRACT_TOTAL_BYTES})"
+                        ));
+                    }
+                }
+            } else if key.eq_ignore_ascii_case("Packed Size") {
+                if let Ok(pk) = val.parse::<u64>() {
+                    current_packed = Some(pk);
+                }
+            }
+        }
+    }
+
+    if current_size >= RATIO_CHECK_MIN_BYTES {
+        if let Some(packed) = current_packed {
+            if packed == 0 || current_size / packed > MAX_COMPRESS_RATIO {
+                return Err(anyhow!(
+                    "7z archive entry exceeds compression ratio limit ({current_size} from {packed})"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn extract_7z_archive(archive_path: &Path) -> Result<()> {
     let seven_zip = find_7z_executable()
         .ok_or_else(|| anyhow!("7z.exe not found for {}", archive_path.display()))?;
+
+    let list_output = Command::new(&seven_zip)
+        .arg("l")
+        .arg("-slt")
+        .arg(archive_path)
+        .creation_flags(DETACHED_LOW_PRIO_FLAGS)
+        .output()
+        .with_context(|| format!("Failed to inspect 7z archive {}", archive_path.display()))?;
+
+    if !list_output.status.success() {
+        let stderr = String::from_utf8_lossy(&list_output.stderr);
+        return Err(anyhow!(
+            "7z inspection failed for {} (code {:?}): {}",
+            archive_path.display(),
+            list_output.status.code(),
+            stderr.trim()
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&list_output.stdout);
+    validate_7z_list_output(&stdout)?;
+
     let parent = archive_path.parent().unwrap_or_else(|| Path::new("."));
     let stem = archive_path
         .file_stem()
@@ -661,6 +867,7 @@ fn extract_7z_archive(archive_path: &Path) -> Result<()> {
         .arg(archive_path)
         .arg(&out_arg)
         .arg("-y")
+        .arg("-snl")
         .creation_flags(DETACHED_LOW_PRIO_FLAGS)
         .output()
         .with_context(|| format!("Failed to launch 7z for {}", archive_path.display()))?;
@@ -699,8 +906,158 @@ fn find_7z_executable() -> Option<PathBuf> {
     None
 }
 
+/// Split a Windows command line template into argument tokens, supporting
+/// double-quoted segments and `\"` escapes while preserving unquoted Windows
+/// backslashes.
+pub fn split_windows_command_line(input: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut in_token = false;
+    let chars: Vec<char> = input.chars().collect();
+    let len = chars.len();
+    let mut i = 0usize;
+
+    while i < len {
+        let ch = chars[i];
+        if !in_quotes && ch.is_whitespace() {
+            if in_token {
+                args.push(std::mem::take(&mut current));
+                in_token = false;
+            }
+            i += 1;
+            continue;
+        }
+
+        if ch == '\\' {
+            let mut slashes = 0usize;
+            while i < len && chars[i] == '\\' {
+                slashes += 1;
+                i += 1;
+            }
+            if i < len && chars[i] == '"' {
+                for _ in 0..(slashes / 2) {
+                    current.push('\\');
+                }
+                if slashes % 2 == 1 {
+                    current.push('"');
+                    in_token = true;
+                } else {
+                    in_quotes = !in_quotes;
+                    in_token = true;
+                }
+                i += 1;
+            } else {
+                for _ in 0..slashes {
+                    current.push('\\');
+                }
+                in_token = true;
+            }
+            continue;
+        }
+
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            in_token = true;
+            i += 1;
+            continue;
+        }
+
+        current.push(ch);
+        in_token = true;
+        i += 1;
+    }
+
+    if in_token {
+        args.push(current);
+    }
+    args
+}
+
+fn is_batch_script_program(program: &str) -> bool {
+    let lower = program.trim().to_ascii_lowercase();
+    lower.ends_with(".bat") || lower.ends_with(".cmd")
+}
+
+fn has_unsafe_batch_metachar(val: &str) -> bool {
+    val.chars().any(|c| {
+        matches!(
+            c,
+            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | '\r' | '\n' | '\0'
+        )
+    })
+}
+
+/// Tokenize `template`, expand `%N`, `%F`, `%D`, `%I`, `%C`, `%T` placeholders
+/// per argument without invoking `cmd.exe`, and validate batch script safety.
+pub fn build_post_download_command_args(
+    template: &str,
+    name: &str,
+    content_path: &str,
+    save_dir: &str,
+    info_hash: &str,
+    category: &str,
+    tags: &[String],
+) -> Result<(String, Vec<String>)> {
+    let trimmed = template.trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("Post-download command template is empty"));
+    }
+
+    let raw_tokens = split_windows_command_line(trimmed);
+    if raw_tokens.is_empty() {
+        return Err(anyhow!("Post-download command has no executable"));
+    }
+
+    let program = expand_post_command_template(
+        &raw_tokens[0],
+        name,
+        content_path,
+        save_dir,
+        info_hash,
+        category,
+        tags,
+    );
+    if program.trim().is_empty() {
+        return Err(anyhow!("Post-download command executable is empty"));
+    }
+
+    let is_batch = is_batch_script_program(&program);
+    if is_batch {
+        let clean_tags = tags.join(",");
+        let values = [name, content_path, save_dir, info_hash, category, clean_tags.as_str()];
+        let markers = ["%N", "%F", "%D", "%I", "%C", "%T"];
+        for (marker, raw_val) in markers.iter().zip(values.iter()) {
+            let used = raw_tokens.iter().any(|tok| tok.contains(marker));
+            if used && has_unsafe_batch_metachar(&sanitize_cmd_value(raw_val)) {
+                return Err(anyhow!(
+                    "Refusing to pass shell metacharacters in {marker} to batch script"
+                ));
+            }
+        }
+    }
+
+    let args: Vec<String> = raw_tokens[1..]
+        .iter()
+        .map(|tok| {
+            expand_post_command_template(
+                tok,
+                name,
+                content_path,
+                save_dir,
+                info_hash,
+                category,
+                tags,
+            )
+        })
+        .collect();
+
+    Ok((program, args))
+}
+
 /// Expand `%N`, `%F`, `%D`, `%I`, `%C`, `%T` placeholders in `template` and
-/// spawn `cmd.exe /C <cmd>` with `CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS`.
+/// spawn the executable directly with `CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS`
+/// without invoking `cmd.exe`.
 pub fn run_post_download_command(
     template: &str,
     name: &str,
@@ -715,7 +1072,7 @@ pub fn run_post_download_command(
         return Ok(());
     }
 
-    let expanded = expand_post_command_template(
+    let (program, args) = build_post_download_command_args(
         trimmed,
         name,
         content_path,
@@ -723,13 +1080,13 @@ pub fn run_post_download_command(
         info_hash,
         category,
         tags,
-    );
+    )?;
 
-    let mut child = Command::new("cmd.exe")
-        .raw_arg(format!("/C {expanded}"))
+    let mut child = Command::new(&program)
+        .args(&args)
         .creation_flags(DETACHED_LOW_PRIO_FLAGS)
         .spawn()
-        .with_context(|| "Failed to spawn post-download command".to_string())?;
+        .with_context(|| format!("Failed to spawn post-download command: {program}"))?;
 
     std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(60);
@@ -815,6 +1172,61 @@ fn sanitize_cmd_value(raw: &str) -> String {
 // 5. RSS Feed Parser, Persistence & Auto-Download Rule Matcher
 // ---------------------------------------------------------------------------
 
+fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn path_to_wide(path: &Path) -> Vec<u16> {
+    path.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = append_suffix(path, &format!(".{}.{}.tmp", std::process::id(), seq));
+
+    {
+        let mut f = File::create(&tmp_path)
+            .with_context(|| format!("Failed to create temp RSS store {}", tmp_path.display()))?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+
+    let src_w = path_to_wide(&tmp_path);
+    let dst_w = path_to_wide(path);
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    let delays_ms = [0u64, 30, 60, 120, 240, 480];
+    let mut last_err = 0u32;
+
+    for delay in delays_ms {
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+        if ok != 0 {
+            return Ok(());
+        }
+        last_err = unsafe { GetLastError() };
+        if last_err != 5 && last_err != 32 && last_err != 33 {
+            break;
+        }
+    }
+
+    let _ = fs::remove_file(&tmp_path);
+    Err(anyhow!(
+        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+        tmp_path.display(),
+        path.display()
+    ))
+}
+
 /// Load the RSS store from `app_data_dir()/rss.json`, returning defaults on error.
 pub fn load_rss_store() -> RssStore {
     let path = storage::app_data_dir().join("rss.json");
@@ -822,10 +1234,30 @@ pub fn load_rss_store() -> RssStore {
 }
 
 fn load_rss_store_from(path: &Path) -> RssStore {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return RssStore::default();
-    };
-    serde_json::from_str::<RssStore>(&raw).unwrap_or_default()
+    let lock = RSS_IO_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let bak = append_suffix(path, ".bak");
+    let tmp = append_suffix(path, ".tmp");
+
+    if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(parsed) = serde_json::from_str::<RssStore>(&raw) {
+            if !bak.exists() {
+                let _ = write_bytes_atomic(&bak, raw.as_bytes());
+            }
+            return parsed;
+        }
+    }
+
+    for candidate in [&tmp, &bak] {
+        if let Ok(raw) = fs::read_to_string(candidate) {
+            if let Ok(parsed) = serde_json::from_str::<RssStore>(&raw) {
+                let _ = write_bytes_atomic(path, raw.as_bytes());
+                return parsed;
+            }
+        }
+    }
+
+    RssStore::default()
 }
 
 /// Atomically persist the RSS store to `app_data_dir()/rss.json`.
@@ -835,41 +1267,20 @@ pub fn save_rss_store(store: &RssStore) -> Result<()> {
 }
 
 fn save_rss_store_to(path: &Path, store: &RssStore) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+    let lock = RSS_IO_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let bak = append_suffix(path, ".bak");
+
+    if let Ok(existing) = fs::read(path) {
+        if serde_json::from_slice::<RssStore>(&existing).is_ok() {
+            let _ = write_bytes_atomic(&bak, &existing);
+        }
     }
+
     let json = serde_json::to_string_pretty(store)?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp_path = PathBuf::from(tmp_os);
-
-    {
-        let mut f = File::create(&tmp_path)
-            .with_context(|| format!("Failed to create temp RSS store {}", tmp_path.display()))?;
-        f.write_all(json.as_bytes())?;
-        f.sync_all()?;
-    }
-
-    let src_w: Vec<u16> = tmp_path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let dst_w: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let ok = unsafe {
-        MoveFileExW(
-            src_w.as_ptr(),
-            dst_w.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if ok == 0 {
-        fs::rename(&tmp_path, path)
-            .with_context(|| format!("Failed to rename RSS store to {}", path.display()))?;
+    write_bytes_atomic(path, json.as_bytes())?;
+    if !bak.exists() {
+        let _ = write_bytes_atomic(&bak, json.as_bytes());
     }
     Ok(())
 }
@@ -960,6 +1371,41 @@ pub fn rss_recommendations() -> Vec<RssRecommendation> {
     ]
 }
 
+async fn read_response_bytes_capped(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes as u64 {
+            return Err(anyhow!(
+                "{label} exceeds maximum size limit ({len} > {max_bytes} bytes)"
+            ));
+        }
+    }
+
+    let prealloc = resp
+        .content_length()
+        .map(|n| (n as usize).min(max_bytes).min(1024 * 1024))
+        .unwrap_or(0);
+    let mut buf = Vec::with_capacity(prealloc);
+
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .with_context(|| format!("Failed reading streamed {label} chunk"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(anyhow!(
+                "{label} exceeds maximum size limit ({max_bytes} bytes)"
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+
+    Ok(buf)
+}
+
 /// Download raw `.torrent` file bytes from an HTTP(S) URL with validation.
 pub async fn download_torrent_bytes_from_url(
     client: &reqwest::Client,
@@ -984,33 +1430,16 @@ pub async fn download_torrent_bytes_from_url(
         .error_for_status()
         .with_context(|| format!("HTTP error downloading .torrent from {trimmed}"))?;
 
-    if let Some(len) = resp.content_length() {
-        if len as usize > MAX_TORRENT_DOWNLOAD_BYTES {
-            return Err(anyhow!(
-                "Remote .torrent file exceeds maximum size limit ({len} bytes)"
-            ));
-        }
-    }
-
-    let bytes = resp
-        .bytes()
-        .await
-        .with_context(|| format!("Failed reading .torrent response body from {trimmed}"))?;
+    let bytes = read_response_bytes_capped(resp, MAX_TORRENT_DOWNLOAD_BYTES, "Remote .torrent file").await?;
     if bytes.is_empty() {
         return Err(anyhow!("Remote server returned an empty .torrent response"));
-    }
-    if bytes.len() > MAX_TORRENT_DOWNLOAD_BYTES {
-        return Err(anyhow!(
-            "Remote .torrent file exceeds maximum size limit ({} bytes)",
-            bytes.len()
-        ));
     }
     if bytes[0] != b'd' {
         return Err(anyhow!(
             "URL did not return a valid .torrent file (expected bencoded dictionary)"
         ));
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 /// Fetch and parse an RSS 2.0 or Atom feed from `url`.
@@ -1036,10 +1465,8 @@ pub async fn fetch_rss_feed(client: &reqwest::Client, url: &str) -> Result<Vec<R
         .with_context(|| format!("Failed to fetch RSS feed {trimmed}"))?
         .error_for_status()
         .with_context(|| format!("HTTP error fetching RSS feed {trimmed}"))?;
-    let body = resp
-        .text()
-        .await
-        .with_context(|| format!("Failed reading RSS feed body from {trimmed}"))?;
+    let bytes = read_response_bytes_capped(resp, MAX_RSS_FEED_BYTES, "RSS feed").await?;
+    let body = String::from_utf8_lossy(&bytes);
     Ok(parse_rss_or_atom(&body))
 }
 
@@ -1903,5 +2330,132 @@ mod tests {
                 "missing User-Agent in request: {req}"
             );
         }
+    }
+
+    #[test]
+    fn split_windows_command_line_handles_quotes_and_escapes() {
+        assert_eq!(
+            split_windows_command_line(r#""C:\Program Files\App\notify.exe" --name "%N" --msg "hello \"world\"""#),
+            vec![
+                r"C:\Program Files\App\notify.exe",
+                "--name",
+                "%N",
+                "--msg",
+                r#"hello "world""#,
+            ]
+        );
+        assert_eq!(
+            split_windows_command_line(r#"tool.exe "" C:\Downloads\foo"#),
+            vec!["tool.exe", "", r"C:\Downloads\foo"]
+        );
+        assert!(split_windows_command_line("   \t  ").is_empty());
+    }
+
+    #[test]
+    fn build_post_download_command_args_blocks_cmd_injection() {
+        let (prog, args) = build_post_download_command_args(
+            r#""C:\Tools\notify.exe" "%N" "%D" %I"#,
+            "Ubuntu &calc.exe|whoami",
+            r"D:\dl\Ubuntu &calc.exe",
+            r"D:\dl",
+            "deadbeef",
+            "Linux",
+            &["iso".to_string()],
+        )
+        .expect("direct exe allows arbitrary literal characters safely");
+        assert_eq!(prog, r"C:\Tools\notify.exe");
+        assert_eq!(
+            args,
+            vec!["Ubuntu &calc.exe|whoami", r"D:\dl", "deadbeef"]
+        );
+
+        let batch_err = build_post_download_command_args(
+            r"C:\Tools\hook.bat %N",
+            "Movie &calc.exe|whoami",
+            r"D:\dl\Movie",
+            r"D:\dl",
+            "deadbeef",
+            "Video",
+            &[],
+        )
+        .expect_err("batch script must reject shell metacharacters in placeholder");
+        assert!(batch_err.to_string().contains("metacharacter"));
+
+        let batch_ok = build_post_download_command_args(
+            r"C:\Tools\hook.cmd %N %D",
+            "Ubuntu 24.04",
+            r"D:\dl\Ubuntu",
+            r"D:\dl",
+            "deadbeef",
+            "Linux",
+            &[],
+        )
+        .expect("safe args to batch script allowed");
+        assert_eq!(batch_ok.0, r"C:\Tools\hook.cmd");
+        assert_eq!(batch_ok.1, vec!["Ubuntu 24.04", r"D:\dl"]);
+    }
+
+    #[test]
+    fn extract_zip_rejects_symlink_and_compression_ratio_bomb() {
+        let dir = make_temp_dir("zip_symlink");
+        let sym_zip = dir.join("symlink.zip");
+        {
+            let f = File::create(&sym_zip).expect("create sym zip");
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.add_symlink("link.txt", "/etc/passwd", opts).unwrap();
+            zw.finish().unwrap();
+        }
+        let err = extract_zip_archive(&sym_zip).expect_err("must reject zip symlink");
+        assert!(err.to_string().contains("symlink"));
+
+        let bomb_zip = dir.join("bomb.zip");
+        {
+            let f = File::create(&bomb_zip).expect("create bomb zip");
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zw.start_file("zeros.bin", opts).unwrap();
+            let zeros = vec![0u8; 11 * 1024 * 1024];
+            zw.write_all(&zeros).unwrap();
+            zw.finish().unwrap();
+        }
+        let bomb_err = extract_zip_archive(&bomb_zip).expect_err("must reject high ratio zip bomb");
+        assert!(bomb_err.to_string().contains("compression ratio"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_7z_list_output_blocks_links_traversal_and_limits() {
+        let clean = "----------\nPath = dir/file.txt\nSize = 100\nPacked Size = 50\nMode = -rw-r--r--\n";
+        assert!(validate_7z_list_output(clean).is_ok());
+
+        let traversal = "----------\nPath = dir/../../evil.txt\nSize = 10\n";
+        assert!(validate_7z_list_output(traversal).is_err());
+
+        let symlink = "----------\nPath = link\nSize = 0\nMode = lrwxrwxrwx\nSymbolic Link = target\n";
+        assert!(validate_7z_list_output(symlink).is_err());
+
+        let hardlink = "----------\nPath = hlink\nSize = 0\nHard Link = target\n";
+        assert!(validate_7z_list_output(hardlink).is_err());
+    }
+
+    #[test]
+    fn rss_store_bak_recovery_and_atomic_save() {
+        let dir = make_temp_dir("rss_bak");
+        let path = dir.join("rss.json");
+        let mut store = RssStore::default();
+        store.seen_guids.push("guid-1".to_string());
+        save_rss_store_to(&path, &store).expect("save initial rss");
+
+        store.seen_guids.push("guid-2".to_string());
+        save_rss_store_to(&path, &store).expect("save updated rss");
+        assert!(append_suffix(&path, ".bak").is_file());
+
+        fs::write(&path, "{corrupt json").expect("corrupt primary");
+        let recovered = load_rss_store_from(&path);
+        assert_eq!(recovered.seen_guids, vec!["guid-1".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

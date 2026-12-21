@@ -277,6 +277,10 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const mobileCardRefs = new WeakMap();
+  let stormReducedMotionMq = null;
+  let stormReducedMotionBound = false;
+  let stormDrops = null;
 
   function tr(key, fallback) {
     const lang = window.STORM_CURRENT_LANG || "en";
@@ -458,37 +462,93 @@
   }
 
   // Storm Canvas animation (for theme-storm)
-  function startStormCanvas() {
-    if (state.stormAnimId) return;
-    const canvas = $("storm-canvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const drops = Array.from({ length: 48 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      len: 12 + Math.random() * 18,
-      spd: 0.008 + Math.random() * 0.012
-    }));
-
-    function frame() {
-      const w = (canvas.width = window.innerWidth);
-      const h = (canvas.height = window.innerHeight);
-      ctx.clearRect(0, 0, w, h);
-      ctx.strokeStyle = "rgba(148, 197, 255, 0.22)";
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      for (const d of drops) {
-        const px = d.x * w;
-        const py = d.y * h;
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - 3, py + d.len);
+  function drawMobileStormFrame(canvas, ctx, animate) {
+    const w = window.innerWidth || 390;
+    const h = window.innerHeight || 844;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (!stormDrops) {
+      stormDrops = Array.from({ length: 48 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        len: 12 + Math.random() * 18,
+        spd: 0.008 + Math.random() * 0.012
+      }));
+    }
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = "rgba(148, 197, 255, 0.22)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (const d of stormDrops) {
+      const px = d.x * w;
+      const py = d.y * h;
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - 3, py + d.len);
+      if (animate) {
         d.y += d.spd;
         if (d.y > 1.05) {
           d.y = -0.05;
           d.x = Math.random();
         }
       }
-      ctx.stroke();
+    }
+    ctx.stroke();
+  }
+
+  function startStormCanvas() {
+    const canvas = $("storm-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    if (!stormReducedMotionMq && window.matchMedia) {
+      stormReducedMotionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    }
+    if (stormReducedMotionMq && !stormReducedMotionBound) {
+      stormReducedMotionBound = true;
+      const onMotionChange = () => {
+        if (!document.body.classList.contains("theme-storm")) return;
+        if (stormReducedMotionMq.matches) {
+          if (state.stormAnimId) {
+            cancelAnimationFrame(state.stormAnimId);
+            state.stormAnimId = null;
+          }
+          drawMobileStormFrame(canvas, ctx, false);
+        } else {
+          startStormCanvas();
+        }
+      };
+      if (typeof stormReducedMotionMq.addEventListener === "function") {
+        stormReducedMotionMq.addEventListener("change", onMotionChange);
+      } else if (typeof stormReducedMotionMq.addListener === "function") {
+        stormReducedMotionMq.addListener(onMotionChange);
+      }
+    }
+
+    if (stormReducedMotionMq && stormReducedMotionMq.matches) {
+      if (state.stormAnimId) {
+        cancelAnimationFrame(state.stormAnimId);
+        state.stormAnimId = null;
+      }
+      drawMobileStormFrame(canvas, ctx, false);
+      return;
+    }
+
+    if (state.stormAnimId) return;
+
+    function frame() {
+      if (!document.body.classList.contains("theme-storm")) {
+        stopStormCanvas();
+        return;
+      }
+      if (stormReducedMotionMq && stormReducedMotionMq.matches) {
+        state.stormAnimId = null;
+        drawMobileStormFrame(canvas, ctx, false);
+        return;
+      }
+      drawMobileStormFrame(canvas, ctx, true);
       state.stormAnimId = requestAnimationFrame(frame);
     }
     state.stormAnimId = requestAnimationFrame(frame);
@@ -529,11 +589,58 @@
     bindEvents();
     applyLanguage(navigator.language?.slice(0, 2) || "en");
 
+    // Extract & immediately scrub #pin=... from URL hash so credentials never remain in URL/logs
+    let hashPin = "";
+    try {
+      const rawHash = window.location.hash || "";
+      if (rawHash) {
+        const hashParams = new URLSearchParams(rawHash.startsWith("#") ? rawHash.slice(1) : rawHash);
+        const pinParam = hashParams.get("pin");
+        if (pinParam) {
+          hashPin = pinParam.trim();
+          if (window.history && typeof window.history.replaceState === "function") {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          } else {
+            window.location.hash = "";
+          }
+        }
+      }
+    } catch (_) {}
+
+    let hashAuthOk = false;
+    if (hashPin) {
+      try {
+        const params = new URLSearchParams();
+        params.set("pin", hashPin);
+        const loginRes = await fetch("/api/v2/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString()
+        });
+        const txt = (await loginRes.text()).trim();
+        if (loginRes.ok && txt === "Ok.") {
+          hashAuthOk = true;
+          state.authEnabled = true;
+          $("btn-logout").classList.remove("hidden");
+          showLoginOverlay(false);
+        }
+      } catch (_) {}
+    }
+
     try {
       const infoRes = await fetch("/api/storm/info", { credentials: "same-origin" });
       if (infoRes.ok) {
         const info = await infoRes.json();
-        if (info.auth_required) {
+        if (info.version) {
+          const titleStr = `STORM TORRENT ${info.version}`;
+          document.title = titleStr;
+          const hdrTitle = document.querySelector(".header-title");
+          if (hdrTitle) hdrTitle.textContent = titleStr;
+          const lgnTitle = document.querySelector(".login-title");
+          if (lgnTitle) lgnTitle.textContent = titleStr;
+        }
+        if (info.auth_required && !hashAuthOk) {
           state.authEnabled = true;
           $("btn-logout").classList.remove("hidden");
           showLoginOverlay(true);
@@ -752,6 +859,80 @@
     }
   }
 
+  function buildMobileCardHtml(t, pct, ratio, badgeCls, fillCls, sizeLabel) {
+    return `
+      <div class="tc-top">
+        <div class="tc-name" data-mf="name">${escapeHtml(t.name)}</div>
+        <span class="${badgeCls}" data-mf="badge">${escapeHtml(localizeTorrentState(t.state, t))}</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill${fillCls}" data-mf="fill" style="transform:scaleX(${ratio})"></div>
+      </div>
+      <div class="tc-meta tabular">
+        <span data-mf="meta1">${pct}% - ${sizeLabel} - R ${Number(t.ratio || 0).toFixed(2)}</span>
+        <span class="tc-speeds">
+          <span class="dl" data-mf="dl">D ${formatSpeed(t.dl_speed_bps)}</span>
+          <span class="ul" data-mf="ul">U ${formatSpeed(t.up_speed_bps)}</span>
+        </span>
+      </div>
+      <div class="tc-meta tabular">
+        <span data-mf="eta">${tr("col_eta")}: ${formatEta(t.eta_secs)}</span>
+        <span data-mf="peers">${tr("col_seeds")}: ${t.seeds_connected} | ${tr("col_peers")}: ${t.peers_connected}</span>
+      </div>`;
+  }
+
+  function getMobileCardRefs(card) {
+    let refs = mobileCardRefs.get(card);
+    if (!refs) {
+      refs = {
+        name: card.querySelector('[data-mf="name"]'),
+        badge: card.querySelector('[data-mf="badge"]'),
+        fill: card.querySelector('[data-mf="fill"]'),
+        meta1: card.querySelector('[data-mf="meta1"]'),
+        dl: card.querySelector('[data-mf="dl"]'),
+        ul: card.querySelector('[data-mf="ul"]'),
+        eta: card.querySelector('[data-mf="eta"]'),
+        peers: card.querySelector('[data-mf="peers"]')
+      };
+      mobileCardRefs.set(card, refs);
+    }
+    return refs;
+  }
+
+  function patchMobileCard(card, t, pct, ratio, badgeCls, fillCls, sizeLabel) {
+    const refs = getMobileCardRefs(card);
+    const nameStr = String(t.name || "");
+    if (refs.name && refs.name.textContent !== nameStr) refs.name.textContent = nameStr;
+
+    const stateLabel = String(localizeTorrentState(t.state, t));
+    if (refs.badge) {
+      if (refs.badge.className !== badgeCls) refs.badge.className = badgeCls;
+      if (refs.badge.textContent !== stateLabel) refs.badge.textContent = stateLabel;
+    }
+
+    if (refs.fill) {
+      const wantFillCls = `progress-fill${fillCls}`;
+      const wantTransform = `scaleX(${ratio})`;
+      if (refs.fill.className !== wantFillCls) refs.fill.className = wantFillCls;
+      if (refs.fill.style.transform !== wantTransform) refs.fill.style.transform = wantTransform;
+    }
+
+    const meta1Str = `${pct}% - ${sizeLabel} - R ${Number(t.ratio || 0).toFixed(2)}`;
+    if (refs.meta1 && refs.meta1.textContent !== meta1Str) refs.meta1.textContent = meta1Str;
+
+    const dlStr = `D ${formatSpeed(t.dl_speed_bps)}`;
+    if (refs.dl && refs.dl.textContent !== dlStr) refs.dl.textContent = dlStr;
+
+    const ulStr = `U ${formatSpeed(t.up_speed_bps)}`;
+    if (refs.ul && refs.ul.textContent !== ulStr) refs.ul.textContent = ulStr;
+
+    const etaStr = `${tr("col_eta")}: ${formatEta(t.eta_secs)}`;
+    if (refs.eta && refs.eta.textContent !== etaStr) refs.eta.textContent = etaStr;
+
+    const peersStr = `${tr("col_seeds")}: ${t.seeds_connected} | ${tr("col_peers")}: ${t.peers_connected}`;
+    if (refs.peers && refs.peers.textContent !== peersStr) refs.peers.textContent = peersStr;
+  }
+
   function renderTorrents() {
     const listEl = $("torrent-list");
     const emptyEl = $("empty-torrents");
@@ -767,44 +948,52 @@
     }
 
     emptyEl.classList.add("hidden");
-    listEl.innerHTML = items
-      .map((t) => {
-        const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
-        const bucket = mapStateBucket(t.state, t);
-        const checking = isTorrentChecking(t);
-        const badgeCls = bucket === "checking"
-          ? "state-badge st-checking state-checking"
-          : bucket === "forced"
-            ? "state-badge st-forced state-forced"
-            : `state-badge st-${bucket}`;
-        const activeProg = bucket !== "error" && isActiveProgressState(t);
-        const fillCls = (bucket === "error" ? " err" : Number(pct) >= 100 ? " done" : "") + (activeProg ? " is-active" : "");
-        const sizeLabel = checking
-          ? `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`
-          : formatBytes(t.size_bytes);
-        return `
-          <article class="torrent-card" data-hash="${escapeHtml(t.hash)}">
-            <div class="tc-top">
-              <div class="tc-name">${escapeHtml(t.name)}</div>
-              <span class="${badgeCls}">${escapeHtml(localizeTorrentState(t.state, t))}</span>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill${fillCls}" style="width:${pct}%"></div>
-            </div>
-            <div class="tc-meta tabular">
-              <span>${pct}% - ${sizeLabel} - R ${Number(t.ratio || 0).toFixed(2)}</span>
-              <span class="tc-speeds">
-                <span class="dl">D ${formatSpeed(t.dl_speed_bps)}</span>
-                <span class="ul">U ${formatSpeed(t.up_speed_bps)}</span>
-              </span>
-            </div>
-            <div class="tc-meta tabular">
-              <span>${tr("col_eta")}: ${formatEta(t.eta_secs)}</span>
-              <span>${tr("col_seeds")}: ${t.seeds_connected} | ${tr("col_peers")}: ${t.peers_connected}</span>
-            </div>
-          </article>`;
-      })
-      .join("");
+    const desiredHashes = new Set(items.map((t) => t.hash));
+    const existingByHash = new Map();
+    const existingChildren = Array.from(listEl.children);
+    for (let i = 0; i < existingChildren.length; i += 1) {
+      const child = existingChildren[i];
+      const h = child.getAttribute("data-hash");
+      if (h && desiredHashes.has(h)) {
+        existingByHash.set(h, child);
+      } else {
+        child.remove();
+      }
+    }
+
+    for (let i = 0; i < items.length; i += 1) {
+      const t = items[i];
+      const pctNum = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+      const pct = pctNum.toFixed(1);
+      const ratio = Math.max(0, Math.min(1, pctNum / 100)).toFixed(4);
+      const bucket = mapStateBucket(t.state, t);
+      const checking = isTorrentChecking(t);
+      const badgeCls = bucket === "checking"
+        ? "state-badge st-checking state-checking"
+        : bucket === "forced"
+          ? "state-badge st-forced state-forced"
+          : `state-badge st-${bucket}`;
+      const activeProg = bucket !== "error" && isActiveProgressState(t);
+      const fillCls = (bucket === "error" ? " err" : pctNum >= 100 ? " done" : "") + (activeProg ? " is-active" : "");
+      const sizeLabel = checking
+        ? `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`
+        : formatBytes(t.size_bytes);
+
+      let card = existingByHash.get(t.hash);
+      if (!card) {
+        card = document.createElement("article");
+        card.className = "torrent-card";
+        card.setAttribute("data-hash", t.hash);
+        card.innerHTML = buildMobileCardHtml(t, pct, ratio, badgeCls, fillCls, sizeLabel);
+      } else {
+        patchMobileCard(card, t, pct, ratio, badgeCls, fillCls, sizeLabel);
+      }
+
+      const curAtI = listEl.children[i];
+      if (curAtI !== card) {
+        listEl.insertBefore(card, curAtI || null);
+      }
+    }
   }
 
   // ============================================================================

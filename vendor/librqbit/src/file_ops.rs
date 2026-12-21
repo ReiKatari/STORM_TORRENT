@@ -360,4 +360,104 @@ impl<'a> FileOps<'a> {
 
         Ok(())
     }
+
+    pub fn write_piece(&self, piece_index: ValidPieceIndex, data: &[u8]) -> anyhow::Result<()> {
+        if cfg!(feature = "_disable_disk_write_net_benchmark") {
+            return Ok(());
+        }
+
+        let piece_length = self.torrent.lengths().piece_length(piece_index) as usize;
+        if data.len() != piece_length {
+            anyhow::bail!(
+                "write_piece(): expected {} bytes for piece {}, got {}",
+                piece_length,
+                piece_index,
+                data.len()
+            );
+        }
+
+        let mut absolute_offset = self.torrent.lengths().piece_offset(piece_index);
+        let mut remaining = data;
+
+        for (file_idx, file_info) in self.file_infos.iter().enumerate() {
+            let file_len = file_info.len;
+            if absolute_offset >= file_len {
+                absolute_offset -= file_len;
+                continue;
+            }
+
+            let file_remaining_len = file_len - absolute_offset;
+            let to_write: usize =
+                std::cmp::min(remaining.len() as u64, file_remaining_len).try_into()?;
+
+            if !file_info.attrs.padding && to_write > 0 {
+                self.files
+                    .pwrite_all(file_idx, absolute_offset, &remaining[..to_write])
+                    .with_context(|| {
+                        format!(
+                            "error writing piece {} to file {} (\"{:?}\")",
+                            piece_index, file_idx, file_info.relative_filename
+                        )
+                    })?;
+            }
+
+            remaining = &remaining[to_write..];
+            if remaining.is_empty() {
+                break;
+            }
+            absolute_offset = 0;
+        }
+
+        if !remaining.is_empty() {
+            anyhow::bail!(
+                "write_piece(): {} trailing bytes for piece {} after iterating files",
+                remaining.len(),
+                piece_index
+            );
+        }
+
+        Ok(())
+    }
+
+    pub fn check_piece_bytes(&self, piece_index: ValidPieceIndex, data: &[u8]) -> anyhow::Result<bool> {
+        if cfg!(feature = "_disable_disk_write_net_benchmark") {
+            return Ok(true);
+        }
+
+        let piece_length = self.torrent.lengths().piece_length(piece_index) as usize;
+        if data.len() != piece_length {
+            anyhow::bail!(
+                "check_piece_bytes(): expected {} bytes for piece {}, got {}",
+                piece_length,
+                piece_index,
+                data.len()
+            );
+        }
+
+        let mut h = Sha1::new();
+        h.update(data);
+
+        match self
+            .torrent
+            .info()
+            .compare_hash(piece_index.get(), h.finish())
+        {
+            Some(true) => {
+                trace!("piece={} in-memory hash matches", piece_index);
+                Ok(true)
+            }
+            Some(false) => {
+                let absolute_offset = self.torrent.lengths().piece_offset(piece_index);
+                warn!(
+                    piece_length,
+                    absolute_offset, "the piece={} hash does not match", piece_index
+                );
+                Ok(false)
+            }
+            None => {
+                warn!("compare_hash() did not find the piece");
+                anyhow::bail!("compare_hash() did not find the piece");
+            }
+        }
+    }
 }

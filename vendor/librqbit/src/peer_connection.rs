@@ -116,6 +116,20 @@ pub(crate) async fn with_timeout<T>(
     fut.await
 }
 
+fn is_small_control_message(msg: &Message<'_>) -> bool {
+    matches!(
+        msg,
+        Message::Request(_)
+            | Message::Have(_)
+            | Message::Cancel(_)
+            | Message::Interested
+            | Message::NotInterested
+            | Message::Choke
+            | Message::Unchoke
+            | Message::KeepAlive
+    )
+}
+
 struct ManagePeerArgs {
     handshake_supports_extended: bool,
     read_buf: ReadBuf,
@@ -349,36 +363,39 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             trace!("sent unchoke");
 
             let mut broadcast_closed = false;
+            let mut pending_req: Option<WriterRequest> = None;
 
             loop {
-                let req = loop {
-                    break tokio::select! {
-                        r = have_broadcast.recv(), if !broadcast_closed => match r {
-                            Ok(id) => {
-                                if self.handler.should_transmit_have(id) {
-                                     WriterRequest::Message(Message::Have(id.get()))
-                                } else {
+                let req = if let Some(req) = pending_req.take() {
+                    req
+                } else {
+                    loop {
+                        break tokio::select! {
+                            r = have_broadcast.recv(), if !broadcast_closed => match r {
+                                Ok(id) => {
+                                    if self.handler.should_transmit_have(id) {
+                                         WriterRequest::Message(Message::Have(id.get()))
+                                    } else {
+                                        continue
+                                    }
+                                },
+                                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                    broadcast_closed = true;
+                                    debug!("broadcast channel closed, will not poll it anymore");
                                     continue
+                                },
+                                _ => continue
+                            },
+                            r = timeout(keep_alive_interval, outgoing_chan.recv()) => match r {
+                                Ok(Some(msg)) => msg,
+                                Ok(None) => {
+                                    return Err(Error::TorrentIsNotLive);
                                 }
-                            },
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                                broadcast_closed = true;
-                                debug!("broadcast channel closed, will not poll it anymore");
-                                continue
-                            },
-                            _ => continue
-                        },
-                        r = timeout(keep_alive_interval, outgoing_chan.recv()) => match r {
-                            Ok(Some(msg)) => msg,
-                            Ok(None) => {
-                                return Err(Error::TorrentIsNotLive);
+                                Err(_) => WriterRequest::Message(Message::KeepAlive),
                             }
-                            Err(_) => WriterRequest::Message(Message::KeepAlive),
-                        }
-                    };
+                        };
+                    }
                 };
-
-                tokio::task::yield_now().await;
 
                 let mut uploaded_add = None;
 
@@ -392,7 +409,40 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                 };
 
                 let len = match req {
-                    WriterRequest::Message(msg) => msg.serialize(&mut *write_buf, ext_msg_ids)?,
+                    WriterRequest::Message(msg) => {
+                        let is_small = is_small_control_message(&msg);
+                        let mut total_len = msg.serialize(&mut *write_buf, ext_msg_ids)?;
+                        if is_small {
+                            let mut coalesced = 0usize;
+                            while coalesced < 64 && total_len + 256 < write_buf.len() {
+                                match outgoing_chan.try_recv() {
+                                    Ok(WriterRequest::Message(next_msg))
+                                        if is_small_control_message(&next_msg) =>
+                                    {
+                                        match next_msg
+                                            .serialize(&mut write_buf[total_len..], ext_msg_ids)
+                                        {
+                                            Ok(n) => {
+                                                total_len += n;
+                                                coalesced += 1;
+                                            }
+                                            Err(_) => {
+                                                pending_req =
+                                                    Some(WriterRequest::Message(next_msg));
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    Ok(next) => {
+                                        pending_req = Some(next);
+                                        break;
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                        }
+                        total_len
+                    }
                     WriterRequest::UtMetadata(utm) => {
                         Message::Extended(ExtendedMessage::UtMetadata(utm.as_borrowed()))
                             .serialize(&mut *write_buf, ext_msg_ids)?
@@ -476,11 +526,16 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         };
 
         let reader = async move {
+            let mut msgs_since_yield: u32 = 0;
             loop {
                 let message = read_buf.read_message(&mut read, rwtimeout).await?;
                 trace!("received: {:?}", &message);
 
-                tokio::task::yield_now().await;
+                msgs_since_yield += 1;
+                if msgs_since_yield >= 32 {
+                    msgs_since_yield = 0;
+                    tokio::task::yield_now().await;
+                }
 
                 if let Message::Extended(ExtendedMessage::Handshake(h)) = &message {
                     *extended_handshake_ref.write() = Some(h.peer_extended_messages());

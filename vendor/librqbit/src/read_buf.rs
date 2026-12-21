@@ -10,7 +10,7 @@ use peer_binary_protocol::{Handshake, Message, MessageDeserializeError};
 use tokio::io::AsyncReadExt;
 
 // This should be greater than MAX_MSG_LEN
-const BUFLEN: usize = 0x8000; // 32kb
+const BUFLEN: usize = 0x40000; // 256kb
 
 /// A ringbuffer for reading bittorrent messages from socket.
 /// Messages may thus span 2 slices (notably, Piece message and UtMetadata messages), which is reflected in their contents.
@@ -41,7 +41,10 @@ macro_rules! as_slices {
 impl ReadBuf {
     pub fn new() -> Self {
         Self {
-            buf: Box::new([0u8; BUFLEN]),
+            buf: vec![0u8; BUFLEN]
+                .into_boxed_slice()
+                .try_into()
+                .expect("BUFLEN"),
             start: 0,
             len: 0,
         }
@@ -105,11 +108,14 @@ impl ReadBuf {
         // This should be so rare that it's not worth writing complex in-place code.
         // See the source in VecDequeue::make_contiguous to see how involved it would be
         // otherwise.
-        let mut new = [0u8; BUFLEN];
+        let mut new: Box<[u8; BUFLEN]> = vec![0u8; BUFLEN]
+            .into_boxed_slice()
+            .try_into()
+            .expect("BUFLEN");
         let (first, second) = as_slices!(self);
         new[..first.len()].copy_from_slice(first);
         new[first.len()..first.len() + second.len()].copy_from_slice(second);
-        *self.buf = new;
+        self.buf = new;
         self.start = 0;
         Ok(())
     }
@@ -297,7 +303,7 @@ mod tests {
         assert_eq!(b.start, 0);
         assert_eq!(&b.buf[..100], &[42u8; 100]);
         assert_eq!(&b.buf[100..300], &[43u8; 200]);
-        assert_eq!(&b.buf[300..], &[0u8; BUFLEN - 300]);
+        assert_eq!(&b.buf[300..], vec![0u8; BUFLEN - 300].as_slice());
     }
 
     #[test]

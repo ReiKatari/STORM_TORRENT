@@ -150,6 +150,7 @@ pub struct Session {
     _disable_upload: bool,
     pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
+    pub piece_write_cache_bytes: Option<usize>,
     client_name_and_version: String,
 }
 
@@ -486,6 +487,10 @@ pub struct SessionOptions {
     /// Override the client name and version used in User-Agent headers and
     /// peer extended handshakes. Defaults to "rqbit X.Y.Z".
     pub client_name_and_version: Option<String>,
+
+    /// Maximum RAM in bytes for the per-torrent piece write cache.
+    /// Defaults to 128 MiB when None; Some(0) disables the RAM cache.
+    pub piece_write_cache_bytes: Option<usize>,
 }
 
 impl Default for SessionOptions {
@@ -514,6 +519,7 @@ impl Default for SessionOptions {
             disable_local_service_discovery: false,
             ipv4_only: false,
             client_name_and_version: None,
+            piece_write_cache_bytes: None,
         }
     }
 }
@@ -687,7 +693,7 @@ impl Session {
                 }
             }
 
-            const DEFAULT_BLOCKING_THREADS_IF_NOT_SET: usize = 8;
+            const DEFAULT_BLOCKING_THREADS_IF_NOT_SET: usize = 32;
             let spawner = BlockingSpawner::new(
                 opts.runtime_worker_threads
                     .unwrap_or(DEFAULT_BLOCKING_THREADS_IF_NOT_SET),
@@ -812,6 +818,7 @@ impl Session {
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,
                 peer_limit: opts.peer_limit,
+                piece_write_cache_bytes: opts.piece_write_cache_bytes,
                 client_name_and_version,
 
                 #[cfg(feature = "disable-upload")]
@@ -1369,6 +1376,7 @@ impl Session {
                     ratelimits: opts.ratelimits,
                     initial_peers: opts.initial_peers.clone().unwrap_or_default(),
                     peer_limit: opts.peer_limit.or(self.peer_limit),
+                    piece_write_cache_bytes: self.piece_write_cache_bytes,
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },

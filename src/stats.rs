@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::Local;
@@ -18,6 +19,8 @@ use crate::storage;
 
 const MAX_DAILY_DAYS: usize = 30;
 const DEFAULT_FLUSH_INTERVAL_SECS: u64 = 30;
+
+static STATS_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 pub struct StatsStore {
     path: PathBuf,
@@ -48,27 +51,14 @@ impl StatsStore {
     }
 
     pub fn save(&mut self) -> Result<(), String> {
-        let mut persisted = self.data.clone();
-        persisted.by_category.clear();
-        prune_daily_entries(&mut persisted.daily);
-
-        let bak = append_suffix(&self.path, ".bak");
-        if let Ok(existing) = fs::read(&self.path) {
-            if serde_json::from_slice::<LifetimeStats>(&existing).is_ok() {
-                let _ = write_bytes_atomic(&bak, &existing);
-            }
-        }
-
-        let json = serde_json::to_string_pretty(&persisted)
-            .map_err(|e| format!("Failed to serialize stats JSON: {e}"))?;
-        write_bytes_atomic(&self.path, json.as_bytes())?;
-        if !bak.exists() {
-            let _ = write_bytes_atomic(&bak, json.as_bytes());
-        }
-
+        save_stats_to(&self.path, &self.data)?;
         self.dirty = false;
         self.last_flush = Instant::now();
         Ok(())
+    }
+
+    pub fn flush(&mut self) -> Result<(), String> {
+        self.save()
     }
 
     pub fn flush_if_due(&mut self) -> Result<bool, String> {
@@ -94,7 +84,17 @@ impl StatsStore {
         let today = Local::now().format("%Y-%m-%d").to_string();
         self.record_tick_for_date(&today, dl_delta_bytes, up_delta_bytes, dl_bps, up_bps, active);
         if self.dirty && self.last_flush.elapsed() >= self.flush_interval {
-            let _ = self.save();
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                let path = self.path.clone();
+                let snapshot = self.data.clone();
+                self.dirty = false;
+                self.last_flush = Instant::now();
+                handle.spawn_blocking(move || {
+                    let _ = save_stats_to(&path, &snapshot);
+                });
+            } else {
+                let _ = self.save();
+            }
         }
     }
 
@@ -214,6 +214,30 @@ fn prune_daily_entries(daily: &mut Vec<DailyStatEntry>) {
         merged.drain(0..excess);
     }
     *daily = merged;
+}
+
+fn save_stats_to(path: &Path, data: &LifetimeStats) -> Result<(), String> {
+    let lock = STATS_IO_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut persisted = data.clone();
+    persisted.by_category.clear();
+    prune_daily_entries(&mut persisted.daily);
+
+    let bak = append_suffix(path, ".bak");
+    if let Ok(existing) = fs::read(path) {
+        if serde_json::from_slice::<LifetimeStats>(&existing).is_ok() {
+            let _ = write_bytes_atomic(&bak, &existing);
+        }
+    }
+
+    let json = serde_json::to_string_pretty(&persisted)
+        .map_err(|e| format!("Failed to serialize stats JSON: {e}"))?;
+    write_bytes_atomic(path, json.as_bytes())?;
+    if !bak.exists() {
+        let _ = write_bytes_atomic(&bak, json.as_bytes());
+    }
+    Ok(())
 }
 
 fn load_stats_file_with_fallback(path: &Path) -> LifetimeStats {
@@ -473,5 +497,32 @@ mod tests {
         let reloaded = StatsStore::load_from_path(path);
         assert_eq!(reloaded.snapshot(&[]).total_downloaded_bytes, 0);
         assert_eq!(reloaded.snapshot(&[]).total_sessions, 1);
+    }
+
+    #[tokio::test]
+    async fn stats_record_tick_offloads_flush_under_tokio_and_flush_is_sync() {
+        let dir = TempDirGuard::new("async_tick");
+        let path = dir.0.join("stats.json");
+
+        let mut store = StatsStore::load_from_path(path.clone());
+        store.flush_interval = Duration::ZERO;
+        store.record_tick(4096, 1024, 10_000, 2_000, true);
+        assert!(!store.is_dirty());
+
+        // Wait briefly for the spawned blocking write to land on disk
+        for _ in 0..40 {
+            if path.is_file() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(path.is_file());
+
+        store.record_tick(512, 256, 10_000, 2_000, false);
+        store.flush().expect("synchronous flush");
+        assert!(!store.is_dirty());
+
+        let reloaded = StatsStore::load_from_path(path);
+        assert_eq!(reloaded.snapshot(&[]).total_downloaded_bytes, 4608);
     }
 }

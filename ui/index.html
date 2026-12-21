@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 2.2.1</title>
+  <title>STORM TORRENT 2.3.0</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -1044,7 +1044,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 2.2.1</span>
+        <span class="title-text" id="titleText">STORM TORRENT 2.3.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1062,7 +1062,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">2.2.1</span>
+          <span id="updatePillText">2.3.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -1351,6 +1351,14 @@
                 </svg>
                 <span id="lblBtnOpenStats">Статистика</span>
               </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnTaskSnapshots" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v12"/>
+                  <path d="M7 10l5 5 5-5"/>
+                  <rect x="3" y="17" width="18" height="4" rx="1"/>
+                </svg>
+                <span data-i18n="snap_toolbar_btn">Снимки задач</span>
+              </button>
             </div>
 
             <div class="toolbar-group">
@@ -1576,6 +1584,14 @@
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
                   </svg>
                   <span data-i18n="add_magnet">Добавить Magnet</span>
+                </button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnEmptyRestoreTasks" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <polyline points="3 3 3 8 8 8"/>
+                    <path d="M12 7v5l3 2"/>
+                  </svg>
+                  <span data-i18n="snap_empty_restore_btn">Восстановить из снимка задач</span>
                 </button>
               </div>
               <div class="home-quick-links" id="homeQuickLinks">
@@ -2871,6 +2887,38 @@
 
           <div class="settings-box">
             <div class="sys-status-row">
+              <span class="sys-status-title" data-i18n="perf_section_title">Производительность сети и дискового кэша</span>
+            </div>
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" data-i18n="perf_request_window">Окно запросов блоков (в частях)</label>
+                <select class="storm-select" id="setMaxRequestWindow">
+                  <option value="128">128</option>
+                  <option value="256">256</option>
+                  <option value="512">512</option>
+                  <option value="1024">1024</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="perf_write_cache">Размер кэша записи на диск (в мегабайтах)</label>
+                <select class="storm-select" id="setWriteCacheMib">
+                  <option value="0">0</option>
+                  <option value="32">32</option>
+                  <option value="64">64</option>
+                  <option value="128">128</option>
+                  <option value="256">256</option>
+                  <option value="512">512</option>
+                </select>
+              </div>
+            </div>
+            <div class="throughput-preset-row">
+              <span class="card-sub" data-i18n="perf_hint">Увеличенное окно запросов и дисковый кэш ускоряют загрузку на гигабитных каналах и накопителях.</span>
+              <button class="btn-3d btn-primary btn-sm" id="btnApplyTurboProfile" type="button" data-i18n="perf_turbo_btn">Применить турбо-профиль</button>
+            </div>
+          </div>
+
+          <div class="settings-box">
+            <div class="sys-status-row">
               <span class="sys-status-title" id="lblVpnBindTitle">Привязка к интерфейсу и VPN Kill Switch</span>
               <span class="pill-tag" id="badgeVpnInterfaceLive">-</span>
             </div>
@@ -3004,6 +3052,11 @@
               <label class="form-label" id="lblWebPin">Быстрый мобильный PIN-код</label>
               <input class="storm-input" id="setWebPin" type="password" autocomplete="new-password"/>
             </div>
+          </div>
+
+          <div class="throughput-preset-row">
+            <span class="security-status-badge is-safe" id="lanSecurityBadge" data-i18n="sec_lan_protected">Доступ из локальной сети защищён авторизацией.</span>
+            <button class="btn-3d btn-ghost btn-sm" id="btnGenerateWebPin" type="button" data-i18n="sec_generate_pin_btn">Сгенерировать PIN-код</button>
           </div>
 
           <div class="qr-card">
@@ -3208,9 +3261,49 @@
             </div>
           </div>
 
+          <div class="settings-box">
+            <div class="sys-status-row">
+              <div class="sys-status-meta">
+                <span class="sys-status-title" data-i18n="snap_settings_title">Автоматические снимки списка задач</span>
+                <span class="sys-status-desc" data-i18n="snap_settings_desc">Регулярное резервное копирование списка задач для защиты при переносе дисков или сбоях системы.</span>
+              </div>
+              <div class="backup-actions-row">
+                <button class="btn-3d btn-primary btn-sm" id="btnSettingsExportTasks" type="button" data-i18n="snap_export_btn">Экспортировать снимок</button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnSettingsRestoreTasks" type="button" data-i18n="snap_tab_restore">Восстановление</button>
+              </div>
+            </div>
+            <div class="settings-grid">
+              <label class="toggle-label">
+                <input type="checkbox" id="setAutoSnapEnabled"/>
+                <span data-i18n="snap_auto_enable">Включить автоматическое создание снимков</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setAutoSnapOnExit"/>
+                <span data-i18n="snap_auto_on_exit">Создавать снимок при выходе из программы</span>
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="snap_auto_dir">Папка хранения снимков</label>
+              <div class="folder-picker-row">
+                <input class="storm-input" id="setAutoSnapDir" type="text"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnPickAutoSnapDir" type="button" data-i18n="snap_browse_btn">Обзор...</button>
+              </div>
+            </div>
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" data-i18n="snap_auto_interval_hours">Интервал создания снимков (в часах)</label>
+                <input class="storm-input" id="setAutoSnapIntervalHours" type="number" min="1" max="720"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="snap_auto_keep">Количество хранимых снимков</label>
+                <input class="storm-input" id="setAutoSnapKeep" type="number" min="1" max="200"/>
+              </div>
+            </div>
+          </div>
+
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.2.1</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.3.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -3404,7 +3497,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.2.1"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.3.0"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -3688,6 +3781,103 @@
           </div>
         </div>
         <button class="btn-3d btn-primary" data-close-modal="statsModal" type="button" data-i18n="btn_done">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Task List Snapshot Modal -->
+  <div class="modal-backdrop hidden" id="taskSnapshotModal">
+    <div class="modal-card snapshot-modal-dialog">
+      <div class="modal-head">
+        <h3 class="modal-title" data-i18n="snap_modal_title">Снимки списка задач</h3>
+        <button class="btn-icon-sm" data-close-modal="taskSnapshotModal" type="button" aria-label="Close">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-body-scroll" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="snapshot-tabs" id="snapshotTabs">
+          <button class="snapshot-tab active" id="btnSnapTabExport" data-snap-tab="export" type="button" data-i18n="snap_tab_export">Экспорт снимка</button>
+          <button class="snapshot-tab" id="btnSnapTabRestore" data-snap-tab="restore" type="button" data-i18n="snap_tab_restore">Восстановление</button>
+        </div>
+
+        <div id="snapPaneExport" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card-sub" data-i18n="snap_export_desc">Сохраните переносимый снимок списка задач, путей сохранения, категорий, тегов и данных возобновления.</div>
+          <div class="snapshot-summary-grid" id="snapExportSummary"></div>
+          <div class="snapshot-options-row">
+            <label class="toggle-label">
+              <input type="checkbox" id="snapExportBitv" checked/>
+              <span data-i18n="snap_include_bitv">Включать данные BitV (метаданные торрента и состояние фрагментов)</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="snapExportCatTags" checked/>
+              <span data-i18n="snap_include_cat_tags">Включать категории и теги</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="snapExportOnlySelected"/>
+              <span id="lblSnapExportOnlySelected" data-i18n="snap_only_selected">Только выбранные задачи</span>
+            </label>
+          </div>
+          <div class="toolbar-group" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <span class="card-sub" id="snapExportResult"></span>
+            <button class="btn-3d btn-primary" id="btnSnapDoExport" type="button" data-i18n="snap_export_btn">Экспортировать снимок</button>
+          </div>
+        </div>
+
+        <div class="hidden" id="snapPaneRestore" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card-sub" data-i18n="snap_restore_desc">Выберите файл снимка для предпросмотра задач, переназначения папок и избирательного восстановления.</div>
+          <div class="toolbar-group" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <button class="btn-3d btn-primary btn-sm" id="btnSnapPickFile" type="button" data-i18n="snap_pick_file_btn">Выбрать файл снимка</button>
+            <span class="card-sub mono" id="snapPickedFilePath"></span>
+          </div>
+          <div class="snapshot-summary-grid hidden" id="snapRestoreSummary"></div>
+          <div class="hidden" id="snapRootsSection" style="display:flex;flex-direction:column;gap:6px;">
+            <span class="form-label" data-i18n="snap_roots_title">Корневые папки сохранения</span>
+            <div class="snapshot-root-list" id="snapRootsContainer"></div>
+          </div>
+          <div class="hidden" id="snapRestoreOptionsSection" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" data-i18n="snap_dup_mode">Обработка дубликатов</label>
+                <select class="storm-select" id="snapDupMode">
+                  <option value="skip" data-i18n="snap_dup_skip">Пропускать существующие задачи</option>
+                  <option value="merge_meta" data-i18n="snap_dup_merge">Объединять категории, теги и трекеры</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="snap_start_mode">Состояние запуска после восстановления</label>
+                <select class="storm-select" id="snapStartMode">
+                  <option value="paused" data-i18n="snap_start_paused">Добавить на паузе (для проверки путей)</option>
+                  <option value="original" data-i18n="snap_start_original">Восстановить исходное состояние</option>
+                </select>
+              </div>
+            </div>
+            <div class="snapshot-options-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="snapRestoreFastresume" checked/>
+                <span data-i18n="snap_restore_fastresume">Восстанавливать данные быстрого возобновления</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="snapRestoreCatTags" checked/>
+                <span data-i18n="snap_restore_cat_tags">Восстанавливать категории и теги</span>
+              </label>
+            </div>
+            <div class="toolbar-group" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <input class="storm-input" id="snapTaskSearch" type="text" style="flex:1 1 220px;min-width:180px;"/>
+              <div class="toolbar-group">
+                <button class="btn-3d btn-ghost btn-sm" id="btnSnapSelectAll" type="button" data-i18n="snap_select_all">Выбрать все</button>
+                <button class="btn-3d btn-ghost btn-sm" id="btnSnapSelectNone" type="button" data-i18n="snap_select_none">Снять выбор</button>
+              </div>
+            </div>
+            <div class="snapshot-task-list" id="snapTaskList"></div>
+            <div class="toolbar-group" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <span class="card-sub" id="snapRestoreResult"></span>
+              <button class="btn-3d btn-primary" id="btnSnapDoRestore" type="button" data-i18n="snap_restore_btn">Восстановить выбранные задачи</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-ghost" data-close-modal="taskSnapshotModal" type="button" data-i18n="btn_done">Готово</button>
       </div>
     </div>
   </div>

@@ -85,6 +85,8 @@ impl ListenerOptions {
         utp_opts.cancellation_token = cancellation_token.clone();
         utp_opts.parent_span = parent_span;
         utp_opts.dont_wait_for_lastack = true;
+        utp_opts.disable_nagle = true;
+        utp_opts.max_live_vsocks = std::num::NonZeroUsize::new(256);
 
         let mut listen_addr = if self.ipv4_only {
             if self.listen_addr.is_ipv6() && self.listen_addr.ip().is_unspecified() {
@@ -190,6 +192,7 @@ impl Accept for TcpListener {
         ),
     )> {
         let (stream, addr) = self.accept().await.context("error accepting TCP")?;
+        crate::stream_connect::tune_tcp_stream(&stream);
         let (read, write) = stream.into_split();
         Ok((addr, (read, write)))
     }

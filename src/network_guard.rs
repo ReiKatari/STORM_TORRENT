@@ -23,6 +23,8 @@ use crate::models::{AppSettings, NetworkInterfaceInfo, PortCheckResult};
 
 const IF_OPER_STATUS_UP_VAL: i32 = 1;
 const MAX_TRACKERS_PER_LIST: usize = 200;
+const MAX_TRACKER_LIST_BYTES: usize = 5 * 1024 * 1024;
+const MAX_LOCAL_BLOCKLIST_BYTES: u64 = 128 * 1024 * 1024;
 
 const VPN_KEYWORDS: &[&str] = &[
     "vpn",
@@ -413,10 +415,23 @@ pub fn normalize_blocklist_url(raw: &str) -> Option<String> {
     Url::from_file_path(abs_path).ok().map(|u| u.to_string())
 }
 
+/// Returns `true` if `path` refers to a Windows UNC or NT UNC namespace path.
+pub fn is_unc_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.starts_with(r"\??\unc\")
+        || lower.starts_with(r"\\?\unc\")
+        || lower.starts_with("/??/unc/")
+        || lower.starts_with("//?/unc/")
+}
+
 /// Counts non-empty, non-comment entries in a local blocklist file for UI display.
 pub fn count_local_blocklist_entries(raw: &str) -> Option<usize> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || is_unc_path(trimmed) {
         return None;
     }
 
@@ -431,7 +446,16 @@ pub fn count_local_blocklist_entries(raw: &str) -> Option<usize> {
         PathBuf::from(trimmed)
     };
 
+    if path.to_str().map(is_unc_path).unwrap_or(false) {
+        return None;
+    }
+
     let file = File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_LOCAL_BLOCKLIST_BYTES {
+        return None;
+    }
+
     let mut reader = BufReader::new(file);
     let mut line = String::new();
     let mut count = 0usize;
@@ -668,14 +692,34 @@ pub async fn fetch_tracker_list(client: &reqwest::Client, url: &str) -> anyhow::
         anyhow::bail!("Tracker list URL must use http:// or https://");
     }
 
-    let response = client
+    let mut response = client
         .get(trimmed)
         .timeout(Duration::from_secs(15))
         .send()
         .await?
         .error_for_status()?;
 
-    let body = response.text().await?;
+    if let Some(len) = response.content_length() {
+        if len > MAX_TRACKER_LIST_BYTES as u64 {
+            anyhow::bail!("Tracker list exceeds maximum size limit ({len} bytes)");
+        }
+    }
+
+    let prealloc = response
+        .content_length()
+        .map(|n| (n as usize).min(MAX_TRACKER_LIST_BYTES).min(256 * 1024))
+        .unwrap_or(0);
+    let mut buf = Vec::with_capacity(prealloc);
+    while let Some(chunk) = response.chunk().await? {
+        if buf.len().saturating_add(chunk.len()) > MAX_TRACKER_LIST_BYTES {
+            anyhow::bail!(
+                "Tracker list exceeds maximum size limit ({MAX_TRACKER_LIST_BYTES} bytes)"
+            );
+        }
+        buf.extend_from_slice(&chunk);
+    }
+
+    let body = String::from_utf8_lossy(&buf);
     Ok(parse_tracker_list_text(&body))
 }
 
@@ -840,5 +884,16 @@ mod tests {
 
         let err = rt.block_on(fetch_tracker_list(&client, "ftp://example.com/trackers.txt"));
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn test_is_unc_path() {
+        assert!(is_unc_path(r"\\server\share\list.txt"));
+        assert!(is_unc_path("//server/share/list.txt"));
+        assert!(is_unc_path(r"\??\UNC\server\share\list.txt"));
+        assert!(is_unc_path(r"\\?\UNC\server\share\list.txt"));
+        assert!(!is_unc_path(r"C:\blocklists\list.p2p"));
+        assert!(!is_unc_path("file:///C:/blocklists/list.p2p"));
+        assert_eq!(count_local_blocklist_entries(r"\\server\share\list.txt"), None);
     }
 }

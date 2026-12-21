@@ -473,6 +473,47 @@ impl TorrentStorage for StormTorrentStorage {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn try_mark_file_sparse(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn DeviceIoControl(
+            hDevice: *mut std::ffi::c_void,
+            dwIoControlCode: u32,
+            lpInBuffer: *const std::ffi::c_void,
+            nInBufferSize: u32,
+            lpOutBuffer: *mut std::ffi::c_void,
+            nOutBufferSize: u32,
+            lpBytesReturned: *mut u32,
+            lpOverlapped: *mut std::ffi::c_void,
+        ) -> i32;
+    }
+
+    let mut bytes_returned: u32 = 0;
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut bytes_returned,
+            std::ptr::null_mut(),
+        )
+    };
+    ok != 0
+}
+
+#[cfg(not(windows))]
+pub(crate) fn try_mark_file_sparse(_file: &File) -> bool {
+    false
+}
+
 struct FlatFileSlot {
     full_path: PathBuf,
     is_padding: bool,
@@ -502,7 +543,10 @@ impl FlatFileSlot {
         Ok(self.fd.read().unwrap_or_else(|e| e.into_inner()))
     }
 
-    fn open_for_write(&self) -> anyhow::Result<std::sync::RwLockReadGuard<'_, Option<File>>> {
+    fn open_for_write(
+        &self,
+        preallocate: bool,
+    ) -> anyhow::Result<std::sync::RwLockReadGuard<'_, Option<File>>> {
         {
             let guard = self.fd.read().unwrap_or_else(|e| e.into_inner());
             if guard.is_some() {
@@ -522,6 +566,9 @@ impl FlatFileSlot {
                 .write(true)
                 .open(&lp)
                 .with_context(|| format!("error opening {:?} for write", self.full_path))?;
+            if !preallocate {
+                let _ = try_mark_file_sparse(&f);
+            }
             *wguard = Some(f);
         }
         drop(wguard);
@@ -672,9 +719,41 @@ impl TorrentStorage for FlatFilesystemStorage {
         if slot.is_padding {
             return Ok(());
         }
-        let guard = slot.open_for_write()?;
+        let guard = slot.open_for_write(self.preallocate)?;
         let file = guard.as_ref().context("file closed")?;
         file_pwrite_all(file, offset, buf)
+    }
+
+    fn pwrite_all_vectored(
+        &self,
+        file_id: usize,
+        offset: u64,
+        bufs: [IoSlice<'_>; 2],
+    ) -> anyhow::Result<usize> {
+        let total = bufs[0].len() + bufs[1].len();
+        if bufs[1].is_empty() {
+            self.pwrite_all(file_id, offset, &bufs[0])?;
+            return Ok(total);
+        }
+        let slot = self.slots.get(file_id).context("no such file")?;
+        if slot.is_padding {
+            return Ok(total);
+        }
+        let guard = slot.open_for_write(self.preallocate)?;
+        let file = guard.as_ref().context("file closed")?;
+        if total <= 32768 {
+            let mut stack_buf = [0u8; 32768];
+            let b0 = bufs[0].len();
+            stack_buf[..b0].copy_from_slice(&bufs[0]);
+            stack_buf[b0..total].copy_from_slice(&bufs[1]);
+            file_pwrite_all(file, offset, &stack_buf[..total])?;
+        } else {
+            let mut heap_buf = Vec::with_capacity(total);
+            heap_buf.extend_from_slice(&bufs[0]);
+            heap_buf.extend_from_slice(&bufs[1]);
+            file_pwrite_all(file, offset, &heap_buf)?;
+        }
+        Ok(total)
     }
 
     fn remove_file(&self, file_id: usize, filename: &Path) -> anyhow::Result<()> {
@@ -685,14 +764,22 @@ impl TorrentStorage for FlatFilesystemStorage {
             let _ = slot.fd.write().unwrap_or_else(|e| e.into_inner()).take();
             slot.full_path.clone()
         } else {
-            let rel_name = if self.flatten_files {
-                filename
-                    .file_name()
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| filename.to_path_buf())
-            } else {
-                filename.to_path_buf()
+            let raw = filename.to_string_lossy();
+            let Some(safe_rel) = sanitize_relative_file_path(&raw) else {
+                return Ok(());
             };
+            let rel_name = if self.flatten_files {
+                safe_rel
+                    .file_name()
+                    .filter(|n| !n.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or(safe_rel)
+            } else {
+                safe_rel
+            };
+            if rel_name.as_os_str().is_empty() {
+                return Ok(());
+            }
             self.output_folder.join(rel_name)
         };
         let lp = storage::to_long_path(&target);
@@ -707,7 +794,14 @@ impl TorrentStorage for FlatFilesystemStorage {
         if path.as_os_str().is_empty() {
             return Ok(());
         }
-        let full = storage::to_long_path(&self.output_folder.join(path));
+        let raw = path.to_string_lossy();
+        let Some(safe_rel) = sanitize_relative_file_path(&raw) else {
+            return Ok(());
+        };
+        if safe_rel.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let full = storage::to_long_path(&self.output_folder.join(safe_rel));
         if !full.is_dir() {
             return Ok(());
         }
@@ -731,7 +825,7 @@ impl TorrentStorage for FlatFilesystemStorage {
                 return Ok(());
             }
         }
-        let guard = slot.open_for_write()?;
+        let guard = slot.open_for_write(self.preallocate)?;
         let file = guard.as_ref().context("file closed")?;
         file.set_len(length)?;
         Ok(())
@@ -926,5 +1020,181 @@ mod tests {
         drop(prealloc_store);
         drop(store);
         let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn pwrite_all_vectored_coalesces_split_slices_and_handles_padding() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_vectored_write_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_tmp);
+        std::fs::create_dir_all(&base_tmp).unwrap();
+
+        let mut store = FlatFilesystemStorage::new_with_options(
+            base_tmp.clone(),
+            false,
+            HashMap::new(),
+            false,
+        );
+        let entries = [
+            (Path::new("vectored.bin"), false),
+            (Path::new("pad.bin"), true),
+        ];
+        store.init_from_entries(&entries).unwrap();
+
+        // Single slice fast path (second empty)
+        let n0 = store
+            .pwrite_all_vectored(0, 0, [IoSlice::new(b"HEAD-"), IoSlice::new(b"")])
+            .unwrap();
+        assert_eq!(n0, 5);
+
+        // Split slice <= 32768 (stack coalesced path)
+        let n1 = store
+            .pwrite_all_vectored(0, 5, [IoSlice::new(b"hello "), IoSlice::new(b"world!")])
+            .unwrap();
+        assert_eq!(n1, 12);
+
+        // Split slice > 32768 (heap coalesced path)
+        let big_a = vec![0xAAu8; 20_000];
+        let big_b = vec![0xBBu8; 20_000];
+        let n2 = store
+            .pwrite_all_vectored(0, 17, [IoSlice::new(&big_a), IoSlice::new(&big_b)])
+            .unwrap();
+        assert_eq!(n2, 40_000);
+
+        let mut out = vec![0u8; 40_017];
+        store.pread_exact(0, 0, &mut out).unwrap();
+        assert_eq!(&out[..17], b"HEAD-hello world!");
+        assert!(out[17..20_017].iter().all(|&b| b == 0xAA));
+        assert!(out[20_017..].iter().all(|&b| b == 0xBB));
+
+        // Padding slot returns Ok(total) without creating file
+        let npad = store
+            .pwrite_all_vectored(1, 0, [IoSlice::new(b"abc"), IoSlice::new(b"def")])
+            .unwrap();
+        assert_eq!(npad, 6);
+        assert!(!base_tmp.join("pad.bin").exists());
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sparse_file_is_marked_when_not_preallocated() {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x0200;
+
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_sparse_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_tmp);
+        std::fs::create_dir_all(&base_tmp).unwrap();
+
+        let mut sparse_store = FlatFilesystemStorage::new_with_options(
+            base_tmp.clone(),
+            false,
+            HashMap::new(),
+            false,
+        );
+        sparse_store
+            .init_from_entries(&[(Path::new("sparse.bin"), false)])
+            .unwrap();
+        sparse_store.pwrite_all(0, 1024 * 1024, b"tail").unwrap();
+
+        let probe_path = base_tmp.join("probe.bin");
+        let probe_file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&probe_path)
+            .unwrap();
+        let fs_supports_sparse = try_mark_file_sparse(&probe_file);
+        drop(probe_file);
+
+        if fs_supports_sparse {
+            let sparse_attrs = std::fs::metadata(base_tmp.join("sparse.bin"))
+                .unwrap()
+                .file_attributes();
+            assert_ne!(sparse_attrs & FILE_ATTRIBUTE_SPARSE_FILE, 0);
+        }
+
+        let mut prealloc_store = FlatFilesystemStorage::new_with_options(
+            base_tmp.clone(),
+            false,
+            HashMap::new(),
+            true,
+        );
+        prealloc_store
+            .init_from_entries(&[(Path::new("dense.bin"), false)])
+            .unwrap();
+        prealloc_store.pwrite_all(0, 0, b"dense").unwrap();
+        let dense_attrs = std::fs::metadata(base_tmp.join("dense.bin"))
+            .unwrap()
+            .file_attributes();
+        assert_eq!(dense_attrs & FILE_ATTRIBUTE_SPARSE_FILE, 0);
+
+        drop(prealloc_store);
+        drop(sparse_store);
+        let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn remove_file_and_dir_reject_path_traversal() {
+        let root_tmp = std::env::temp_dir().join(format!(
+            "storm_traversal_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root_tmp);
+        let out_dir = root_tmp.join("output");
+        let outside_dir = root_tmp.join("outside_dir");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        let outside_file = root_tmp.join("outside.txt");
+        std::fs::write(&outside_file, b"keep me").unwrap();
+
+        let inside_sub = out_dir.join("sub");
+        std::fs::create_dir_all(&inside_sub).unwrap();
+        let inside_file = inside_sub.join("ok.txt");
+        std::fs::write(&inside_file, b"bye").unwrap();
+
+        let store = FlatFilesystemStorage::new_with_options(
+            out_dir.clone(),
+            false,
+            HashMap::new(),
+            false,
+        );
+
+        // Fallback path in remove_file (slot 99 does not exist) must reject traversal
+        store
+            .remove_file(99, Path::new("../outside.txt"))
+            .unwrap();
+        store
+            .remove_file(99, Path::new(r"..\outside.txt"))
+            .unwrap();
+        store.remove_file(99, Path::new("/outside.txt")).unwrap();
+        store.remove_file(99, Path::new("")).unwrap();
+        assert!(outside_file.exists());
+
+        // remove_directory_if_empty must reject traversal and root escapes
+        store
+            .remove_directory_if_empty(Path::new("../outside_dir"))
+            .unwrap();
+        store
+            .remove_directory_if_empty(Path::new("/outside_dir"))
+            .unwrap();
+        store.remove_directory_if_empty(Path::new(".")).unwrap();
+        assert!(outside_dir.exists());
+
+        // Valid relative paths inside output_folder still work
+        store.remove_file(99, Path::new("sub/ok.txt")).unwrap();
+        assert!(!inside_file.exists());
+        store.remove_directory_if_empty(Path::new("sub")).unwrap();
+        assert!(!inside_sub.exists());
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&root_tmp);
     }
 }

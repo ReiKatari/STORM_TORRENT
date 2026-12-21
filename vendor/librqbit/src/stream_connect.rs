@@ -12,6 +12,13 @@ use crate::{
     vectored_traits::AsyncReadVectoredIntoCompat,
 };
 
+pub(crate) fn tune_tcp_stream(stream: &tokio::net::TcpStream) {
+    let _ = stream.set_nodelay(true);
+    let sock = socket2::SockRef::from(stream);
+    let _ = sock.set_recv_buffer_size(2 * 1024 * 1024);
+    let _ = sock.set_send_buffer_size(1024 * 1024);
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum ConnectionKind {
     #[serde(rename = "tcp")]
@@ -246,6 +253,7 @@ impl StreamConnector {
                 return Ok(None);
             }
             let conn = self.tcp_connect(addr).await?;
+            tune_tcp_stream(&conn);
             debug!(?addr, "connected over TCP");
             Ok::<_, librqbit_dualstack_sockets::Error>(Some(conn))
         };

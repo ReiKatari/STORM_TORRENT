@@ -144,15 +144,12 @@ impl PieceTracker {
 
         // Then check naturally ordered queued pieces
         // Note: iter_queued_pieces only returns pieces in queue_pieces (not in-flight)
-        let queued: Vec<_> = self
+        let queued_piece = self
             .chunks
             .iter_queued_pieces(req.file_priorities, req.file_infos)
-            .collect();
-
-        for piece in queued {
-            if (req.peer_has_piece)(piece) {
-                return self.reserve_piece(piece, req.peer);
-            }
+            .find(|&piece| (req.peer_has_piece)(piece));
+        if let Some(piece) = queued_piece {
+            return self.reserve_piece(piece, req.peer);
         }
 
         // 3. Try steal with 3x threshold (moderately slow peer)
@@ -243,7 +240,16 @@ impl PieceTracker {
     ///
     /// Moves all pieces owned by the peer from IN_FLIGHT back to QUEUED.
     /// Returns the number of pieces released.
+    #[allow(dead_code)]
     pub fn release_pieces_owned_by(&mut self, peer: PeerHandle) -> usize {
+        self.release_pieces_owned_by_collecting(peer).len()
+    }
+
+    /// Release all pieces owned by a peer (on peer death) and return their indices.
+    pub(crate) fn release_pieces_owned_by_collecting(
+        &mut self,
+        peer: PeerHandle,
+    ) -> Vec<ValidPieceIndex> {
         // Collect pieces to release (can't modify while iterating)
         let pieces_to_release: Vec<_> = self
             .inflight
@@ -252,12 +258,11 @@ impl PieceTracker {
             .map(|(p, _)| *p)
             .collect();
 
-        let count = pieces_to_release.len();
-        for piece in pieces_to_release {
+        for &piece in &pieces_to_release {
             self.inflight.remove(&piece);
             self.chunks.mark_piece_broken_if_not_have(piece);
         }
-        count
+        pieces_to_release
     }
 
     // === QUERIES ===

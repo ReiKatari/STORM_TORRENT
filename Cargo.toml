@@ -1,6 +1,6 @@
 [package]
 name = "storm-torrent"
-version = "2.2.1"
+version = "2.3.0"
 edition = "2021"
 description = "STORM TORRENT - Modern BitTorrent client for Windows"
 
@@ -9,7 +9,7 @@ name = "storm_torrent"
 path = "src/main.rs"
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true

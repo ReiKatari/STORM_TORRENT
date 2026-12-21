@@ -507,7 +507,7 @@ body.theme-day .top-header {
   white-space: nowrap;
   box-sizing: border-box;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .filter-chip.active {
@@ -593,10 +593,14 @@ body.theme-day .progress-track {
 .progress-fill {
   position: relative;
   overflow: hidden;
+  width: 100%;
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--cyan));
-  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
 }
 
 .progress-fill.is-active::after {
@@ -1468,6 +1472,13 @@ body.theme-day .bottom-nav {
   color: #fda4af;
 }
 
+.toast.is-closing {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
 /* =====================================================================
    STORM TORRENT 2.0.0 - MOBILE PIECE MAP & SHEET POLISH
    ===================================================================== */
@@ -1571,21 +1582,19 @@ body.theme-day .minerva-error-box.is-err {
 
 @keyframes stormStateCheckingPulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.34);
-    filter: brightness(1);
+    opacity: 0.25;
   }
   50% {
-    box-shadow: 0 0 10px 1px rgba(56, 189, 248, 0.34);
-    filter: brightness(1.08);
+    opacity: 0.92;
   }
 }
 
 @keyframes stormForcedGlow {
   0%, 100% {
-    box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.34);
+    opacity: 0.30;
   }
   50% {
-    box-shadow: 0 0 14px rgba(245, 158, 11, 0.42);
+    opacity: 0.95;
   }
 }
 
@@ -1604,6 +1613,22 @@ body.theme-day .minerva-error-box.is-err {
 
 .modal-card {
   animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-backdrop.is-closing,
+.sheet-backdrop.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.modal-backdrop.is-closing .modal-dialog,
+.modal-backdrop.is-closing .modal-card,
+.sheet-backdrop.is-closing .bottom-sheet {
+  opacity: 0;
+  transform: scale(0.97) translateY(8px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
 }
 
 .mobile-stats-grid {
@@ -1647,6 +1672,7 @@ body.theme-day .mobile-stat-box {
 .state-checking,
 .state-badge.state-checking,
 .st-checking {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1656,14 +1682,28 @@ body.theme-day .mobile-stat-box {
   line-height: 1.15;
   background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(56, 189, 248, 0.20));
   border-color: rgba(245, 158, 11, 0.56);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.24);
   color: #fcd34d;
   font-variant-numeric: tabular-nums;
+}
+
+.state-checking::before,
+.state-badge.state-checking::before,
+.st-checking::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 10px 1px rgba(56, 189, 248, 0.34), inset 0 0 0 1px rgba(245, 158, 11, 0.45);
+  will-change: opacity;
   animation: stormStateCheckingPulse 1.8s ease-in-out infinite;
 }
 
 .state-forced,
 .state-badge.state-forced,
 .st-forced {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1673,7 +1713,20 @@ body.theme-day .mobile-stat-box {
   line-height: 1.15;
   background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.28), rgba(245, 158, 11, 0.24));
   border-color: rgba(245, 158, 11, 0.62);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.28);
   color: #fde68a;
+}
+
+.state-forced::before,
+.state-badge.state-forced::before,
+.st-forced::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.42), 0 0 8px rgba(var(--accent-rgb), 0.34);
+  will-change: opacity;
   animation: stormForcedGlow 2.4s ease-in-out infinite;
 }
 

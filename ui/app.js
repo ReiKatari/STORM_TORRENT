@@ -720,6 +720,55 @@
   let stormRafId = null;
   let stormParticles = [];
   let stormTime = 0;
+  let stormReducedMotionMq = null;
+  let stormReducedMotionBound = false;
+
+  // Task Snapshot modal state
+  let activeSnapTab = "export";
+  let currentSnapPreview = null;
+  let snapSelectedHashes = new Set();
+  let snapPathRemaps = [];
+  let snapTaskFilter = "";
+
+  // Cached DOM refs for cards/rows
+  const cardRefsMap = new WeakMap();
+  const rowRefsMap = new WeakMap();
+
+  function progressRatio(pct) {
+    return Math.max(0, Math.min(1, (Number(pct) || 0) / 100)).toFixed(4);
+  }
+
+  function closeModalAnimated(elOrId) {
+    const modal = typeof elOrId === "string" ? document.getElementById(elOrId) : elOrId;
+    if (!modal || modal.classList.contains("hidden") || modal.classList.contains("is-closing")) return;
+    const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      modal.classList.remove("is-closing");
+      modal.classList.add("hidden");
+      return;
+    }
+    modal.classList.add("is-closing");
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      modal.removeEventListener("transitionend", onEnd);
+      modal.removeEventListener("animationend", onEnd);
+      modal.classList.remove("is-closing");
+      modal.classList.add("hidden");
+    };
+    const onEnd = (ev) => {
+      if (
+        ev.target === modal ||
+        (ev.target && ev.target.classList && (ev.target.classList.contains("modal-card") || ev.target.classList.contains("modal-dialog")))
+      ) {
+        finish();
+      }
+    };
+    modal.addEventListener("transitionend", onEnd);
+    modal.addEventListener("animationend", onEnd);
+    setTimeout(finish, 180);
+  }
 
   function currentLang() {
     return (appState && appState.settings && appState.settings.language) || window.STORM_CURRENT_LANG || "ru";
@@ -764,7 +813,10 @@
   function trEx(key) {
     const lang = currentLang();
     const bucket = lang === "ru" ? EXTRA_TEXT.ru : EXTRA_TEXT.en;
-    return bucket[key] || EXTRA_TEXT.en[key] || key;
+    if (bucket && bucket[key]) return bucket[key];
+    const shared = tr(key, "");
+    if (shared && shared !== key) return shared;
+    return (EXTRA_TEXT.en && EXTRA_TEXT.en[key]) || key;
   }
 
   function inferMinervaErrorCode(errorCode, rawFallback) {
@@ -1746,6 +1798,7 @@
     const backdrop = document.getElementById(backdropId);
     if (!backdrop) return;
     restoreModalSize(backdropId);
+    backdrop.classList.remove("is-closing");
     backdrop.classList.remove("hidden");
     const card = backdrop.querySelector(".modal-card");
     requestAnimationFrame(() => clampModalCardToViewport(card));
@@ -1996,51 +2049,41 @@
     }
   }
 
-  function startStormCanvas() {
-    if (stormRafId !== null) return;
-    const canvas = document.getElementById("storm-canvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  function drawStormFrame(canvas, ctx, animate) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    ensureStormParticles(w, h);
+    if (animate) stormTime += 0.012;
 
-    const tick = () => {
-      if (!document.body.classList.contains("theme-storm")) {
-        stopStormCanvas();
-        return;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle aurora wave bands
+    for (let b = 0; b < 2; b += 1) {
+      const yBase = h * (0.28 + b * 0.32);
+      const grad = ctx.createLinearGradient(0, yBase - 120, w, yBase + 120);
+      grad.addColorStop(0, "rgba(56, 189, 248, 0.03)");
+      grad.addColorStop(0.5, b === 0 ? "rgba(139, 92, 246, 0.09)" : "rgba(16, 185, 129, 0.06)");
+      grad.addColorStop(1, "rgba(56, 189, 248, 0.02)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let x = 0; x <= w; x += 64) {
+        const y = yBase + Math.sin(x * 0.004 + stormTime + b * 1.8) * 34 + Math.cos(x * 0.009 - stormTime * 0.7) * 16;
+        ctx.lineTo(x, y);
       }
-      const w = window.innerWidth || 1280;
-      const h = window.innerHeight || 720;
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      ensureStormParticles(w, h);
-      stormTime += 0.012;
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+    }
 
-      ctx.clearRect(0, 0, w, h);
-
-      // Subtle aurora wave bands
-      for (let b = 0; b < 2; b += 1) {
-        const yBase = h * (0.28 + b * 0.32);
-        const grad = ctx.createLinearGradient(0, yBase - 120, w, yBase + 120);
-        grad.addColorStop(0, "rgba(56, 189, 248, 0.03)");
-        grad.addColorStop(0.5, b === 0 ? "rgba(139, 92, 246, 0.09)" : "rgba(16, 185, 129, 0.06)");
-        grad.addColorStop(1, "rgba(56, 189, 248, 0.02)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += 64) {
-          const y = yBase + Math.sin(x * 0.004 + stormTime + b * 1.8) * 34 + Math.cos(x * 0.009 - stormTime * 0.7) * 16;
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Drifting electric particles
-      for (let i = 0; i < stormParticles.length; i += 1) {
-        const p = stormParticles[i];
+    // Drifting electric particles
+    for (let i = 0; i < stormParticles.length; i += 1) {
+      const p = stormParticles[i];
+      if (animate) {
         p.x += p.vx;
         p.y += p.vy;
         if (p.x > w + 10) p.x = -10;
@@ -2048,12 +2091,66 @@
           p.y = -10;
           p.x = Math.random() * w;
         }
-        ctx.fillStyle = `rgba(147, 197, 253, ${p.alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
       }
+      ctx.fillStyle = `rgba(147, 197, 253, ${p.alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 
+  function startStormCanvas() {
+    const canvas = document.getElementById("storm-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    if (!stormReducedMotionMq && window.matchMedia) {
+      stormReducedMotionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    }
+    if (stormReducedMotionMq && !stormReducedMotionBound) {
+      stormReducedMotionBound = true;
+      const onMotionChange = () => {
+        if (!document.body.classList.contains("theme-storm")) return;
+        if (stormReducedMotionMq.matches) {
+          if (stormRafId !== null) {
+            cancelAnimationFrame(stormRafId);
+            stormRafId = null;
+          }
+          drawStormFrame(canvas, ctx, false);
+        } else {
+          startStormCanvas();
+        }
+      };
+      if (typeof stormReducedMotionMq.addEventListener === "function") {
+        stormReducedMotionMq.addEventListener("change", onMotionChange);
+      } else if (typeof stormReducedMotionMq.addListener === "function") {
+        stormReducedMotionMq.addListener(onMotionChange);
+      }
+    }
+
+    if (stormReducedMotionMq && stormReducedMotionMq.matches) {
+      if (stormRafId !== null) {
+        cancelAnimationFrame(stormRafId);
+        stormRafId = null;
+      }
+      drawStormFrame(canvas, ctx, false);
+      return;
+    }
+
+    if (stormRafId !== null) return;
+
+    const tick = () => {
+      if (!document.body.classList.contains("theme-storm")) {
+        stopStormCanvas();
+        return;
+      }
+      if (stormReducedMotionMq && stormReducedMotionMq.matches) {
+        stormRafId = null;
+        drawStormFrame(canvas, ctx, false);
+        return;
+      }
+      drawStormFrame(canvas, ctx, true);
       stormRafId = requestAnimationFrame(tick);
     };
 
@@ -2594,6 +2691,8 @@
     if (detFilterInp) detFilterInp.placeholder = tr("filter_files_placeholder");
     const sideNewTagInp = document.getElementById("inpSidebarNewTag");
     if (sideNewTagInp) sideNewTagInp.placeholder = tr("new_tag_placeholder");
+    const snapSearchInp = document.getElementById("snapTaskSearch");
+    if (snapSearchInp) snapSearchInp.placeholder = tr("snap_tasks_filter");
 
     const titleMap = [
       ["btnTitleAltSpeed", "speed_limit_toggle"],
@@ -2775,7 +2874,8 @@
       ["lblStatsDailyTitle", "statsDailyChart"],
       ["lblStatsCategoriesTitle", "statsByCategory"],
       ["btnResetLifetimeStats", "statsResetBtn"],
-      ["lblStatsResetConfirm", "statsResetConfirm"]
+      ["lblStatsResetConfirm", "statsResetConfirm"],
+      ["ctxSetCategory", "changeCategory"]
     ];
     for (let i = 0; i < v13Map.length; i += 1) {
       const el = document.getElementById(v13Map[i][0]);
@@ -2795,7 +2895,6 @@
       ["lblDetailLimits", "detail_limits"],
       ["ctxCopyHash", "copy_hash"],
       ["ctxRename", "rename"],
-      ["ctxSetCategory", "changeCategory"],
       ["ctxAddTag", "edit_tags"],
       ["ctxBoostTrackers", "boost_trackers"],
       ["lblCategoryModalTitle", "create_category"],
@@ -2862,6 +2961,14 @@
     updateAddSelectedStats();
     updateAddRomSavingsBadge();
     renderVirtualFiles();
+    updateLanSecurityBadge();
+    const snapModal = document.getElementById("taskSnapshotModal");
+    if (snapModal && !snapModal.classList.contains("hidden")) {
+      renderSnapshotExportSummary();
+      if (currentSnapPreview) {
+        renderSnapshotPreview(currentSnapPreview);
+      }
+    }
   }
 
   function updateSettingsPatch(patch) {
@@ -2936,7 +3043,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.2.1";
+    const ver = appState.version || "2.3.0";
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -3577,7 +3684,7 @@
 
       <div class="torrent-progress-row">
         <div class="torrent-progress-track">
-          <div class="torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="width:${pct.toFixed(1)}%;"></div>
+          <div class="torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="transform:scaleX(${progressRatio(pct)});"></div>
         </div>
         <span class="torrent-pct-label" data-field="progress-pct">${pct.toFixed(1)}%</span>
       </div>
@@ -3606,60 +3713,107 @@
       </div>`;
   }
 
-  function patchTextField(root, field, value) {
-    const el = root.querySelector(`[data-field="${field}"]`);
+  function setTextIfChanged(el, value) {
     if (el && el.textContent !== value) el.textContent = value;
-    return el;
+  }
+
+  function getCardRefs(cardEl) {
+    let refs = cardRefsMap.get(cardEl);
+    if (!refs) {
+      refs = {
+        name: cardEl.querySelector('[data-field="name"]'),
+        size: cardEl.querySelector('[data-field="size"]'),
+        tags: cardEl.querySelector('[data-field="tags"]'),
+        state: cardEl.querySelector('[data-field="state"]'),
+        toggleBtn: cardEl.querySelector('[data-field="toggle-btn"]'),
+        fill: cardEl.querySelector('[data-field="progress-fill"]'),
+        pct: cardEl.querySelector('[data-field="progress-pct"]'),
+        dl: cardEl.querySelector('[data-field="dl"]'),
+        ul: cardEl.querySelector('[data-field="ul"]'),
+        eta: cardEl.querySelector('[data-field="eta"]'),
+        peers: cardEl.querySelector('[data-field="peers"]'),
+        ratio: cardEl.querySelector('[data-field="ratio"]')
+      };
+      cardRefsMap.set(cardEl, refs);
+    }
+    return refs;
+  }
+
+  function getRowRefs(rowEl) {
+    let refs = rowRefsMap.get(rowEl);
+    if (!refs) {
+      refs = {
+        name: rowEl.querySelector('[data-field="name"]'),
+        size: rowEl.querySelector('[data-field="size"]'),
+        remaining: rowEl.querySelector('[data-field="remaining"]'),
+        fill: rowEl.querySelector('[data-field="progress-fill"]'),
+        pct: rowEl.querySelector('[data-field="progress-pct"]'),
+        state: rowEl.querySelector('[data-field="state"]'),
+        dl: rowEl.querySelector('[data-field="dl"]'),
+        ul: rowEl.querySelector('[data-field="ul"]'),
+        avg_speed: rowEl.querySelector('[data-field="avg_speed"]'),
+        eta: rowEl.querySelector('[data-field="eta"]'),
+        peers: rowEl.querySelector('[data-field="peers"]'),
+        availability: rowEl.querySelector('[data-field="availability"]'),
+        ratio: rowEl.querySelector('[data-field="ratio"]'),
+        catBtn: rowEl.querySelector("[data-inline-cat]"),
+        category: rowEl.querySelector('[data-field="category"]'),
+        added_on: rowEl.querySelector('[data-field="added_on"]'),
+        save_path: rowEl.querySelector('[data-field="save_path"]'),
+        toggleBtn: rowEl.querySelector('[data-field="toggle-btn"]')
+      };
+      rowRefsMap.set(rowEl, refs);
+    }
+    return refs;
   }
 
   function patchTorrentCard(cardEl, t) {
+    const refs = getCardRefs(cardEl);
     const badge = getTorrentStateBadge(t);
     const bucket = badge.bucket;
     const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
     const pctStr = `${pct.toFixed(1)}%`;
+    const scaleStr = `scaleX(${progressRatio(pct)})`;
     const paused = isTorrentPaused(t);
     const activeProg = isActiveProgressState(t);
 
-    const nameEl = patchTextField(cardEl, "name", String(t.name || ""));
-    if (nameEl && nameEl.title !== String(t.name || "")) nameEl.title = String(t.name || "");
+    const nameStr = String(t.name || "");
+    setTextIfChanged(refs.name, nameStr);
+    if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
 
-    patchTextField(cardEl, "size", `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`);
+    setTextIfChanged(refs.size, `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`);
 
     const tagsKey = `${t.category || ""}|${(t.tags || []).slice(0, 4).join(",")}`;
-    const tagsEl = cardEl.querySelector('[data-field="tags"]');
-    if (tagsEl && tagsEl.dataset.tagsKey !== tagsKey) {
-      tagsEl.dataset.tagsKey = tagsKey;
-      tagsEl.innerHTML = buildTorrentTagsHtml(t);
+    if (refs.tags && refs.tags.dataset.tagsKey !== tagsKey) {
+      refs.tags.dataset.tagsKey = tagsKey;
+      refs.tags.innerHTML = buildTorrentTagsHtml(t);
     }
 
-    const stateEl = cardEl.querySelector('[data-field="state"]');
-    if (stateEl) {
-      if (stateEl.className !== badge.cls) stateEl.className = badge.cls;
-      if (stateEl.textContent !== badge.label) stateEl.textContent = badge.label;
+    if (refs.state) {
+      if (refs.state.className !== badge.cls) refs.state.className = badge.cls;
+      if (refs.state.textContent !== badge.label) refs.state.textContent = badge.label;
     }
 
-    const toggleBtn = cardEl.querySelector('[data-field="toggle-btn"]');
-    if (toggleBtn) {
+    if (refs.toggleBtn) {
       const wantAct = paused ? "resume" : "pause";
-      if (toggleBtn.getAttribute("data-card-act") !== wantAct) {
-        toggleBtn.setAttribute("data-card-act", wantAct);
-        toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
-        toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
+      if (refs.toggleBtn.getAttribute("data-card-act") !== wantAct) {
+        refs.toggleBtn.setAttribute("data-card-act", wantAct);
+        refs.toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
+        refs.toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
       }
     }
 
-    const fillEl = cardEl.querySelector('[data-field="progress-fill"]');
-    if (fillEl) {
+    if (refs.fill) {
       const wantFillCls = `torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}`;
-      if (fillEl.className !== wantFillCls) fillEl.className = wantFillCls;
-      if (fillEl.style.width !== pctStr) fillEl.style.width = pctStr;
+      if (refs.fill.className !== wantFillCls) refs.fill.className = wantFillCls;
+      if (refs.fill.style.transform !== scaleStr) refs.fill.style.transform = scaleStr;
     }
-    patchTextField(cardEl, "progress-pct", pctStr);
-    patchTextField(cardEl, "dl", formatSpeed(t.dl_speed_bps));
-    patchTextField(cardEl, "ul", formatSpeed(t.up_speed_bps));
-    patchTextField(cardEl, "eta", t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
-    patchTextField(cardEl, "peers", `${t.peers_connected || 0} (${t.peers_total || 0}) / ${t.seeds_connected || 0} (${t.seeds_total || 0})`);
-    patchTextField(cardEl, "ratio", (t.ratio || 0).toFixed(2));
+    setTextIfChanged(refs.pct, pctStr);
+    setTextIfChanged(refs.dl, formatSpeed(t.dl_speed_bps));
+    setTextIfChanged(refs.ul, formatSpeed(t.up_speed_bps));
+    setTextIfChanged(refs.eta, t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
+    setTextIfChanged(refs.peers, `${t.peers_connected || 0} (${t.peers_total || 0}) / ${t.seeds_connected || 0} (${t.seeds_total || 0})`);
+    setTextIfChanged(refs.ratio, (t.ratio || 0).toFixed(2));
   }
 
   function tableCellHtml(colId, t, badge, pct, activeProg) {
@@ -3669,7 +3823,7 @@
       case "state":
         return `<td><span class="${badge.cls}" data-field="state">${escapeHtml(badge.label)}</span></td>`;
       case "progress":
-        return `<td><div class="table-progress"><div class="torrent-progress-track"><div class="torrent-progress-fill progress-fill ${badge.bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="width:${pct.toFixed(1)}%;"></div></div><span data-field="progress-pct">${pct.toFixed(1)}%</span></div></td>`;
+        return `<td><div class="table-progress"><div class="torrent-progress-track"><div class="torrent-progress-fill progress-fill ${badge.bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="transform:scaleX(${progressRatio(pct)});"></div></div><span data-field="progress-pct">${pct.toFixed(1)}%</span></div></td>`;
       case "size":
         return `<td class="num" data-field="size">${escapeHtml(formatTableSizeCell(t))}</td>`;
       case "remaining":
@@ -3717,58 +3871,57 @@
   }
 
   function patchTorrentTableRow(rowEl, t) {
+    const refs = getRowRefs(rowEl);
     const badge = getTorrentStateBadge(t);
     const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
     const pctStr = `${pct.toFixed(1)}%`;
+    const scaleStr = `scaleX(${progressRatio(pct)})`;
     const paused = isTorrentPaused(t);
     const activeProg = isActiveProgressState(t);
 
-    if (!rowEl.querySelector(".inline-rename-input") && activeInlineRenameHash !== t.hash) {
-      const nameEl = patchTextField(rowEl, "name", String(t.name || ""));
-      if (nameEl && nameEl.title !== String(t.name || "")) nameEl.title = String(t.name || "");
+    if (activeInlineRenameHash !== t.hash && !rowEl.querySelector(".inline-rename-input")) {
+      const nameStr = String(t.name || "");
+      setTextIfChanged(refs.name, nameStr);
+      if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
     }
-    patchTextField(rowEl, "size", formatTableSizeCell(t));
-    patchTextField(rowEl, "remaining", formatBytes(t.remaining_bytes ?? Math.max(0, (t.size_bytes || 0) - (t.downloaded_bytes || 0))));
+    setTextIfChanged(refs.size, formatTableSizeCell(t));
+    setTextIfChanged(refs.remaining, formatBytes(t.remaining_bytes ?? Math.max(0, (t.size_bytes || 0) - (t.downloaded_bytes || 0))));
 
-    const fillEl = rowEl.querySelector('[data-field="progress-fill"]');
-    if (fillEl) {
+    if (refs.fill) {
       const wantFillCls = `torrent-progress-fill progress-fill ${badge.bucket}${activeProg ? " is-active" : ""}`;
-      if (fillEl.className !== wantFillCls) fillEl.className = wantFillCls;
-      if (fillEl.style.width !== pctStr) fillEl.style.width = pctStr;
+      if (refs.fill.className !== wantFillCls) refs.fill.className = wantFillCls;
+      if (refs.fill.style.transform !== scaleStr) refs.fill.style.transform = scaleStr;
     }
-    patchTextField(rowEl, "progress-pct", pctStr);
+    setTextIfChanged(refs.pct, pctStr);
 
-    const stateEl = rowEl.querySelector('[data-field="state"]');
-    if (stateEl) {
-      if (stateEl.className !== badge.cls) stateEl.className = badge.cls;
-      if (stateEl.textContent !== badge.label) stateEl.textContent = badge.label;
+    if (refs.state) {
+      if (refs.state.className !== badge.cls) refs.state.className = badge.cls;
+      if (refs.state.textContent !== badge.label) refs.state.textContent = badge.label;
     }
 
-    patchTextField(rowEl, "dl", formatSpeed(t.dl_speed_bps));
-    patchTextField(rowEl, "ul", formatSpeed(t.up_speed_bps));
-    patchTextField(rowEl, "avg_speed", formatSpeed(t.avg_dl_speed_bps || 0));
-    patchTextField(rowEl, "eta", t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
-    patchTextField(rowEl, "peers", `${t.seeds_connected || 0} (${t.seeds_total || 0}) / ${t.peers_connected || 0} (${t.peers_total || 0})`);
-    patchTextField(rowEl, "availability", (Number(t.availability) || 0).toFixed(2));
-    patchTextField(rowEl, "ratio", (t.ratio || 0).toFixed(2));
-    const catBtn = rowEl.querySelector("[data-inline-cat]");
+    setTextIfChanged(refs.dl, formatSpeed(t.dl_speed_bps));
+    setTextIfChanged(refs.ul, formatSpeed(t.up_speed_bps));
+    setTextIfChanged(refs.avg_speed, formatSpeed(t.avg_dl_speed_bps || 0));
+    setTextIfChanged(refs.eta, t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
+    setTextIfChanged(refs.peers, `${t.seeds_connected || 0} (${t.seeds_total || 0}) / ${t.peers_connected || 0} (${t.peers_total || 0})`);
+    setTextIfChanged(refs.availability, (Number(t.availability) || 0).toFixed(2));
+    setTextIfChanged(refs.ratio, (t.ratio || 0).toFixed(2));
     const nextCatLbl = t.category || tr("noCategory", "Без категории");
-    if (catBtn) {
-      if (catBtn.textContent !== nextCatLbl) catBtn.textContent = nextCatLbl;
+    if (refs.catBtn) {
+      if (refs.catBtn.textContent !== nextCatLbl) refs.catBtn.textContent = nextCatLbl;
     } else {
-      patchTextField(rowEl, "category", nextCatLbl);
+      setTextIfChanged(refs.category, nextCatLbl);
     }
-    patchTextField(rowEl, "added_on", formatDateTime(t.added_on));
-    const spEl = patchTextField(rowEl, "save_path", t.save_path || "-");
-    if (spEl && spEl.title !== String(t.save_path || "")) spEl.title = String(t.save_path || "");
+    setTextIfChanged(refs.added_on, formatDateTime(t.added_on));
+    setTextIfChanged(refs.save_path, t.save_path || "-");
+    if (refs.save_path && refs.save_path.title !== String(t.save_path || "")) refs.save_path.title = String(t.save_path || "");
 
-    const toggleBtn = rowEl.querySelector('[data-field="toggle-btn"]');
-    if (toggleBtn) {
+    if (refs.toggleBtn) {
       const wantAct = paused ? "resume" : "pause";
-      if (toggleBtn.getAttribute("data-card-act") !== wantAct) {
-        toggleBtn.setAttribute("data-card-act", wantAct);
-        toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
-        toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
+      if (refs.toggleBtn.getAttribute("data-card-act") !== wantAct) {
+        refs.toggleBtn.setAttribute("data-card-act", wantAct);
+        refs.toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
+        refs.toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
       }
     }
   }
@@ -3805,20 +3958,52 @@
     const isMulti = selectedHashes.size > 1;
     const rowClass = (h) => `${selectedHashes.has(h) ? "selected" : ""}${isMulti && selectedHashes.has(h) ? " multi-selected" : ""}`.trim();
 
+    const desiredHashes = new Set(list.map((t) => t.hash));
+
     if (viewMode === "table") {
       cardsEl.classList.add("hidden");
       tableWrapEl.classList.remove("hidden");
       const visibleCols = getEffectiveTableColumns().filter((c) => c.visible);
       const visColsKey = visibleCols.map((c) => c.id).join(",");
       renderTableHeaderIfNeeded(visibleCols);
-      const needFullBuild = lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== viewMode || lastRenderedLang !== lang || lastTableVisibleColsKey !== visColsKey;
+      const needStructuralRebuild = lastRenderedViewMode !== viewMode || lastRenderedLang !== lang || lastTableVisibleColsKey !== visColsKey;
       lastTableVisibleColsKey = visColsKey;
-      if (needFullBuild) {
+      if (needStructuralRebuild) {
         tableBodyEl.innerHTML = list
           .map((t) => `<tr data-hash="${escapeHtml(t.hash)}" class="${rowClass(t.hash)}">${tableRowInnerHtml(t, visibleCols)}</tr>`)
           .join("");
+      } else if (lastRenderedOrderKey !== orderKey) {
+        const existingByHash = new Map();
+        const children = Array.from(tableBodyEl.children);
+        for (let i = 0; i < children.length; i += 1) {
+          const child = children[i];
+          const h = child.getAttribute("data-hash");
+          if (h && desiredHashes.has(h)) {
+            existingByHash.set(h, child);
+          } else {
+            child.remove();
+          }
+        }
+        for (let i = 0; i < list.length; i += 1) {
+          const t = list[i];
+          let row = existingByHash.get(t.hash);
+          if (!row) {
+            row = document.createElement("tr");
+            row.setAttribute("data-hash", t.hash);
+            row.className = rowClass(t.hash);
+            row.innerHTML = tableRowInnerHtml(t, visibleCols);
+          } else {
+            row.classList.toggle("selected", selectedHashes.has(t.hash));
+            row.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
+            patchTorrentTableRow(row, t);
+          }
+          const curAtI = tableBodyEl.children[i];
+          if (curAtI !== row) {
+            tableBodyEl.insertBefore(row, curAtI || null);
+          }
+        }
       } else {
-        const rows = tableBodyEl.querySelectorAll("tr[data-hash]");
+        const rows = tableBodyEl.children;
         for (let i = 0; i < list.length; i += 1) {
           const row = rows[i];
           const t = list[i];
@@ -3832,13 +4017,43 @@
     } else {
       tableWrapEl.classList.add("hidden");
       cardsEl.classList.remove("hidden");
-      const needFullBuild = lastRenderedOrderKey !== orderKey || lastRenderedViewMode !== viewMode || lastRenderedLang !== lang;
-      if (needFullBuild) {
+      const needStructuralRebuild = lastRenderedViewMode !== viewMode || lastRenderedLang !== lang;
+      if (needStructuralRebuild) {
         cardsEl.innerHTML = list
           .map((t) => `<article class="torrent-card ${rowClass(t.hash)}" data-hash="${escapeHtml(t.hash)}">${cardInnerHtml(t)}</article>`)
           .join("");
+      } else if (lastRenderedOrderKey !== orderKey) {
+        const existingByHash = new Map();
+        const children = Array.from(cardsEl.children);
+        for (let i = 0; i < children.length; i += 1) {
+          const child = children[i];
+          const h = child.getAttribute("data-hash");
+          if (h && desiredHashes.has(h)) {
+            existingByHash.set(h, child);
+          } else {
+            child.remove();
+          }
+        }
+        for (let i = 0; i < list.length; i += 1) {
+          const t = list[i];
+          let card = existingByHash.get(t.hash);
+          if (!card) {
+            card = document.createElement("article");
+            card.className = `torrent-card ${rowClass(t.hash)}`.trim();
+            card.setAttribute("data-hash", t.hash);
+            card.innerHTML = cardInnerHtml(t);
+          } else {
+            card.classList.toggle("selected", selectedHashes.has(t.hash));
+            card.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
+            patchTorrentCard(card, t);
+          }
+          const curAtI = cardsEl.children[i];
+          if (curAtI !== card) {
+            cardsEl.insertBefore(card, curAtI || null);
+          }
+        }
       } else {
-        const cards = cardsEl.querySelectorAll(".torrent-card[data-hash]");
+        const cards = cardsEl.children;
         for (let i = 0; i < list.length; i += 1) {
           const card = cards[i];
           const t = list[i];
@@ -3897,6 +4112,9 @@
   }
 
   function renderDetailsDrawer() {
+    const drawer = document.getElementById("detailsDrawer");
+    if (drawer && drawer.classList.contains("collapsed")) return;
+
     const emptyMsg = document.getElementById("detailEmptyMsg");
     const genContent = document.getElementById("detailGeneralContent");
     const titlePill = document.getElementById("detailSelectedTitle");
@@ -3923,7 +4141,7 @@
       const wsList = document.getElementById("detailWebSeedsList");
       if (wsList) wsList.innerHTML = "";
       document.getElementById("detailPeersBody").innerHTML = "";
-      renderLogsTab();
+      if (activeDetailTab === "log") renderLogsTab();
       return;
     }
 
@@ -3935,170 +4153,165 @@
     titlePill.classList.remove("hidden");
     if (titlePill.textContent !== t.name) titlePill.textContent = t.name;
 
-    const piecesStr = `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)} (${formatBytes(t.piece_length || 0)})`;
-    const pieceStatsEl = document.getElementById("detailPieceStats");
-    if (pieceStatsEl && pieceStatsEl.textContent !== piecesStr) pieceStatsEl.textContent = piecesStr;
-
-    const rawMode = (detail && detail.piece_map_mode)
-      || (String(t.state || "").toLowerCase().includes("checking") ? "checking" : "estimated");
-    const modePill = document.getElementById("detailPieceMode");
-    if (modePill) {
-      const modeKey = rawMode === "exact"
-        ? "pieceMapModeExact"
-        : rawMode === "checking"
-          ? "pieceMapModeChecking"
-          : "pieceMapModeEstimated";
-      const modeTxt = tr(modeKey);
-      if (modePill.textContent !== modeTxt) modePill.textContent = modeTxt;
-      const modeCls = `piece-map-mode-pill is-${rawMode}`;
-      if (modePill.className !== modeCls) modePill.className = modeCls;
-    }
-
-    pieceMapState.piecesCompleted = t.pieces_completed || 0;
-    drawPieceMap(
-      document.getElementById("pieceMapCanvas"),
-      detail ? detail.piece_states : [],
-      t.progress || 0,
-      rawMode,
-      t.pieces_count || 0
-    );
-
-    const chkSeq = document.getElementById("chkDetailSequential");
-    const chkFirstLast = document.getElementById("chkDetailFirstLast");
-    if (chkSeq && document.activeElement !== chkSeq) chkSeq.checked = !!t.sequential;
-    if (chkFirstLast && document.activeElement !== chkFirstLast) chkFirstLast.checked = !!t.first_last_piece;
-    const detCatSel = document.getElementById("selDetailCategory");
-    if (detCatSel && document.activeElement !== detCatSel) {
-      const cats = getMergedCategories();
-      const catsKey = cats.map((c) => c.name).join("|");
-      if (detCatSel.dataset.catsKey !== catsKey) {
-        detCatSel.dataset.catsKey = catsKey;
-        detCatSel.innerHTML = `<option value="">${escapeHtml(tr("noCategory", "Без категории"))}</option>` +
-          cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
-      }
-      detCatSel.value = t.category || "";
-      const detDd = dropdownRegistry.get(detCatSel);
-      if (detDd) detDd.sync();
-    }
-
-    const dlInput = document.getElementById("inpDetailDlLimit");
-    const ulInput = document.getElementById("inpDetailUlLimit");
-    if (dlInput && document.activeElement !== dlInput) {
-      dlInput.value = t.dl_limit_bps > 0 ? String(Math.round(t.dl_limit_bps / 1024)) : "0";
-    }
-    if (ulInput && document.activeElement !== ulInput) {
-      ulInput.value = t.up_limit_bps > 0 ? String(Math.round(t.up_limit_bps / 1024)) : "0";
-    }
-
-    // In-place patching for #detailInfoGrid (keeps "Создано в программе" untouched)
-    const kvItems = [
-      ["hash", tr("detail_info_hash"), t.hash],
-      ["save_path", tr("detail_save_path"), t.save_path || "-"],
-      ["size", tr("detail_total_size"), formatBytes(t.size_bytes)],
-      ["downloaded", tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
-      ["uploaded", tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
-      ["ratio", tr("meta_ratio"), (t.ratio || 0).toFixed(3)],
-      ["eta", tr("meta_eta"), t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs)],
-      ["pieces", tr("detail_pieces"), `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)}`],
-      ["created_by", tr("detail_created_by"), (detail && detail.created_by) || "-"],
-      ["comment", tr("detail_comment"), (detail && detail.comment) || "-"]
-    ];
-    const infoGrid = document.getElementById("detailInfoGrid");
     const lang = currentLang();
-    if (lastDetailInfoHash !== t.hash || lastDetailInfoLang !== lang || !infoGrid.querySelector("[data-info-key]")) {
-      lastDetailInfoHash = t.hash;
-      lastDetailInfoLang = lang;
-      infoGrid.innerHTML = kvItems
-        .map(([k, lbl, v]) => `<div class="detail-kv"><span class="detail-k">${escapeHtml(lbl)}</span><span class="detail-v" data-info-key="${escapeHtml(k)}">${escapeHtml(v)}</span></div>`)
-        .join("");
-    } else {
-      for (let i = 0; i < kvItems.length; i += 1) {
-        const [k, , v] = kvItems[i];
-        const vEl = infoGrid.querySelector(`[data-info-key="${k}"]`);
-        const vStr = String(v == null ? "-" : v);
-        if (vEl && vEl.textContent !== vStr) vEl.textContent = vStr;
+
+    if (activeDetailTab === "general") {
+      const piecesStr = `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)} (${formatBytes(t.piece_length || 0)})`;
+      const pieceStatsEl = document.getElementById("detailPieceStats");
+      if (pieceStatsEl && pieceStatsEl.textContent !== piecesStr) pieceStatsEl.textContent = piecesStr;
+
+      const rawMode = (detail && detail.piece_map_mode)
+        || (String(t.state || "").toLowerCase().includes("checking") ? "checking" : "estimated");
+      const modePill = document.getElementById("detailPieceMode");
+      if (modePill) {
+        const modeKey = rawMode === "exact"
+          ? "pieceMapModeExact"
+          : rawMode === "checking"
+            ? "pieceMapModeChecking"
+            : "pieceMapModeEstimated";
+        const modeTxt = tr(modeKey);
+        if (modePill.textContent !== modeTxt) modePill.textContent = modeTxt;
+        const modeCls = `piece-map-mode-pill is-${rawMode}`;
+        if (modePill.className !== modeCls) modePill.className = modeCls;
       }
-    }
 
-    // Files tab - Hierarchical Folder Tree & Flat List with inline rename and in-place patching
-    const files = (detail && detail.files) || [];
-    renderDetailFilesSection(t, files, lang);
+      pieceMapState.piecesCompleted = t.pieces_completed || 0;
+      drawPieceMap(
+        document.getElementById("pieceMapCanvas"),
+        detail ? detail.piece_states : [],
+        t.progress || 0,
+        rawMode,
+        t.pieces_count || 0
+      );
 
-    // Trackers tab with Edit / Remove actions
-    const trackers = (detail && detail.trackers) || [];
-    const trackersKey = `${lang}:${JSON.stringify(trackers)}`;
-    if (trackersKey !== lastDetailTrackersKey) {
-      lastDetailTrackersKey = trackersKey;
-      const tb = document.getElementById("detailTrackersBody");
-      if (trackers.length === 0) {
-        tb.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">${escapeHtml(trEx("no_trackers"))}</td></tr>`;
+      const chkSeq = document.getElementById("chkDetailSequential");
+      const chkFirstLast = document.getElementById("chkDetailFirstLast");
+      if (chkSeq && document.activeElement !== chkSeq) chkSeq.checked = !!t.sequential;
+      if (chkFirstLast && document.activeElement !== chkFirstLast) chkFirstLast.checked = !!t.first_last_piece;
+      const detCatSel = document.getElementById("selDetailCategory");
+      if (detCatSel && document.activeElement !== detCatSel) {
+        const cats = getMergedCategories();
+        const catsKey = cats.map((c) => c.name).join("|");
+        if (detCatSel.dataset.catsKey !== catsKey) {
+          detCatSel.dataset.catsKey = catsKey;
+          detCatSel.innerHTML = `<option value="">${escapeHtml(tr("noCategory", "Без категории"))}</option>` +
+            cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+        }
+        detCatSel.value = t.category || "";
+        const detDd = dropdownRegistry.get(detCatSel);
+        if (detDd) detDd.sync();
+      }
+
+      const dlInput = document.getElementById("inpDetailDlLimit");
+      const ulInput = document.getElementById("inpDetailUlLimit");
+      if (dlInput && document.activeElement !== dlInput) {
+        dlInput.value = t.dl_limit_bps > 0 ? String(Math.round(t.dl_limit_bps / 1024)) : "0";
+      }
+      if (ulInput && document.activeElement !== ulInput) {
+        ulInput.value = t.up_limit_bps > 0 ? String(Math.round(t.up_limit_bps / 1024)) : "0";
+      }
+
+      // In-place patching for #detailInfoGrid (keeps "Создано в программе" untouched)
+      const kvItems = [
+        ["hash", tr("detail_info_hash"), t.hash],
+        ["save_path", tr("detail_save_path"), t.save_path || "-"],
+        ["size", tr("detail_total_size"), formatBytes(t.size_bytes)],
+        ["downloaded", tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
+        ["uploaded", tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
+        ["ratio", tr("meta_ratio"), (t.ratio || 0).toFixed(3)],
+        ["eta", tr("meta_eta"), t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs)],
+        ["pieces", tr("detail_pieces"), `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)}`],
+        ["created_by", tr("detail_created_by"), (detail && detail.created_by) || "-"],
+        ["comment", tr("detail_comment"), (detail && detail.comment) || "-"]
+      ];
+      const infoGrid = document.getElementById("detailInfoGrid");
+      if (lastDetailInfoHash !== t.hash || lastDetailInfoLang !== lang || !infoGrid.querySelector("[data-info-key]")) {
+        lastDetailInfoHash = t.hash;
+        lastDetailInfoLang = lang;
+        infoGrid.innerHTML = kvItems
+          .map(([k, lbl, v]) => `<div class="detail-kv"><span class="detail-k">${escapeHtml(lbl)}</span><span class="detail-v" data-info-key="${escapeHtml(k)}">${escapeHtml(v)}</span></div>`)
+          .join("");
       } else {
-        tb.innerHTML = trackers
-          .map((trItem) => {
-            const st = localizeTrackerStatus(trItem.error ? "error" : trItem.status);
-            const msg = trItem.message || trItem.error || "-";
-            const editable = /^(https?|udp|wss?):\/\//i.test(String(trItem.url || "").trim());
-            const actHtml = editable
-              ? `<div class="tracker-row-actions">
-                  <button class="btn-icon-sm" data-edit-tracker="${escapeHtml(trItem.url)}" type="button" title="${escapeHtml(tr("editBtn", "Изменить"))}">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                  </button>
-                  <button class="btn-icon-sm danger is-danger" data-remove-tracker="${escapeHtml(trItem.url)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
-                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-                  </button>
-                </div>`
-              : "-";
-            return `
+        for (let i = 0; i < kvItems.length; i += 1) {
+          const [k, , v] = kvItems[i];
+          const vEl = infoGrid.querySelector(`[data-info-key="${k}"]`);
+          const vStr = String(v == null ? "-" : v);
+          if (vEl && vEl.textContent !== vStr) vEl.textContent = vStr;
+        }
+      }
+    } else if (activeDetailTab === "files") {
+      const files = (detail && detail.files) || [];
+      renderDetailFilesSection(t, files, lang);
+    } else if (activeDetailTab === "trackers") {
+      const trackers = (detail && detail.trackers) || [];
+      const trackersKey = `${lang}:${JSON.stringify(trackers)}`;
+      if (trackersKey !== lastDetailTrackersKey) {
+        lastDetailTrackersKey = trackersKey;
+        const tb = document.getElementById("detailTrackersBody");
+        if (trackers.length === 0) {
+          tb.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">${escapeHtml(trEx("no_trackers"))}</td></tr>`;
+        } else {
+          tb.innerHTML = trackers
+            .map((trItem) => {
+              const st = localizeTrackerStatus(trItem.error ? "error" : trItem.status);
+              const msg = trItem.message || trItem.error || "-";
+              const editable = /^(https?|udp|wss?):\/\//i.test(String(trItem.url || "").trim());
+              const actHtml = editable
+                ? `<div class="tracker-row-actions">
+                    <button class="btn-icon-sm" data-edit-tracker="${escapeHtml(trItem.url)}" type="button" title="${escapeHtml(tr("editBtn", "Изменить"))}">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    </button>
+                    <button class="btn-icon-sm danger is-danger" data-remove-tracker="${escapeHtml(trItem.url)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                    </button>
+                  </div>`
+                : "-";
+              return `
+                <tr>
+                  <td>${escapeHtml(trItem.url)}</td>
+                  <td><span class="tracker-status-pill is-${escapeHtml(st.cls)} ${escapeHtml(st.cls)}">${escapeHtml(st.label)}</span></td>
+                  <td class="num">${trItem.seeds || 0}</td>
+                  <td class="num">${trItem.peers || 0}</td>
+                  <td>${escapeHtml(trItem.next_announce ? formatTime(trItem.next_announce) : "-")}</td>
+                  <td title="${escapeHtml(msg)}">${escapeHtml(msg)}</td>
+                  <td class="num">${actHtml}</td>
+                </tr>`;
+            })
+            .join("");
+        }
+      }
+      renderDetailWebSeeds(detail, lang);
+    } else if (activeDetailTab === "peers") {
+      const peers = (detail && detail.peers) || [];
+      const peersKey = JSON.stringify(peers);
+      if (peersKey !== lastDetailPeersKey) {
+        lastDetailPeersKey = peersKey;
+        const pb = document.getElementById("detailPeersBody");
+        if (peers.length === 0) {
+          pb.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">${escapeHtml(trEx("no_peers"))}</td></tr>`;
+        } else {
+          pb.innerHTML = peers
+            .map((p) => `
               <tr>
-                <td>${escapeHtml(trItem.url)}</td>
-                <td><span class="tracker-status-pill is-${escapeHtml(st.cls)} ${escapeHtml(st.cls)}">${escapeHtml(st.label)}</span></td>
-                <td class="num">${trItem.seeds || 0}</td>
-                <td class="num">${trItem.peers || 0}</td>
-                <td>${escapeHtml(trItem.next_announce ? formatTime(trItem.next_announce) : "-")}</td>
-                <td title="${escapeHtml(msg)}">${escapeHtml(msg)}</td>
-                <td class="num">${actHtml}</td>
-              </tr>`;
-          })
-          .join("");
+                <td class="mono">${escapeHtml(p.address)}</td>
+                <td>${escapeHtml(p.client || "-")}</td>
+                <td>${escapeHtml(p.flags || p.state || "-")}</td>
+                <td class="num">${Math.round((p.progress || 0) * 100)}%</td>
+                <td class="num">${escapeHtml(formatSpeed(p.dl_speed_bps))}</td>
+                <td class="num">${escapeHtml(formatSpeed(p.up_speed_bps))}</td>
+                <td class="num">${escapeHtml(formatBytes(p.downloaded_bytes))}</td>
+                <td class="num">${escapeHtml(formatBytes(p.uploaded_bytes))}</td>
+              </tr>`)
+            .join("");
+        }
       }
-    }
-
-    // Web Seeds section
-    renderDetailWebSeeds(detail, lang);
-
-    // Peers tab
-    const peers = (detail && detail.peers) || [];
-    const peersKey = JSON.stringify(peers);
-    if (peersKey !== lastDetailPeersKey) {
-      lastDetailPeersKey = peersKey;
-      const pb = document.getElementById("detailPeersBody");
-      if (peers.length === 0) {
-        pb.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">${escapeHtml(trEx("no_peers"))}</td></tr>`;
-      } else {
-        pb.innerHTML = peers
-          .map((p) => `
-            <tr>
-              <td class="mono">${escapeHtml(p.address)}</td>
-              <td>${escapeHtml(p.client || "-")}</td>
-              <td>${escapeHtml(p.flags || p.state || "-")}</td>
-              <td class="num">${Math.round((p.progress || 0) * 100)}%</td>
-              <td class="num">${escapeHtml(formatSpeed(p.dl_speed_bps))}</td>
-              <td class="num">${escapeHtml(formatSpeed(p.up_speed_bps))}</td>
-              <td class="num">${escapeHtml(formatBytes(p.downloaded_bytes))}</td>
-              <td class="num">${escapeHtml(formatBytes(p.uploaded_bytes))}</td>
-            </tr>`)
-          .join("");
-      }
-    }
-
-    // Selected torrent graph tab (uses backend detail.speed_history)
-    if (activeDetailTab === "graph") {
+    } else if (activeDetailTab === "graph") {
       const series = getDetailSpeedSeries(t.hash, detail);
       updateDetailGraphStats(series);
       drawSplineChart(document.getElementById("detailSpeedChart"), series, "#38bdf8", "#10b981");
+    } else if (activeDetailTab === "log") {
+      renderLogsTab();
     }
-
-    renderLogsTab();
   }
 
   function getExpandedFolderSet(hash, rootNode, totalFiles) {
@@ -4538,6 +4751,31 @@
   // Modals: Settings, Add Torrent, Category, Rename, Confirm Delete
   // =========================================================================
 
+  function updateLanSecurityBadge() {
+    const badge = document.getElementById("lanSecurityBadge");
+    if (!badge) return;
+    const s = (appState && appState.settings) || {};
+    const allowLanEl = document.getElementById("setWebAllowLan");
+    const allowLan = allowLanEl ? allowLanEl.checked : (s.web_allow_lan !== false);
+    const passInput = document.getElementById("setWebPass");
+    const pinInput = document.getElementById("setWebPin");
+    const hasAuth = !!(
+      s.web_password_set ||
+      s.web_pin_set ||
+      (s.web_password && String(s.web_password).length > 0) ||
+      (s.web_pin && String(s.web_pin).length > 0) ||
+      (passInput && passInput.value.length > 0) ||
+      (pinInput && pinInput.value.length > 0)
+    );
+    if (allowLan && !hasAuth) {
+      badge.className = "security-status-badge is-warning";
+      badge.textContent = tr("sec_lan_open_warning");
+    } else {
+      badge.className = "security-status-badge is-safe";
+      badge.textContent = tr("sec_lan_protected");
+    }
+  }
+
   function updateSettingsLiveIndicators() {
     if (!appState) return;
     const s = appState.settings || {};
@@ -4550,6 +4788,7 @@
     const lanEl = document.getElementById("txtLanWebUrl");
     if (localEl && localEl.value !== localUrl) localEl.value = localUrl;
     if (lanEl && lanEl.value !== lanUrl) lanEl.value = lanUrl;
+    updateLanSecurityBadge();
 
     const qrSvg = appState.web_qr_svg || "";
     if (qrSvg !== lastQrSvg) {
@@ -4612,7 +4851,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.2.1";
+    const ver = appState.version || "2.3.0";
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -4925,6 +5164,10 @@
     // Network tab
     document.getElementById("setListenPort").value = String(s.listen_port || 51413);
     document.getElementById("setMaxPeers").value = String(s.max_peers_per_torrent || 128);
+    const reqWinSel = document.getElementById("setMaxRequestWindow");
+    if (reqWinSel) reqWinSel.value = String(s.max_request_window || 256);
+    const wCacheSel = document.getElementById("setWriteCacheMib");
+    if (wCacheSel) wCacheSel.value = String(s.write_cache_mib ?? 64);
     document.getElementById("setDht").checked = s.enable_dht !== false;
     document.getElementById("setPex").checked = s.enable_pex !== false;
     document.getElementById("setLsd").checked = s.enable_lsd !== false;
@@ -4960,6 +5203,7 @@
     passInput.value = "";
     passInput.placeholder = s.web_password_set ? "••••••••" : "";
     const pinInput = document.getElementById("setWebPin");
+    pinInput.type = "password";
     pinInput.value = "";
     pinInput.placeholder = s.web_pin_set ? "••••" : "";
 
@@ -4987,6 +5231,17 @@
     if (fwGraph) fwGraph.checked = s.floating_widget_show_graph !== false;
     const fwTopT = document.getElementById("setFloatingWidgetShowTopTorrent");
     if (fwTopT) fwTopT.checked = s.floating_widget_show_top_torrent !== false;
+
+    const autoSnapEn = document.getElementById("setAutoSnapEnabled");
+    if (autoSnapEn) autoSnapEn.checked = !!s.auto_task_snapshot_enabled;
+    const autoSnapOnExit = document.getElementById("setAutoSnapOnExit");
+    if (autoSnapOnExit) autoSnapOnExit.checked = !!s.auto_task_snapshot_on_exit;
+    const autoSnapDir = document.getElementById("setAutoSnapDir");
+    if (autoSnapDir) autoSnapDir.value = s.auto_task_snapshot_dir || "";
+    const autoSnapHours = document.getElementById("setAutoSnapIntervalHours");
+    if (autoSnapHours) autoSnapHours.value = String(s.auto_task_snapshot_interval_hours ?? 12);
+    const autoSnapKeep = document.getElementById("setAutoSnapKeep");
+    if (autoSnapKeep) autoSnapKeep.value = String(s.auto_task_snapshot_keep ?? 10);
 
     updateSettingsLiveIndicators();
     syncAllDropdowns();
@@ -6299,7 +6554,7 @@
     lastRomFilterStats = null;
     lastInspectedMagnet = "";
     clearTimeout(magnetInspectTimer);
-    modal.classList.add("hidden");
+    closeModalAnimated(modal);
   }
 
   function openAddModal(tab, prefillUrl, sourcePath, dedicated) {
@@ -7236,7 +7491,7 @@
     document.getElementById("dropOverlay").classList.add("hidden");
     closeAddModal(false);
     document.querySelectorAll(".modal-backdrop").forEach((m) => {
-      if (m.id !== "addModal") m.classList.add("hidden");
+      if (m.id !== "addModal") closeModalAnimated(m);
     });
   }
 
@@ -7310,10 +7565,13 @@
       activeTag = "";
     }
 
-    // Prune deleted selections
+    // Prune deleted selections and speed history
     const valid = new Set(torrents.map((t) => t.hash));
     for (const h of Array.from(selectedHashes)) {
       if (!valid.has(h)) selectedHashes.delete(h);
+    }
+    for (const h of torrentSpeedHistory.keys()) {
+      if (!valid.has(h)) torrentSpeedHistory.delete(h);
     }
     if (selectedHash && !valid.has(selectedHash)) {
       const nextHash = selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null;
@@ -7421,6 +7679,237 @@
     updateSettingsLiveIndicators();
   };
 
+  function renderSnapshotExportSummary() {
+    const grid = document.getElementById("snapExportSummary");
+    if (!grid) return;
+    const allCount = ((appState && appState.torrents) || []).length;
+    const selCount = selectedHashes.size;
+    const catsCount = ((appState && appState.categories) || []).length;
+    const onlySelChk = document.getElementById("snapExportOnlySelected");
+    if (onlySelChk) {
+      if (selCount === 0) {
+        onlySelChk.checked = false;
+        onlySelChk.disabled = true;
+      } else {
+        onlySelChk.disabled = false;
+      }
+    }
+    const willExportCount = onlySelChk && onlySelChk.checked && selCount > 0 ? selCount : allCount;
+    grid.innerHTML = [
+      [tr("snap_export_all"), formatNumber(allCount)],
+      [tr("snap_only_selected"), formatNumber(selCount)],
+      [tr("snap_export_btn"), formatNumber(willExportCount)],
+      [tr("snap_include_cat_tags"), formatNumber(catsCount)]
+    ]
+      .map(([lbl, val]) => `<div class="snapshot-summary-card"><span class="snapshot-summary-label">${escapeHtml(lbl)}</span><span class="snapshot-summary-value">${escapeHtml(val)}</span></div>`)
+      .join("");
+  }
+
+  function setSnapshotTab(tab) {
+    activeSnapTab = tab === "restore" ? "restore" : "export";
+    const btnExp = document.getElementById("btnSnapTabExport");
+    const btnRes = document.getElementById("btnSnapTabRestore");
+    const paneExp = document.getElementById("snapPaneExport");
+    const paneRes = document.getElementById("snapPaneRestore");
+    if (btnExp) btnExp.classList.toggle("active", activeSnapTab === "export");
+    if (btnRes) btnRes.classList.toggle("active", activeSnapTab === "restore");
+    if (paneExp) paneExp.classList.toggle("hidden", activeSnapTab !== "export");
+    if (paneRes) paneRes.classList.toggle("hidden", activeSnapTab !== "restore");
+  }
+
+  function openTaskSnapshotModal(tab) {
+    setSnapshotTab(tab || "export");
+    const expRes = document.getElementById("snapExportResult");
+    if (expRes) expRes.textContent = "";
+    const resRes = document.getElementById("snapRestoreResult");
+    if (resRes) resRes.textContent = "";
+    renderSnapshotExportSummary();
+    if (currentSnapPreview) {
+      renderSnapshotPreview(currentSnapPreview);
+    }
+    openModal("taskSnapshotModal");
+    syncAllDropdowns();
+  }
+
+  function renderSnapshotRoots() {
+    const sec = document.getElementById("snapRootsSection");
+    const box = document.getElementById("snapRootsContainer");
+    if (!sec || !box) return;
+    if (!Array.isArray(snapPathRemaps) || snapPathRemaps.length === 0) {
+      sec.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    sec.classList.remove("hidden");
+    box.innerHTML = snapPathRemaps
+      .map((r, idx) => {
+        const badgeCls = r.exists_on_disk ? "is-found" : "is-missing";
+        const badgeTxt = r.exists_on_disk ? tr("snap_root_found") : tr("snap_root_missing");
+        return `
+          <div class="snapshot-root-row">
+            <span class="mono" title="${escapeHtml(r.from_prefix)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.from_prefix)} (${escapeHtml(formatNumber(r.task_count || 0))})</span>
+            <span class="snapshot-root-badge ${badgeCls}">${escapeHtml(badgeTxt)}</span>
+            <input class="snapshot-remap-input" type="text" data-remap-idx="${idx}" value="${escapeHtml(r.to_prefix)}" placeholder="${escapeHtml(tr("snap_remap_to"))}"/>
+            <button class="btn-3d btn-ghost btn-sm" type="button" data-remap-browse="${idx}">${escapeHtml(tr("snap_browse_btn"))}</button>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function renderSnapshotTaskList() {
+    const listEl = document.getElementById("snapTaskList");
+    if (!listEl) return;
+    const tasks = (currentSnapPreview && Array.isArray(currentSnapPreview.tasks)) ? currentSnapPreview.tasks : [];
+    const q = snapTaskFilter.trim().toLowerCase();
+    const filtered = q
+      ? tasks.filter((t) => {
+          const hay = `${t.custom_name || ""} ${t.name || ""} ${t.save_path || ""} ${t.category || ""} ${(t.tags || []).join(" ")}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : tasks;
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("empty_filter_title"))}</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered
+      .map((t) => {
+        const displayName = t.custom_name || t.name || t.hash;
+        const checked = snapSelectedHashes.has(t.hash) ? "checked" : "";
+        const pills = [];
+        if (t.already_exists) {
+          pills.push(`<span class="snapshot-pill is-duplicate">${escapeHtml(tr("snap_badge_exists"))}</span>`);
+        } else {
+          pills.push(`<span class="snapshot-pill is-new">${escapeHtml(tr("snap_badge_new"))}</span>`);
+        }
+        if (t.has_bitv) {
+          pills.push(`<span class="snapshot-pill is-bitv">${escapeHtml(tr("snap_badge_bitv"))}</span>`);
+        }
+        if (!t.has_torrent_file) {
+          pills.push(`<span class="snapshot-pill is-magnet">${escapeHtml(tr("snap_badge_magnet"))}</span>`);
+        }
+        return `
+          <label class="snapshot-task-item">
+            <input class="snapshot-task-check" type="checkbox" data-snap-hash="${escapeHtml(t.hash)}" ${checked}/>
+            <div class="snapshot-task-info">
+              <span class="snapshot-task-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
+              <span class="snapshot-task-path" title="${escapeHtml(t.save_path || "-")}">${escapeHtml(t.save_path || "-")}</span>
+            </div>
+            <span class="snapshot-task-size">${escapeHtml(formatBytes(t.total_size_bytes || 0))}</span>
+            <div class="snapshot-task-pills">${pills.join("")}</div>
+          </label>`;
+      })
+      .join("");
+  }
+
+  function renderSnapshotPreview(preview) {
+    if (!preview) return;
+    const sumEl = document.getElementById("snapRestoreSummary");
+    const optSec = document.getElementById("snapRestoreOptionsSection");
+    const pathEl = document.getElementById("snapPickedFilePath");
+    if (pathEl) pathEl.textContent = preview.source_path || "";
+    if (sumEl) {
+      sumEl.classList.remove("hidden");
+      const cards = [
+        [tr("snap_file_summary"), formatNumber(preview.task_count || 0)],
+        [tr("snap_include_bitv"), formatNumber(preview.bitv_files_count || 0)],
+        [tr("snap_include_cat_tags"), `${formatNumber(preview.categories_count || 0)} / ${formatNumber(preview.tags_count || 0)}`],
+        [tr("snap_modal_title"), preview.created_at_iso ? String(preview.created_at_iso).slice(0, 19).replace("T", " ") : "-"]
+      ];
+      sumEl.innerHTML = cards
+        .map(([lbl, val]) => `<div class="snapshot-summary-card"><span class="snapshot-summary-label">${escapeHtml(lbl)}</span><span class="snapshot-summary-value">${escapeHtml(val)}</span></div>`)
+        .join("");
+    }
+    if (optSec) optSec.classList.remove("hidden");
+    renderSnapshotRoots();
+    renderSnapshotTaskList();
+  }
+
+  window.__stormTaskSnapshotExportResult = function (res) {
+    const btn = document.getElementById("btnSnapDoExport");
+    if (btn) btn.disabled = false;
+    const out = document.getElementById("snapExportResult");
+    if (!res || res.cancelled) return;
+    if (res.error || res.ok === false) {
+      const msg = res.error ? `${tr("snap_export_err")}: ${res.error}` : tr("snap_export_err");
+      if (out) out.textContent = msg;
+      window.__stormToast("error", tr("snap_export_err"));
+      return;
+    }
+    const okMsg = `${tr("snap_export_ok")}: ${res.path || ""} (${formatNumber(res.task_count || 0)}, ${formatBytes(res.bytes_written || 0)})`;
+    if (out) out.textContent = okMsg;
+    window.__stormToast("success", tr("snap_export_ok"));
+  };
+
+  window.__stormTaskSnapshotPreview = function (preview) {
+    const out = document.getElementById("snapRestoreResult");
+    if (out) out.textContent = "";
+    if (!preview || preview.cancelled) return;
+    if (preview.error || preview.ok === false) {
+      const msg = preview.error ? `${tr("snap_restore_err")}: ${preview.error}` : tr("snap_restore_err");
+      if (out) out.textContent = msg;
+      window.__stormToast("error", tr("snap_restore_err"));
+      return;
+    }
+    currentSnapPreview = preview;
+    snapSelectedHashes = new Set((preview.tasks || []).map((t) => t.hash).filter(Boolean));
+    snapPathRemaps = (preview.detected_roots || []).map((r) => ({
+      from_prefix: r.path || "",
+      to_prefix: r.path || "",
+      task_count: r.task_count || 0,
+      exists_on_disk: !!r.exists_on_disk
+    }));
+    snapTaskFilter = "";
+    const filterInp = document.getElementById("snapTaskSearch");
+    if (filterInp) filterInp.value = "";
+    setSnapshotTab("restore");
+    renderSnapshotPreview(preview);
+    const modal = document.getElementById("taskSnapshotModal");
+    if (modal && modal.classList.contains("hidden")) {
+      openModal("taskSnapshotModal");
+      syncAllDropdowns();
+    }
+  };
+
+  window.__stormTaskSnapshotRestoreResult = function (res) {
+    const btn = document.getElementById("btnSnapDoRestore");
+    if (btn) btn.disabled = false;
+    const out = document.getElementById("snapRestoreResult");
+    if (!res) return;
+    if (res.error || res.ok === false) {
+      const msg = res.error ? `${tr("snap_restore_err")}: ${res.error}` : tr("snap_restore_err");
+      if (out) out.textContent = msg;
+      window.__stormToast("error", tr("snap_restore_err"));
+      return;
+    }
+    const parts = [
+      `${tr("snap_restore_ok")}`,
+      `+${formatNumber(res.restored_count || 0)}`,
+      res.merged_count ? `~${formatNumber(res.merged_count)}` : "",
+      res.skipped_count ? `=${formatNumber(res.skipped_count)}` : "",
+      res.fastresume_applied ? `BitV:${formatNumber(res.fastresume_applied)}` : "",
+      res.failed_count ? `!${formatNumber(res.failed_count)}` : ""
+    ].filter(Boolean);
+    if (out) out.textContent = parts.join(" | ");
+    window.__stormToast(res.failed_count && !res.restored_count ? "error" : "success", tr("snap_restore_ok"));
+    sendIpc("get_state", {});
+  };
+
+  window.__stormSnapshotDirPicked = function (path) {
+    if (!path) return;
+    const dirInp = document.getElementById("setAutoSnapDir");
+    if (dirInp) dirInp.value = path;
+    updateSettingsPatch({ auto_task_snapshot_dir: path });
+  };
+
+  window.__stormRemapFolderPicked = function (res) {
+    if (!res || res.path == null) return;
+    const idx = parseInt(res.index, 10);
+    if (!Number.isFinite(idx) || !snapPathRemaps[idx]) return;
+    snapPathRemaps[idx].to_prefix = String(res.path);
+    const inp = document.querySelector(`[data-remap-idx="${idx}"]`);
+    if (inp) inp.value = String(res.path);
+  };
+
   window.__stormBackupResult = function (res) {
     if (!res) return;
     lastBackupResult = res;
@@ -7502,7 +7991,22 @@
     el.className = `toast ${kind || "info"}`;
     el.textContent = text;
     stack.appendChild(el);
-    setTimeout(() => el.remove(), 4200);
+    setTimeout(() => {
+      const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (prefersReduced) {
+        el.remove();
+        return;
+      }
+      el.classList.add("is-closing");
+      let removed = false;
+      const done = () => {
+        if (removed) return;
+        removed = true;
+        el.remove();
+      };
+      el.addEventListener("transitionend", done, { once: true });
+      setTimeout(done, 180);
+    }, 4040);
   };
 
   window.__stormBrowseResult = function (target, path) {
@@ -7528,6 +8032,8 @@
     } else if (target === "set_watch_dir") {
       document.getElementById("setWatchDir").value = path;
       updateSettingsPatch({ watch_dir: path });
+    } else if (target === "auto_task_snapshot_dir" || target === "snapshot_dir") {
+      window.__stormSnapshotDirPicked(path);
     } else if (target === "cat_save_path") {
       document.getElementById("catPathInput").value = path;
     } else if (target === "move_location" && selectedHashes.size > 0) {
@@ -7990,6 +8496,7 @@
   document.getElementById("btnToolbarAddMagnet").addEventListener("click", () => openAddModal("magnet"));
   document.getElementById("btnEmptyAddFile").addEventListener("click", () => sendIpc("pick_torrent_file", {}));
   document.getElementById("btnEmptyAddMagnet").addEventListener("click", () => openAddModal("magnet"));
+  document.getElementById("btnEmptyRestoreTasks").addEventListener("click", () => openTaskSnapshotModal("restore"));
 
   function allTorrentHashes() {
     return ((appState && appState.torrents) || []).map((t) => t.hash).filter(Boolean);
@@ -8026,6 +8533,7 @@
   document.getElementById("btnOpenCreator").addEventListener("click", openCreateTorrentModal);
   document.getElementById("btnOpenRss").addEventListener("click", openRssModal);
   document.getElementById("btnOpenStats").addEventListener("click", openStatsModal);
+  document.getElementById("btnTaskSnapshots").addEventListener("click", () => openTaskSnapshotModal("export"));
 
   // Table Column Picker Popover & Column Resizing
   document.getElementById("btnTableColumns").addEventListener("click", (e) => {
@@ -9535,7 +10043,7 @@
     addFilteredFiles = [];
     renamedFilesMap.clear();
     resetAddTreeState();
-    document.getElementById("addModal").classList.add("hidden");
+    closeModalAnimated("addModal");
   });
 
   // Settings Modal wiring
@@ -9735,6 +10243,29 @@
   // Network
   numChange("setListenPort", "listen_port");
   numChange("setMaxPeers", "max_peers_per_torrent");
+  document.getElementById("setMaxRequestWindow").addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10) || 256;
+    updateSettingsPatch({ max_request_window: val });
+  });
+  document.getElementById("setWriteCacheMib").addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    updateSettingsPatch({ write_cache_mib: Number.isFinite(val) ? val : 64 });
+  });
+  document.getElementById("btnApplyTurboProfile").addEventListener("click", () => {
+    const reqSel = document.getElementById("setMaxRequestWindow");
+    if (reqSel) reqSel.value = "1024";
+    const cacheSel = document.getElementById("setWriteCacheMib");
+    if (cacheSel) cacheSel.value = "256";
+    const maxPeersInp = document.getElementById("setMaxPeers");
+    if (maxPeersInp) maxPeersInp.value = "256";
+    syncAllDropdowns();
+    updateSettingsPatch({
+      max_request_window: 1024,
+      write_cache_mib: 256,
+      max_peers_per_torrent: 256
+    });
+    window.__stormToast("success", tr("perf_turbo_applied"));
+  });
   document.getElementById("setDht").addEventListener("change", (e) => updateSettingsPatch({ enable_dht: e.target.checked }));
   document.getElementById("setPex").addEventListener("change", (e) => updateSettingsPatch({ enable_pex: e.target.checked }));
   document.getElementById("setLsd").addEventListener("change", (e) => updateSettingsPatch({ enable_lsd: e.target.checked }));
@@ -9769,17 +10300,35 @@
 
   // Mobile & Web
   document.getElementById("setWebEnabled").addEventListener("change", (e) => updateSettingsPatch({ web_enabled: e.target.checked }));
-  document.getElementById("setWebAllowLan").addEventListener("change", (e) => updateSettingsPatch({ web_allow_lan: e.target.checked }));
+  document.getElementById("setWebAllowLan").addEventListener("change", (e) => {
+    updateSettingsPatch({ web_allow_lan: e.target.checked });
+    updateLanSecurityBadge();
+  });
   document.getElementById("setWebBypassLocal").addEventListener("change", (e) => updateSettingsPatch({ web_bypass_localhost: e.target.checked }));
   numChange("setWebPort", "web_port");
   document.getElementById("setWebUser").addEventListener("change", (e) => updateSettingsPatch({ web_username: e.target.value.trim() }));
   document.getElementById("setWebPass").addEventListener("change", (e) => {
     const val = e.target.value;
     if (val) updateSettingsPatch({ web_password: val, web_password_set: true });
+    updateLanSecurityBadge();
   });
   document.getElementById("setWebPin").addEventListener("change", (e) => {
     const val = e.target.value;
     if (val) updateSettingsPatch({ web_pin: val, web_pin_set: true });
+    updateLanSecurityBadge();
+  });
+  document.getElementById("btnGenerateWebPin").addEventListener("click", () => {
+    const buf = new Uint32Array(1);
+    window.crypto.getRandomValues(buf);
+    const pin = String(buf[0] % 1000000).padStart(6, "0");
+    const pinInp = document.getElementById("setWebPin");
+    if (pinInp) {
+      pinInp.type = "text";
+      pinInp.value = pin;
+    }
+    updateSettingsPatch({ web_pin: pin, web_pin_set: true });
+    updateLanSecurityBadge();
+    window.__stormToast("success", tr("sec_pin_generated"));
   });
   document.getElementById("btnCopyLocalUrl").addEventListener("click", () => copyToClipboard(document.getElementById("txtLocalWebUrl").value));
   document.getElementById("btnOpenLocalUrl").addEventListener("click", () => sendIpc("open_url", { url: document.getElementById("txtLocalWebUrl").value }));
@@ -9835,6 +10384,103 @@
   });
   document.getElementById("btnExportFullBackup").addEventListener("click", () => sendIpc("export_full_backup", {}));
   document.getElementById("btnImportFullBackup").addEventListener("click", () => sendIpc("import_full_backup", {}));
+  document.getElementById("btnSettingsExportTasks").addEventListener("click", () => openTaskSnapshotModal("export"));
+  document.getElementById("btnSettingsRestoreTasks").addEventListener("click", () => openTaskSnapshotModal("restore"));
+  document.getElementById("setAutoSnapEnabled").addEventListener("change", (e) => updateSettingsPatch({ auto_task_snapshot_enabled: e.target.checked }));
+  document.getElementById("setAutoSnapOnExit").addEventListener("change", (e) => updateSettingsPatch({ auto_task_snapshot_on_exit: e.target.checked }));
+  document.getElementById("setAutoSnapDir").addEventListener("change", (e) => updateSettingsPatch({ auto_task_snapshot_dir: e.target.value.trim() }));
+  document.getElementById("btnPickAutoSnapDir").addEventListener("click", () => sendIpc("pick_snapshot_dir", {}));
+  document.getElementById("setAutoSnapIntervalHours").addEventListener("change", (e) => {
+    const v = Math.max(1, Math.min(720, parseInt(e.target.value, 10) || 12));
+    e.target.value = String(v);
+    updateSettingsPatch({ auto_task_snapshot_interval_hours: v });
+  });
+  document.getElementById("setAutoSnapKeep").addEventListener("change", (e) => {
+    const v = Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 10));
+    e.target.value = String(v);
+    updateSettingsPatch({ auto_task_snapshot_keep: v });
+  });
+
+  // Task Snapshot Modal wiring
+  document.getElementById("snapshotTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-snap-tab]");
+    if (btn) setSnapshotTab(btn.getAttribute("data-snap-tab"));
+  });
+  document.getElementById("snapExportOnlySelected").addEventListener("change", renderSnapshotExportSummary);
+  document.getElementById("btnSnapDoExport").addEventListener("click", () => {
+    const btn = document.getElementById("btnSnapDoExport");
+    if (btn) btn.disabled = true;
+    const includeBitv = !!document.getElementById("snapExportBitv").checked;
+    const includeCatTags = !!document.getElementById("snapExportCatTags").checked;
+    const onlySel = !!document.getElementById("snapExportOnlySelected").checked && selectedHashes.size > 0;
+    sendIpc("export_tasks_snapshot", {
+      include_bitv: includeBitv,
+      include_categories_tags: includeCatTags,
+      selected_hashes: onlySel ? Array.from(selectedHashes) : null
+    });
+  });
+  document.getElementById("btnSnapPickFile").addEventListener("click", () => {
+    sendIpc("pick_inspect_tasks_snapshot", {});
+  });
+  document.getElementById("snapRootsContainer").addEventListener("input", (e) => {
+    const inp = e.target.closest("[data-remap-idx]");
+    if (!inp) return;
+    const idx = parseInt(inp.getAttribute("data-remap-idx"), 10);
+    if (Number.isFinite(idx) && snapPathRemaps[idx]) {
+      snapPathRemaps[idx].to_prefix = inp.value;
+    }
+  });
+  document.getElementById("snapRootsContainer").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remap-browse]");
+    if (!btn) return;
+    const idx = parseInt(btn.getAttribute("data-remap-browse"), 10);
+    if (!Number.isFinite(idx) || !snapPathRemaps[idx]) return;
+    sendIpc("pick_remap_folder", { index: idx, current: snapPathRemaps[idx].to_prefix || "" });
+  });
+  document.getElementById("snapTaskSearch").addEventListener("input", (e) => {
+    snapTaskFilter = e.target.value || "";
+    renderSnapshotTaskList();
+  });
+  document.getElementById("snapTaskList").addEventListener("change", (e) => {
+    const chk = e.target.closest("[data-snap-hash]");
+    if (!chk) return;
+    const h = chk.getAttribute("data-snap-hash");
+    if (!h) return;
+    if (chk.checked) snapSelectedHashes.add(h);
+    else snapSelectedHashes.delete(h);
+  });
+  document.getElementById("btnSnapSelectAll").addEventListener("click", () => {
+    const tasks = (currentSnapPreview && Array.isArray(currentSnapPreview.tasks)) ? currentSnapPreview.tasks : [];
+    const q = snapTaskFilter.trim().toLowerCase();
+    for (let i = 0; i < tasks.length; i += 1) {
+      const t = tasks[i];
+      if (!q || `${t.custom_name || ""} ${t.name || ""} ${t.save_path || ""} ${t.category || ""} ${(t.tags || []).join(" ")}`.toLowerCase().includes(q)) {
+        snapSelectedHashes.add(t.hash);
+      }
+    }
+    renderSnapshotTaskList();
+  });
+  document.getElementById("btnSnapSelectNone").addEventListener("click", () => {
+    snapSelectedHashes.clear();
+    renderSnapshotTaskList();
+  });
+  document.getElementById("btnSnapDoRestore").addEventListener("click", () => {
+    if (!currentSnapPreview) return;
+    const btn = document.getElementById("btnSnapDoRestore");
+    if (btn) btn.disabled = true;
+    const remaps = snapPathRemaps
+      .filter((r) => r.to_prefix && r.to_prefix.trim() && r.to_prefix.trim() !== r.from_prefix)
+      .map((r) => ({ from_prefix: r.from_prefix, to_prefix: r.to_prefix.trim() }));
+    sendIpc("restore_tasks_snapshot", {
+      source_path: currentSnapPreview.source_path || null,
+      selected_hashes: Array.from(snapSelectedHashes),
+      duplicate_mode: document.getElementById("snapDupMode").value || "skip",
+      start_mode: document.getElementById("snapStartMode").value || "paused",
+      restore_fastresume: !!document.getElementById("snapRestoreFastresume").checked,
+      restore_categories_tags: !!document.getElementById("snapRestoreCatTags").checked,
+      path_remaps: remaps
+    });
+  });
   document.getElementById("btnCheckUpdates").addEventListener("click", () => sendIpc("check_updates", {}));
   document.getElementById("btnSystemPresetCategories").addEventListener("click", createHomeCategoriesPreset);
 
@@ -9845,7 +10491,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.2.1"}.json`;
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.3.0"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -9893,7 +10539,7 @@
     } else {
       sendIpc("create_category", { name, save_path: savePath });
     }
-    document.getElementById("categoryModal").classList.add("hidden");
+    closeModalAnimated("categoryModal");
   });
 
   document.getElementById("renameForm").addEventListener("submit", (e) => {
@@ -9943,7 +10589,7 @@
       const name = document.getElementById("renameInput").value.trim();
       if (name) sendIpc("rename_torrent", { hash, name });
     }
-    document.getElementById("renameModal").classList.add("hidden");
+    closeModalAnimated("renameModal");
   });
 
   // Torrent Creator Modal wiring
@@ -9992,7 +10638,7 @@
     if (appState && appState.create_torrent_progress && appState.create_torrent_progress.active) {
       sendIpc("cancel_create_torrent", {});
     } else {
-      document.getElementById("createTorrentModal").classList.add("hidden");
+      closeModalAnimated("createTorrentModal");
     }
   });
 
@@ -10197,7 +10843,7 @@
     const deleteFiles = document.getElementById("chkDeleteFiles").checked;
     sendIpc("delete", { hashes: pendingDeleteHashes, delete_files: deleteFiles });
     pendingDeleteHashes = [];
-    document.getElementById("confirmDeleteModal").classList.add("hidden");
+    closeModalAnimated("confirmDeleteModal");
   });
 
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -10206,7 +10852,7 @@
       if (id === "addModal") {
         closeAddModal(false);
       } else if (id) {
-        document.getElementById(id).classList.add("hidden");
+        closeModalAnimated(id);
       }
     });
   });
@@ -10215,7 +10861,7 @@
     backdrop.addEventListener("click", (e) => {
       if (e.target === backdrop) {
         if (backdrop.id === "addModal") closeAddModal(false);
-        else backdrop.classList.add("hidden");
+        else closeModalAnimated(backdrop);
       }
     });
   });
@@ -10440,6 +11086,10 @@
   upgradeDropdown(document.getElementById("renameCategorySelect"));
   upgradeDropdown(document.getElementById("selDetailCategory"));
   upgradeDropdown(document.getElementById("setFloatingWidgetSize"));
+  upgradeDropdown(document.getElementById("setMaxRequestWindow"));
+  upgradeDropdown(document.getElementById("setWriteCacheMib"));
+  upgradeDropdown(document.getElementById("snapDupMode"));
+  upgradeDropdown(document.getElementById("snapStartMode"));
 
   addTagPicker = createTagPicker("addTagPicker");
   editTagPicker = createTagPicker("editTagPicker");

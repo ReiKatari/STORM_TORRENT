@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::io::SeekFrom;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as AxumPath, Query, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE,
-    RANGE, SET_COOKIE,
+    HeaderName, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE,
+    COOKIE, RANGE, SET_COOKIE,
 };
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -23,10 +24,13 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::watch;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 use crate::engine::TorrentEngine;
 use crate::models::{AddTorrentRequest, AppSettings, CategoryInfo, FullAppState, TorrentView};
+use crate::tasks_snapshot::{
+    make_timestamped_snapshot_filename, TaskSnapshotExportOptions, TaskSnapshotRestoreOptions,
+};
 
 const MOBILE_HTML: &str = include_str!("../ui/mobile.html");
 const MOBILE_CSS: &str = include_str!("../ui/mobile.css");
@@ -35,7 +39,12 @@ const I18N_JS: &str = include_str!("../ui/i18n.js");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
 
 const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const MAX_SESSIONS: usize = 128;
+const LOGIN_RATE_LIMIT_MAX_FAILURES: u32 = 10;
+const LOGIN_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
+const LOGIN_RATE_LIMIT_PRUNE_THRESHOLD: usize = 1024;
 const MAX_UPLOAD_BODY_BYTES: usize = 128 * 1024 * 1024;
+const MAX_SNAPSHOT_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Clone)]
@@ -61,6 +70,7 @@ impl WebServerHandle {
         let state = Arc::new(WebState {
             engine: engine.clone(),
             sessions: RwLock::new(HashMap::new()),
+            login_failures: RwLock::new(HashMap::new()),
             on_external_arg,
             on_settings_updated,
             restart_tx: restart_tx.clone(),
@@ -183,9 +193,166 @@ impl WebServerHandle {
     }
 }
 
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn check_login_rate_limit(
+    map: &HashMap<IpAddr, (u32, Instant)>,
+    ip: IpAddr,
+    now: Instant,
+) -> bool {
+    if let Some(&(count, ts)) = map.get(&ip) {
+        now.duration_since(ts) < LOGIN_RATE_LIMIT_WINDOW
+            && count >= LOGIN_RATE_LIMIT_MAX_FAILURES
+    } else {
+        false
+    }
+}
+
+fn record_login_failure_in(
+    map: &mut HashMap<IpAddr, (u32, Instant)>,
+    ip: IpAddr,
+    now: Instant,
+) {
+    if map.len() > LOGIN_RATE_LIMIT_PRUNE_THRESHOLD {
+        map.retain(|_, (_, ts)| now.duration_since(*ts) < LOGIN_RATE_LIMIT_WINDOW);
+    }
+    match map.get_mut(&ip) {
+        Some((count, ts)) => {
+            if now.duration_since(*ts) >= LOGIN_RATE_LIMIT_WINDOW {
+                *count = 1;
+                *ts = now;
+            } else {
+                *count = count.saturating_add(1);
+                *ts = now;
+            }
+        }
+        None => {
+            map.insert(ip, (1, now));
+        }
+    }
+}
+
+fn reset_login_failures_in(map: &mut HashMap<IpAddr, (u32, Instant)>, ip: IpAddr) {
+    map.remove(&ip);
+}
+
+fn insert_session_capped(map: &mut HashMap<String, Instant>, token: String, now: Instant) {
+    map.retain(|_, t| now.duration_since(*t) < SESSION_TTL);
+    while map.len() >= MAX_SESSIONS {
+        let Some(oldest_key) = map
+            .iter()
+            .min_by_key(|(_, created)| *created)
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        map.remove(&oldest_key);
+    }
+    map.insert(token, now);
+}
+
+fn is_allowed_cors_origin(origin: &str, minerva_host: Option<&str>) -> bool {
+    let Ok(parsed) = url::Url::parse(origin.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    match parsed.host() {
+        Some(url::Host::Domain(domain)) => {
+            let lower = domain.to_ascii_lowercase();
+            if lower == "localhost"
+                || lower == "stormgamesworld.ru"
+                || lower.ends_with(".stormgamesworld.ru")
+            {
+                return true;
+            }
+            if let Some(mh) = minerva_host {
+                let mh_lower = mh.trim().to_ascii_lowercase();
+                if !mh_lower.is_empty() && lower == mh_lower {
+                    return true;
+                }
+            }
+            false
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
+        Some(url::Host::Ipv6(ip)) => {
+            if ip.is_loopback() {
+                return true;
+            }
+            if let Some(mh) = minerva_host {
+                let mh_trimmed = mh.trim().trim_start_matches('[').trim_end_matches(']');
+                if mh_trimmed.eq_ignore_ascii_case(&ip.to_string()) {
+                    return true;
+                }
+            }
+            false
+        }
+        None => false,
+    }
+}
+
+fn validate_remote_settings_update(
+    cur: &AppSettings,
+    new_settings: &AppSettings,
+    raw_body: &serde_json::Value,
+) -> Result<(), &'static str> {
+    if new_settings.post_download_cmd_enabled != cur.post_download_cmd_enabled
+        || new_settings.post_download_cmd != cur.post_download_cmd
+    {
+        return Err("Remote clients cannot modify post-download command settings");
+    }
+    if new_settings.bind_interface != cur.bind_interface {
+        return Err("Remote clients cannot modify bind_interface");
+    }
+    if new_settings.web_allow_lan != cur.web_allow_lan
+        || new_settings.web_bypass_localhost != cur.web_bypass_localhost
+    {
+        return Err("Remote clients cannot modify web access boundary settings");
+    }
+    if (crate::network_guard::is_unc_path(&new_settings.ip_blocklist_url)
+        && new_settings.ip_blocklist_url != cur.ip_blocklist_url)
+        || (crate::network_guard::is_unc_path(&new_settings.download_dir)
+            && new_settings.download_dir != cur.download_dir)
+        || (crate::network_guard::is_unc_path(&new_settings.temp_dir)
+            && new_settings.temp_dir != cur.temp_dir)
+        || (crate::network_guard::is_unc_path(&new_settings.watch_dir)
+            && new_settings.watch_dir != cur.watch_dir)
+    {
+        return Err("Remote clients cannot configure UNC paths");
+    }
+    if let Some(raw_snap_dir) = raw_body
+        .get("auto_task_snapshot_dir")
+        .and_then(|v| v.as_str())
+    {
+        let cur_snap_dir = serde_json::to_value(cur)
+            .ok()
+            .and_then(|v| {
+                v.get("auto_task_snapshot_dir")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_default();
+        if crate::network_guard::is_unc_path(raw_snap_dir) && raw_snap_dir != cur_snap_dir {
+            return Err("Remote clients cannot configure UNC paths");
+        }
+    }
+    Ok(())
+}
+
 struct WebState {
     engine: Arc<TorrentEngine>,
     sessions: RwLock<HashMap<String, Instant>>,
+    login_failures: RwLock<HashMap<IpAddr, (u32, Instant)>>,
     on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
     on_settings_updated: Option<Arc<dyn Fn(&AppSettings) + Send + Sync>>,
     restart_tx: watch::Sender<u64>,
@@ -209,7 +376,7 @@ impl WebState {
         &self,
         peer_ip: SocketAddr,
         headers: &HeaderMap,
-        query: Option<&HashMap<String, String>>,
+        _query: Option<&HashMap<String, String>>,
     ) -> bool {
         let settings = self.engine.settings.read().unwrap_or_else(|e| e.into_inner());
         if settings.web_bypass_localhost && peer_ip.ip().is_loopback() {
@@ -224,11 +391,13 @@ impl WebState {
             let mut valid = false;
             let mut expired = false;
             if let Ok(map) = self.sessions.read() {
-                if let Some(created) = map.get(&sid) {
-                    if now.duration_since(*created) < SESSION_TTL {
-                        valid = true;
-                    } else {
-                        expired = true;
+                for (stored_token, created) in map.iter() {
+                    if ct_eq(stored_token.as_bytes(), sid.as_bytes()) {
+                        if now.duration_since(*created) < SESSION_TTL {
+                            valid = true;
+                        } else {
+                            expired = true;
+                        }
                     }
                 }
             }
@@ -244,29 +413,8 @@ impl WebState {
 
         if !settings.web_pin.is_empty() {
             if let Some(pin_hdr) = headers.get("x-storm-pin").and_then(|v| v.to_str().ok()) {
-                if pin_hdr == settings.web_pin {
+                if ct_eq(pin_hdr.as_bytes(), settings.web_pin.as_bytes()) {
                     return true;
-                }
-            }
-            if let Some(q) = query {
-                if let Some(pin_q) = q.get("pin") {
-                    if pin_q == &settings.web_pin {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        if !settings.web_password.is_empty() {
-            if let Some(q) = query {
-                if let Some(pass_q) = q.get("password") {
-                    let user_ok = q
-                        .get("username")
-                        .map(|u| u == &settings.web_username || settings.web_username.is_empty())
-                        .unwrap_or(settings.web_username.is_empty());
-                    if user_ok && pass_q == &settings.web_password {
-                        return true;
-                    }
                 }
             }
         }
@@ -279,16 +427,39 @@ impl WebState {
         if settings.web_password.is_empty() && settings.web_pin.is_empty() {
             return true;
         }
-        if !pin.is_empty() && !settings.web_pin.is_empty() && pin == settings.web_pin {
+        if !pin.is_empty()
+            && !settings.web_pin.is_empty()
+            && ct_eq(pin.as_bytes(), settings.web_pin.as_bytes())
+        {
             return true;
         }
         if !settings.web_password.is_empty() && !password.is_empty() {
-            let user_ok = settings.web_username.is_empty() || username == settings.web_username;
-            if user_ok && password == settings.web_password {
+            let user_ok = settings.web_username.is_empty()
+                || ct_eq(username.as_bytes(), settings.web_username.as_bytes());
+            if user_ok && ct_eq(password.as_bytes(), settings.web_password.as_bytes()) {
                 return true;
             }
         }
         false
+    }
+
+    fn is_login_rate_limited(&self, ip: IpAddr, now: Instant) -> bool {
+        self.login_failures
+            .read()
+            .map(|map| check_login_rate_limit(&map, ip, now))
+            .unwrap_or(false)
+    }
+
+    fn record_login_failure(&self, ip: IpAddr, now: Instant) {
+        if let Ok(mut map) = self.login_failures.write() {
+            record_login_failure_in(&mut map, ip, now);
+        }
+    }
+
+    fn reset_login_failures(&self, ip: IpAddr) {
+        if let Ok(mut map) = self.login_failures.write() {
+            reset_login_failures_in(&mut map, ip);
+        }
     }
 
     fn create_session(&self) -> String {
@@ -297,8 +468,7 @@ impl WebState {
         let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let now = Instant::now();
         if let Ok(mut map) = self.sessions.write() {
-            map.retain(|_, t| now.duration_since(*t) < SESSION_TTL);
-            map.insert(token.clone(), now);
+            insert_session_capped(&mut map, token.clone(), now);
         }
         token
     }
@@ -310,7 +480,47 @@ impl WebState {
     }
 }
 
+async fn security_headers_middleware(
+    req: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        HeaderName::from_static("x-frame-options"),
+        HeaderValue::from_static("SAMEORIGIN"),
+    );
+    headers.insert(
+        HeaderName::from_static("referrer-policy"),
+        HeaderValue::from_static("no-referrer"),
+    );
+    resp
+}
+
 fn build_router(state: Arc<WebState>) -> Router {
+    let cors_state = state.clone();
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _req_parts| {
+            let Ok(origin_str) = origin.to_str() else {
+                return false;
+            };
+            let minerva_host = cors_state
+                .engine
+                .settings
+                .read()
+                .ok()
+                .and_then(|s| url::Url::parse(s.minerva_url.trim()).ok())
+                .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
+            is_allowed_cors_origin(origin_str, minerva_host.as_deref())
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers(Any)
+        .allow_credentials(false);
+
     Router::new()
         // Public static assets & PWA
         .route("/", get(serve_index))
@@ -321,7 +531,7 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/manifest.json", get(serve_manifest))
         // Public STORM info & auth & local CLI argument bridge
         .route("/api/storm/info", get(storm_info))
-        .route("/api/storm/open-arg", get(storm_open_arg).post(storm_open_arg))
+        .route("/api/storm/open-arg", post(storm_open_arg))
         .route("/api/v2/auth/login", post(qbit_auth_login))
         .route("/api/v2/auth/logout", post(qbit_auth_logout))
         // qBittorrent WebUI v2 API
@@ -456,8 +666,21 @@ fn build_router(state: Arc<WebState>) -> Router {
         )
         .route("/api/storm/rss", get(storm_rss))
         .route("/api/storm/rss/recommendations", get(storm_rss_recommendations))
+        .route(
+            "/api/storm/tasks-snapshot/export",
+            get(storm_tasks_snapshot_export),
+        )
+        .route(
+            "/api/storm/tasks-snapshot/inspect",
+            post(storm_tasks_snapshot_inspect),
+        )
+        .route(
+            "/api/storm/tasks-snapshot/restore",
+            post(storm_tasks_snapshot_restore),
+        )
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BODY_BYTES))
-        .layer(CorsLayer::permissive())
+        .layer(cors)
+        .layer(middleware::from_fn(security_headers_middleware))
         .with_state(state)
 }
 
@@ -581,8 +804,19 @@ struct LoginForm {
 
 async fn qbit_auth_login(
     State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
     body: Bytes,
 ) -> Response {
+    let now = Instant::now();
+    let client_ip = peer_ip.ip();
+    if state.is_login_rate_limited(client_ip, now) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many failed login attempts. Try again later.",
+        )
+            .into_response();
+    }
+
     let form: LoginForm = if let Ok(parsed) = serde_json::from_slice::<LoginForm>(&body) {
         parsed
     } else {
@@ -595,6 +829,7 @@ async fn qbit_auth_login(
     };
 
     if state.verify_login(&form.username, &form.password, &form.pin) {
+        state.reset_login_failures(client_ip);
         let token = state.create_session();
         let cookie = format!("SID={token}; Path=/; HttpOnly; SameSite=Lax");
         let mut resp = (StatusCode::OK, "Ok.").into_response();
@@ -603,6 +838,7 @@ async fn qbit_auth_login(
         }
         resp
     } else {
+        state.record_login_failure(client_ip, now);
         (StatusCode::OK, "Fails.").into_response()
     }
 }
@@ -803,7 +1039,11 @@ async fn qbit_set_preferences(
         s.alt_up_limit_kib = bps_to_kib_nonzero(v);
     }
     if let Some(v) = patch.get("save_path").and_then(|x| x.as_str()) {
-        s.download_dir = v.trim().to_string();
+        let trimmed = v.trim();
+        if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(trimmed) {
+            return forbidden();
+        }
+        s.download_dir = trimmed.to_string();
     }
     if let Some(v) = patch.get("dht").and_then(|x| x.as_bool()) {
         s.enable_dht = v;
@@ -1503,6 +1743,18 @@ async fn qbit_torrents_add(
     }
 
     let (urls, add_req) = build_qbit_add_req(&fields);
+    if !peer_ip.ip().is_loopback()
+        && (add_req
+            .save_path
+            .as_deref()
+            .is_some_and(crate::network_guard::is_unc_path)
+            || add_req
+                .temp_path
+                .as_deref()
+                .is_some_and(crate::network_guard::is_unc_path))
+    {
+        return forbidden();
+    }
     if urls.is_empty() && torrent_files.is_empty() {
         return (StatusCode::BAD_REQUEST, "Fails.").into_response();
     }
@@ -1809,6 +2061,9 @@ async fn qbit_torrents_set_location(
         form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
     );
     let location = form.get("location").map(|s| s.as_str()).unwrap_or_default();
+    if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(location) {
+        return forbidden();
+    }
     match state.engine.set_location(&hashes, location) {
         Ok(()) => (StatusCode::OK, "").into_response(),
         Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
@@ -2317,6 +2572,26 @@ async fn storm_add(
         }
     }
 
+    if !peer_ip.ip().is_loopback()
+        && (add_req
+            .save_path
+            .as_deref()
+            .is_some_and(crate::network_guard::is_unc_path)
+            || add_req
+                .temp_path
+                .as_deref()
+                .is_some_and(crate::network_guard::is_unc_path))
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "UNC paths are not allowed from remote clients"
+            })),
+        )
+            .into_response();
+    }
+
     let mut added_hashes = Vec::new();
     let mut errors = Vec::new();
 
@@ -2449,6 +2724,30 @@ async fn storm_action(
 ) -> Response {
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
+    }
+
+    if !peer_ip.ip().is_loopback() {
+        let unc_rejected = match payload.action.as_str() {
+            "set_location" => crate::network_guard::is_unc_path(&payload.location),
+            "create_category" | "update_category" => {
+                crate::network_guard::is_unc_path(&payload.save_path)
+            }
+            "create_preset_categories" => payload
+                .presets
+                .iter()
+                .any(|p| crate::network_guard::is_unc_path(&p.save_path)),
+            _ => false,
+        };
+        if unc_rejected {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "UNC paths are not allowed from remote clients"
+                })),
+            )
+                .into_response();
+        }
     }
 
     let mut hashes = payload.hashes.clone();
@@ -2602,16 +2901,37 @@ async fn storm_settings(
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
-    Json(new_settings): Json<AppSettings>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
 
-    let (prev_port, prev_lan, prev_enabled) = {
-        let cur = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
-        (cur.web_port, cur.web_allow_lan, cur.web_enabled)
+    let new_settings: AppSettings = match serde_json::from_value(raw_body.clone()) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": format!("Invalid settings payload: {err}") })),
+            )
+                .into_response();
+        }
     };
+
+    let (cur_snapshot, prev_port, prev_lan, prev_enabled) = {
+        let cur = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        (cur.clone(), cur.web_port, cur.web_allow_lan, cur.web_enabled)
+    };
+    if !peer_ip.ip().is_loopback() {
+        if let Err(msg) = validate_remote_settings_update(&cur_snapshot, &new_settings, &raw_body) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "ok": false, "error": msg })),
+            )
+                .into_response();
+        }
+    }
+
     let need_restart = new_settings.web_port != prev_port
         || new_settings.web_allow_lan != prev_lan
         || new_settings.web_enabled != prev_enabled;
@@ -2703,6 +3023,7 @@ async fn storm_minerva_sync(
 async fn storm_minerva_test(
     State(state): State<Arc<WebState>>,
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    method: Method,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
     body: Bytes,
@@ -2710,29 +3031,28 @@ async fn storm_minerva_test(
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
-    let override_url = q
-        .get("url")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            if body.is_empty() {
-                return None;
+    if method == Method::POST && peer_ip.ip().is_loopback() && !body.is_empty() {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+            let should_save = v.get("save").and_then(|b| b.as_bool()) == Some(true);
+            let url_opt = v
+                .get("url")
+                .and_then(|u| u.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if should_save {
+                if let Some(url) = url_opt {
+                    let mut settings = state
+                        .engine
+                        .settings
+                        .read()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    if settings.minerva_url != url {
+                        settings.minerva_url = url;
+                        let _ = state.engine.update_settings(settings);
+                    }
+                }
             }
-            serde_json::from_slice::<serde_json::Value>(&body)
-                .ok()
-                .and_then(|v| v.get("url").and_then(|u| u.as_str()).map(|s| s.trim().to_string()))
-                .filter(|s| !s.is_empty())
-        });
-    if let Some(url) = override_url {
-        let mut settings = state
-            .engine
-            .settings
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        if settings.minerva_url != url {
-            settings.minerva_url = url;
-            let _ = state.engine.update_settings(settings);
         }
     }
     let status = state.engine.check_minerva_status().await;
@@ -2988,10 +3308,410 @@ async fn storm_rss_recommendations(
     .into_response()
 }
 
+async fn storm_tasks_snapshot_export(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let opts = TaskSnapshotExportOptions {
+        include_bitv: q
+            .get("include_bitv")
+            .map(|v| parse_bool_str(v))
+            .unwrap_or(true),
+        include_categories_tags: q
+            .get("include_categories_tags")
+            .map(|v| parse_bool_str(v))
+            .unwrap_or(true),
+        selected_hashes: None,
+    };
+    match state.engine.export_tasks_snapshot_bytes(&opts) {
+        Ok((bytes, _res)) => {
+            let filename = make_timestamped_snapshot_filename();
+            let disposition = format!("attachment; filename=\"{filename}\"");
+            let mut resp = (StatusCode::OK, bytes).into_response();
+            resp.headers_mut().insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            );
+            if let Ok(hv) = HeaderValue::from_str(&disposition) {
+                resp.headers_mut().insert(CONTENT_DISPOSITION, hv);
+            }
+            resp
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_tasks_snapshot_inspect(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    req: axum::extract::Request,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    let mut bytes_opt: Option<Vec<u8>> = None;
+    let mut source_path: Option<String> = None;
+
+    if content_type.starts_with("multipart/form-data") {
+        let Ok(mut mp) = <Multipart as axum::extract::FromRequest<Arc<WebState>>>::from_request(
+            req, &state,
+        )
+        .await
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Invalid multipart payload" })),
+            )
+                .into_response();
+        };
+
+        while let Ok(Some(field)) = mp.next_field().await {
+            let name = field.name().unwrap_or_default().to_string();
+            let file_name = field.file_name().map(|s| s.to_string());
+            if name == "file" || file_name.is_some() {
+                if let Ok(b) = field.bytes().await {
+                    if b.len() > MAX_SNAPSHOT_UPLOAD_BYTES {
+                        return (
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            Json(serde_json::json!({
+                                "ok": false,
+                                "error": "Snapshot file exceeds 64 MiB upload limit"
+                            })),
+                        )
+                            .into_response();
+                    }
+                    if !b.is_empty() {
+                        source_path = file_name;
+                        bytes_opt = Some(b.to_vec());
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        let Ok(body) =
+            <Bytes as axum::extract::FromRequest<Arc<WebState>>>::from_request(req, &state).await
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Failed to read request body" })),
+            )
+                .into_response();
+        };
+        if body.len() > MAX_SNAPSHOT_UPLOAD_BYTES {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "Snapshot file exceeds 64 MiB upload limit"
+                })),
+            )
+                .into_response();
+        }
+        if !body.is_empty() {
+            bytes_opt = Some(body.to_vec());
+        }
+    }
+
+    let Some(bytes) = bytes_opt else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "Missing snapshot file" })),
+        )
+            .into_response();
+    };
+
+    match state
+        .engine
+        .inspect_tasks_snapshot_bytes(&bytes, source_path)
+    {
+        Ok(preview) => Json(preview).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_tasks_snapshot_restore(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    req: axum::extract::Request,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    let mut bytes_opt: Option<Vec<u8>> = None;
+    let mut options_raw: Option<String> = None;
+
+    if content_type.starts_with("multipart/form-data") {
+        let Ok(mut mp) = <Multipart as axum::extract::FromRequest<Arc<WebState>>>::from_request(
+            req, &state,
+        )
+        .await
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Invalid multipart payload" })),
+            )
+                .into_response();
+        };
+
+        while let Ok(Some(field)) = mp.next_field().await {
+            let name = field.name().unwrap_or_default().to_string();
+            let has_filename = field.file_name().is_some();
+            if name == "file" || (has_filename && name != "options") {
+                if let Ok(b) = field.bytes().await {
+                    if b.len() > MAX_SNAPSHOT_UPLOAD_BYTES {
+                        return (
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            Json(serde_json::json!({
+                                "ok": false,
+                                "error": "Snapshot file exceeds 64 MiB upload limit"
+                            })),
+                        )
+                            .into_response();
+                    }
+                    if !b.is_empty() {
+                        bytes_opt = Some(b.to_vec());
+                    }
+                }
+            } else if name == "options" {
+                if let Ok(text) = field.text().await {
+                    let trimmed = text.trim().to_string();
+                    if !trimmed.is_empty() {
+                        options_raw = Some(trimmed);
+                    }
+                }
+            }
+        }
+    } else {
+        let Ok(body) =
+            <Bytes as axum::extract::FromRequest<Arc<WebState>>>::from_request(req, &state).await
+        else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Failed to read request body" })),
+            )
+                .into_response();
+        };
+        if body.len() > MAX_SNAPSHOT_UPLOAD_BYTES {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "Snapshot file exceeds 64 MiB upload limit"
+                })),
+            )
+                .into_response();
+        }
+        if !body.is_empty() {
+            bytes_opt = Some(body.to_vec());
+        }
+    }
+
+    let Some(bytes) = bytes_opt else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "Missing snapshot file" })),
+        )
+            .into_response();
+    };
+
+    let opts: TaskSnapshotRestoreOptions = match options_raw {
+        Some(raw) => match serde_json::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "ok": false,
+                        "error": format!("Invalid restore options JSON: {err}")
+                    })),
+                )
+                    .into_response();
+            }
+        },
+        None => TaskSnapshotRestoreOptions::default(),
+    };
+
+    if !peer_ip.ip().is_loopback()
+        && opts
+            .path_remaps
+            .iter()
+            .any(|r| crate::network_guard::is_unc_path(&r.to_prefix))
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "UNC paths are not allowed from remote clients"
+            })),
+        )
+            .into_response();
+    }
+
+    match state.engine.restore_tasks_snapshot_bytes(&bytes, opts).await {
+        Ok(result) => Json(result).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{MinervaStatus, SystemMetrics, UpdateInfo};
+
+    #[test]
+    fn ct_eq_checks_exact_bytes_and_lengths() {
+        assert!(ct_eq(b"", b""));
+        assert!(ct_eq(b"secret-pin-1234", b"secret-pin-1234"));
+        assert!(!ct_eq(b"secret-pin-1234", b"secret-pin-1235"));
+        assert!(!ct_eq(b"short", b"longer"));
+        assert!(!ct_eq(b"longer", b"short"));
+    }
+
+    #[test]
+    fn is_allowed_cors_origin_allows_local_rfc1918_and_minerva() {
+        assert!(is_allowed_cors_origin("http://localhost:18090", None));
+        assert!(is_allowed_cors_origin("https://localhost", None));
+        assert!(is_allowed_cors_origin("http://127.0.0.1:8080", None));
+        assert!(is_allowed_cors_origin("http://[::1]:18090", None));
+        assert!(is_allowed_cors_origin("http://192.168.1.42:18090", None));
+        assert!(is_allowed_cors_origin("http://10.0.0.5:3800", None));
+        assert!(is_allowed_cors_origin("http://172.16.0.1:3800", None));
+        assert!(is_allowed_cors_origin("http://172.31.255.254:3800", None));
+        assert!(is_allowed_cors_origin("https://stormgamesworld.ru", None));
+        assert!(is_allowed_cors_origin("https://minerva.custom.local:3800", Some("minerva.custom.local")));
+
+        assert!(!is_allowed_cors_origin("http://172.15.0.1:3800", None));
+        assert!(!is_allowed_cors_origin("http://172.32.0.1:3800", None));
+        assert!(!is_allowed_cors_origin("https://evil.example.com", None));
+        assert!(!is_allowed_cors_origin("http://localhost.evil.com", None));
+        assert!(!is_allowed_cors_origin("ftp://localhost:21", None));
+        assert!(!is_allowed_cors_origin("not-a-url", None));
+    }
+
+    #[test]
+    fn login_rate_limiter_locks_and_resets() {
+        let mut map: HashMap<IpAddr, (u32, Instant)> = HashMap::new();
+        let ip: IpAddr = "192.168.1.50".parse().unwrap();
+        let base = Instant::now();
+
+        for i in 0..9 {
+            record_login_failure_in(&mut map, ip, base + Duration::from_secs(i));
+            assert!(!check_login_rate_limit(
+                &map,
+                ip,
+                base + Duration::from_secs(i)
+            ));
+        }
+        record_login_failure_in(&mut map, ip, base + Duration::from_secs(10));
+        assert!(check_login_rate_limit(
+            &map,
+            ip,
+            base + Duration::from_secs(20)
+        ));
+        assert!(!check_login_rate_limit(
+            &map,
+            ip,
+            base + Duration::from_secs(75)
+        ));
+
+        reset_login_failures_in(&mut map, ip);
+        assert!(!check_login_rate_limit(
+            &map,
+            ip,
+            base + Duration::from_secs(20)
+        ));
+    }
+
+    #[test]
+    fn session_cap_evicts_oldest_at_128() {
+        let mut map = HashMap::new();
+        let base = Instant::now();
+        for i in 0..150u64 {
+            insert_session_capped(
+                &mut map,
+                format!("tok_{i}"),
+                base + Duration::from_millis(i),
+            );
+        }
+        assert_eq!(map.len(), MAX_SESSIONS);
+        assert!(!map.contains_key("tok_0"));
+        assert!(!map.contains_key("tok_21"));
+        assert!(map.contains_key("tok_149"));
+    }
+
+    #[test]
+    fn validate_remote_settings_rejects_rce_and_unc_allows_normal_pwa() {
+        let cur = AppSettings::default();
+        let mut ok_update = cur.clone();
+        ok_update.theme = "day".to_string();
+        ok_update.dl_limit_kib = 2048;
+        assert!(validate_remote_settings_update(&cur, &ok_update, &serde_json::json!({})).is_ok());
+
+        let mut bad_cmd_flag = cur.clone();
+        bad_cmd_flag.post_download_cmd_enabled = true;
+        assert!(
+            validate_remote_settings_update(&cur, &bad_cmd_flag, &serde_json::json!({})).is_err()
+        );
+
+        let mut bad_cmd = cur.clone();
+        bad_cmd.post_download_cmd = "cmd.exe /c calc".to_string();
+        assert!(validate_remote_settings_update(&cur, &bad_cmd, &serde_json::json!({})).is_err());
+
+        let mut bad_bind = cur.clone();
+        bad_bind.bind_interface = "Ethernet".to_string();
+        assert!(validate_remote_settings_update(&cur, &bad_bind, &serde_json::json!({})).is_err());
+
+        let mut bad_lan = cur.clone();
+        bad_lan.web_bypass_localhost = false;
+        assert!(validate_remote_settings_update(&cur, &bad_lan, &serde_json::json!({})).is_err());
+
+        let mut bad_unc = cur.clone();
+        bad_unc.download_dir = r"\\evil\share\dl".to_string();
+        assert!(validate_remote_settings_update(&cur, &bad_unc, &serde_json::json!({})).is_err());
+
+        assert!(validate_remote_settings_update(
+            &cur,
+            &cur,
+            &serde_json::json!({ "auto_task_snapshot_dir": r"\\evil\share\snaps" })
+        )
+        .is_err());
+    }
 
     #[test]
     fn parse_comma_tags_splits_and_trims() {
