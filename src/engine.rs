@@ -218,11 +218,13 @@ impl TorrentEngine {
                     0,
                 );
                 if !effective_out.trim().is_empty() {
+                    let custom_paths = extract_custom_paths_from_meta(tm);
                     reg.insert(
                         h.to_lowercase(),
                         FlatTargetConfig {
                             output_folder: PathBuf::from(effective_out),
                             flatten_files: tm.flatten_files,
+                            custom_paths,
                         },
                     );
                 }
@@ -907,8 +909,17 @@ impl TorrentEngine {
                 return Ok(hash);
             }
 
-            let (save_path, merged_trackers, seq, flp, effective_paused, has_custom_save_path, resolved_category) =
-                self.prepare_pending_meta_inputs(&req, &magnet_trackers);
+            let (
+                save_path,
+                merged_trackers,
+                seq,
+                flp,
+                effective_paused,
+                has_custom_save_path,
+                resolved_category,
+                effective_content_layout,
+                effective_stop_condition,
+            ) = self.prepare_pending_meta_inputs(&req, &magnet_trackers, false);
             let now = Utc::now().timestamp();
             let display_name = dn.unwrap_or_else(|| hash.clone());
             let mut all_trackers = magnet_trackers;
@@ -921,12 +932,15 @@ impl TorrentEngine {
             self.store_pending_meta(
                 &hash,
                 &req,
+                &display_name,
                 &save_path,
                 &resolved_category,
                 &merged_trackers,
                 &[],
                 seq,
                 flp,
+                effective_content_layout.as_deref(),
+                effective_stop_condition.as_deref(),
                 trimmed,
                 &[],
                 now,
@@ -978,7 +992,8 @@ impl TorrentEngine {
             return Ok(hash);
         }
 
-        let (opts, save_path, merged_trackers, seq, flp) = self.prepare_add_options(&req)?;
+        let (opts, save_path, merged_trackers, seq, flp, effective_layout, effective_stop) =
+            self.prepare_add_options(&req)?;
         let resp = self
             .session
             .add_torrent(AddTorrent::from_url(trimmed), Some(opts))
@@ -987,7 +1002,22 @@ impl TorrentEngine {
         let handle = resp
             .into_handle()
             .context("Torrent added in list-only mode unexpectedly")?;
-        self.finalize_added_torrent(&handle, req, save_path, merged_trackers, seq, flp, trimmed)
+        if normalize_stop_condition(effective_stop.as_deref()) == Some("metadata")
+            && !handle.is_paused()
+        {
+            let _ = self.session.pause(&handle).await;
+        }
+        self.finalize_added_torrent(
+            &handle,
+            req,
+            save_path,
+            merged_trackers,
+            seq,
+            flp,
+            effective_layout,
+            effective_stop,
+            trimmed,
+        )
     }
 
     pub async fn add_torrent_bytes(
@@ -1016,7 +1046,9 @@ impl TorrentEngine {
             effective_paused,
             has_custom_save_path,
             resolved_category,
-        ) = self.prepare_pending_meta_inputs(&req, &[]);
+            effective_content_layout,
+            effective_stop_condition,
+        ) = self.prepare_pending_meta_inputs(&req, &[], true);
 
         let save_backup = self
             .settings
@@ -1039,12 +1071,15 @@ impl TorrentEngine {
         self.store_pending_meta(
             &hash,
             &req,
+            &preview.name,
             &save_path,
             &resolved_category,
             &merged_trackers,
             &preview.web_seeds,
             seq,
             flp,
+            effective_content_layout.as_deref(),
+            effective_stop_condition.as_deref(),
             source_uri,
             &preview.files,
             now,
@@ -1169,6 +1204,8 @@ impl TorrentEngine {
             merged_trackers,
             peer_limit,
             flatten_files_flag,
+            custom_paths,
+            folder_display_name,
         ) = {
             let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
             let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
@@ -1184,12 +1221,30 @@ impl TorrentEngine {
                 .filter(|s| !s.trim().is_empty());
             let content_layout = tmeta
                 .and_then(|m| m.content_layout.clone())
-                .or_else(|| pending.req.content_layout.clone());
+                .or_else(|| pending.req.content_layout.clone())
+                .or_else(|| {
+                    normalize_content_layout(Some(&settings.default_content_layout))
+                        .map(str::to_string)
+                });
             let stop_condition = tmeta
                 .and_then(|m| m.stop_condition.clone())
-                .or_else(|| pending.req.stop_condition.clone());
+                .or_else(|| pending.req.stop_condition.clone())
+                .or_else(|| {
+                    normalize_stop_condition(Some(&settings.default_stop_condition))
+                        .map(str::to_string)
+                });
             let flatten_files_flag =
                 tmeta.is_some_and(|m| m.flatten_files) || pending.req.flatten_files;
+            let mut custom_paths = sanitize_custom_paths_map(&pending.req.renamed_files);
+            if let Some(tm) = tmeta {
+                for (idx, clean_rel) in extract_custom_paths_from_meta(tm) {
+                    custom_paths.insert(idx, clean_rel);
+                }
+            }
+            let folder_display_name = tmeta
+                .and_then(|m| m.custom_name.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| pending.name.clone());
 
             let only_files = if !pending.files.is_empty() {
                 let selected: Vec<usize> = (0..pending.files.len())
@@ -1232,6 +1287,8 @@ impl TorrentEngine {
                 trackers,
                 settings.max_peers_per_torrent,
                 flatten_files_flag,
+                custom_paths,
+                folder_display_name,
             )
         };
 
@@ -1239,7 +1296,7 @@ impl TorrentEngine {
             &save_path,
             temp_path.as_deref(),
             content_layout.as_deref(),
-            &pending.name,
+            &folder_display_name,
             pending.files.len(),
         );
         let _ = storage::ensure_dir_long_path(Path::new(&effective_output_folder));
@@ -1264,6 +1321,7 @@ impl TorrentEngine {
                 FlatTargetConfig {
                     output_folder: PathBuf::from(&effective_output_folder),
                     flatten_files: effective_flatten,
+                    custom_paths: custom_paths.clone(),
                 },
             );
         }
@@ -1287,10 +1345,11 @@ impl TorrentEngine {
             },
             peer_limit: Some(peer_limit),
             storage_factory: Some(
-                StormStorageFactory::new_with_override(
+                StormStorageFactory::new_with_override_and_paths(
                     self.flat_registry.clone(),
                     PathBuf::from(&effective_output_folder),
                     effective_flatten,
+                    custom_paths,
                 )
                 .boxed(),
             ),
@@ -1330,9 +1389,7 @@ impl TorrentEngine {
                         return;
                     };
                     let pause_on_metadata = removed_pending.source_url.is_some()
-                        && stop_condition
-                            .as_deref()
-                            .is_some_and(|s| s.eq_ignore_ascii_case("MetadataReceived"));
+                        && normalize_stop_condition(stop_condition.as_deref()) == Some("metadata");
                     if removed_pending.paused || pause_on_metadata {
                         let _ = self.session.pause(&handle).await;
                     }
@@ -1374,7 +1431,18 @@ impl TorrentEngine {
         &self,
         req: &AddTorrentRequest,
         extra_magnet_trackers: &[String],
-    ) -> (String, Vec<String>, bool, bool, bool, bool, String) {
+        has_metadata_now: bool,
+    ) -> (
+        String,
+        Vec<String>,
+        bool,
+        bool,
+        bool,
+        bool,
+        String,
+        Option<String>,
+        Option<String>,
+    ) {
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
         let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
 
@@ -1441,7 +1509,36 @@ impl TorrentEngine {
             }
         }
 
-        let paused = req.paused || !settings.auto_start_torrents;
+        let effective_content_layout = req
+            .content_layout
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| {
+                normalize_content_layout(Some(s))
+                    .map(str::to_string)
+                    .unwrap_or_else(|| s.trim().to_string())
+            })
+            .or_else(|| {
+                normalize_content_layout(Some(&settings.default_content_layout))
+                    .map(str::to_string)
+            });
+        let effective_stop_condition = req
+            .stop_condition
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| {
+                normalize_stop_condition(Some(s))
+                    .map(str::to_string)
+                    .unwrap_or_else(|| s.trim().to_string())
+            })
+            .or_else(|| {
+                normalize_stop_condition(Some(&settings.default_stop_condition))
+                    .map(str::to_string)
+            });
+        let norm_stop = normalize_stop_condition(effective_stop_condition.as_deref());
+        let stop_forces_pause = norm_stop == Some("added")
+            || (has_metadata_now && norm_stop == Some("metadata"));
+        let paused = req.paused || !settings.auto_start_torrents || stop_forces_pause;
         let sequential = req.sequential || settings.sequential_default;
         let first_last_piece = req.first_last_piece || settings.first_last_piece_default;
 
@@ -1453,6 +1550,8 @@ impl TorrentEngine {
             paused,
             has_custom_save_path,
             resolved_category,
+            effective_content_layout,
+            effective_stop_condition,
         )
     }
 
@@ -1461,12 +1560,15 @@ impl TorrentEngine {
         &self,
         hash: &str,
         req: &AddTorrentRequest,
+        torrent_name: &str,
         save_path: &str,
         resolved_category: &str,
         merged_trackers: &[String],
         extra_web_seeds: &[String],
         sequential: bool,
         first_last_piece: bool,
+        effective_content_layout: Option<&str>,
+        effective_stop_condition: Option<&str>,
         source_uri: &str,
         files: &[InspectFileEntry],
         now: i64,
@@ -1536,20 +1638,39 @@ impl TorrentEngine {
         if !source_uri.is_empty() {
             entry.source_uri = source_uri.to_string();
         }
+        let folder_name = req
+            .rename
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(torrent_name);
         let effective_out = resolve_effective_output_folder(
             save_path,
             req.temp_path.as_deref(),
-            req.content_layout.as_deref(),
-            req.rename.as_deref().unwrap_or(""),
+            effective_content_layout,
+            folder_name,
             files.len(),
         );
         let file_rels: Vec<String> = files.iter().map(|f| f.relative_path.clone()).collect();
         let effective_flatten = req.flatten_files
             || flat_storage::should_auto_flatten_strings(Path::new(&effective_out), &file_rels);
-        entry.content_layout = req.content_layout.clone();
+        entry.content_layout = effective_content_layout.map(str::to_string);
         entry.flatten_files = effective_flatten;
-        entry.stop_condition = req.stop_condition.clone();
+        entry.stop_condition = effective_stop_condition.map(str::to_string);
         entry.temp_path = req.temp_path.clone();
+
+        for (idx, new_rel) in &req.renamed_files {
+            let Some(clean_path) = flat_storage::sanitize_relative_file_path(new_rel) else {
+                continue;
+            };
+            let clean_str = clean_path.to_string_lossy().replace('\\', "/");
+            entry.renamed_files.insert(idx.to_string(), clean_str.clone());
+            if let Some(f) = files.get(*idx) {
+                let old_rel = f.relative_path.replace('\\', "/");
+                entry.renamed_files.insert(old_rel, clean_str);
+            }
+        }
+
+        let custom_paths = extract_custom_paths_from_meta(entry);
         {
             let mut reg = self
                 .flat_registry
@@ -1560,21 +1681,9 @@ impl TorrentEngine {
                 FlatTargetConfig {
                     output_folder: PathBuf::from(&effective_out),
                     flatten_files: effective_flatten,
+                    custom_paths,
                 },
             );
-        }
-
-        for (idx, new_rel) in &req.renamed_files {
-            let trimmed_new = new_rel.trim();
-            if trimmed_new.is_empty() {
-                continue;
-            }
-            if let Some(f) = files.get(*idx) {
-                let old_rel = f.relative_path.replace('\\', "/");
-                entry
-                    .renamed_files
-                    .insert(old_rel, trimmed_new.replace('\\', "/"));
-            }
         }
 
         if let Some(only) = &req.only_files {
@@ -1601,18 +1710,36 @@ impl TorrentEngine {
     fn prepare_add_options(
         &self,
         req: &AddTorrentRequest,
-    ) -> anyhow::Result<(AddTorrentOptions, String, Vec<String>, bool, bool)> {
-        let (save_path, trackers, sequential, first_last_piece, paused, _, _) =
-            self.prepare_pending_meta_inputs(req, &[]);
+    ) -> anyhow::Result<(
+        AddTorrentOptions,
+        String,
+        Vec<String>,
+        bool,
+        bool,
+        Option<String>,
+        Option<String>,
+    )> {
+        let (
+            save_path,
+            trackers,
+            sequential,
+            first_last_piece,
+            paused,
+            _,
+            _,
+            effective_content_layout,
+            effective_stop_condition,
+        ) = self.prepare_pending_meta_inputs(req, &[], false);
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
         let effective_out = resolve_effective_output_folder(
             &save_path,
             req.temp_path.as_deref(),
-            req.content_layout.as_deref(),
+            effective_content_layout.as_deref(),
             req.rename.as_deref().unwrap_or(""),
             0,
         );
         let _ = storage::ensure_dir_long_path(Path::new(&effective_out));
+        let custom_paths = sanitize_custom_paths_map(&req.renamed_files);
 
         let opts = AddTorrentOptions {
             paused,
@@ -1626,19 +1753,29 @@ impl TorrentEngine {
             },
             peer_limit: Some(settings.max_peers_per_torrent),
             storage_factory: Some(
-                StormStorageFactory::new_with_override(
+                StormStorageFactory::new_with_override_and_paths(
                     self.flat_registry.clone(),
                     PathBuf::from(&effective_out),
                     req.flatten_files,
+                    custom_paths,
                 )
                 .boxed(),
             ),
             ..Default::default()
         };
 
-        Ok((opts, save_path, trackers, sequential, first_last_piece))
+        Ok((
+            opts,
+            save_path,
+            trackers,
+            sequential,
+            first_last_piece,
+            effective_content_layout,
+            effective_stop_condition,
+        ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finalize_added_torrent(
         &self,
         handle: &ManagedTorrentHandle,
@@ -1647,6 +1784,8 @@ impl TorrentEngine {
         merged_trackers: Vec<String>,
         sequential: bool,
         first_last_piece: bool,
+        effective_content_layout: Option<String>,
+        effective_stop_condition: Option<String>,
         source_uri: &str,
     ) -> anyhow::Result<String> {
         let hash = handle.info_hash().as_string().to_lowercase();
@@ -1730,10 +1869,34 @@ impl TorrentEngine {
                 flat_storage::should_auto_flatten_file_infos(handle.output_folder(), &m.file_infos)
             });
             let effective_flatten = req.flatten_files || auto_flat;
-            entry.content_layout = req.content_layout;
+            entry.content_layout = effective_content_layout;
             entry.flatten_files = effective_flatten;
-            entry.stop_condition = req.stop_condition;
+            entry.stop_condition = effective_stop_condition;
             entry.temp_path = req.temp_path;
+            if !req.renamed_files.is_empty() {
+                let meta_files: Vec<String> = handle
+                    .metadata
+                    .load()
+                    .as_ref()
+                    .map(|m| {
+                        m.file_infos
+                            .iter()
+                            .map(|fi| fi.relative_filename.to_string_lossy().replace('\\', "/"))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for (idx, new_rel) in &req.renamed_files {
+                    let Some(clean_path) = flat_storage::sanitize_relative_file_path(new_rel) else {
+                        continue;
+                    };
+                    let clean_str = clean_path.to_string_lossy().replace('\\', "/");
+                    entry.renamed_files.insert(idx.to_string(), clean_str.clone());
+                    if let Some(orig_rel) = meta_files.get(*idx) {
+                        entry.renamed_files.insert(orig_rel.clone(), clean_str);
+                    }
+                }
+            }
+            let custom_paths = extract_custom_paths_from_meta(entry);
             {
                 let mut reg = self
                     .flat_registry
@@ -1744,6 +1907,7 @@ impl TorrentEngine {
                     FlatTargetConfig {
                         output_folder: handle.output_folder().to_path_buf(),
                         flatten_files: effective_flatten,
+                        custom_paths,
                     },
                 );
             }
@@ -2537,9 +2701,14 @@ impl TorrentEngine {
         for (hash, handle) in &targets {
             let old_dir = handle.output_folder().to_path_buf();
             let is_flat = meta.torrents.get(hash).is_some_and(|tm| tm.flatten_files);
+            let custom_paths = meta
+                .torrents
+                .get(hash)
+                .map(extract_custom_paths_from_meta)
+                .unwrap_or_default();
             if old_dir != target_dir {
                 if let Some(m) = handle.metadata.load().as_ref() {
-                    let rels: Vec<PathBuf> = if is_flat {
+                    let base_rels: Vec<PathBuf> = if is_flat {
                         flat_storage::compute_flat_relative_names(
                             m.file_infos.iter().map(|fi| fi.relative_filename.as_path()),
                         )
@@ -2549,7 +2718,11 @@ impl TorrentEngine {
                             .map(|fi| fi.relative_filename.clone())
                             .collect()
                     };
-                    for rel in rels {
+                    for (idx, base_rel) in base_rels.into_iter().enumerate() {
+                        let rel = custom_paths
+                            .get(&idx)
+                            .and_then(|s| flat_storage::sanitize_relative_file_path(s))
+                            .unwrap_or(base_rel);
                         let src = storage::to_long_path(&old_dir.join(&rel));
                         let dst = storage::to_long_path(&target_dir.join(&rel));
                         if src.exists() && !dst.exists() {
@@ -2565,7 +2738,7 @@ impl TorrentEngine {
                     }
                 }
             }
-            if is_flat {
+            if is_flat || !custom_paths.is_empty() {
                 let mut reg = self
                     .flat_registry
                     .write()
@@ -2574,7 +2747,8 @@ impl TorrentEngine {
                     hash.clone(),
                     FlatTargetConfig {
                         output_folder: target_dir.clone(),
-                        flatten_files: true,
+                        flatten_files: is_flat,
+                        custom_paths,
                     },
                 );
             }
@@ -3347,6 +3521,7 @@ impl TorrentEngine {
     }
 
     pub fn update_settings(&self, mut new_settings: AppSettings) -> anyhow::Result<()> {
+        normalize_add_default_settings(&mut new_settings);
         let (prev_autostart, prev_minimized) = {
             let cur = self.settings.read().unwrap_or_else(|e| e.into_inner());
             if new_settings.web_password.is_empty() && new_settings.web_password_set {
@@ -8453,6 +8628,148 @@ fn parse_magnet_info(url: &str) -> Option<(String, Option<String>, Vec<String>)>
     hash.map(|h| (h, dn, trackers))
 }
 
+fn normalize_stop_condition(raw: Option<&str>) -> Option<&'static str> {
+    let s = raw.map(str::trim).unwrap_or("");
+    if s.is_empty() {
+        return None;
+    }
+    match s.to_ascii_lowercase().as_str() {
+        "none" => Some("none"),
+        "metadata" | "metadatareceived" | "metadata_received" => Some("metadata"),
+        "added" | "torrentadded" | "torrent_added" => Some("added"),
+        "ratio" => Some("ratio"),
+        _ => None,
+    }
+}
+
+fn normalize_content_layout(raw: Option<&str>) -> Option<&'static str> {
+    let s = raw.map(str::trim).unwrap_or("");
+    if s.is_empty() {
+        return None;
+    }
+    match s.to_ascii_lowercase().as_str() {
+        "subfolder" | "createsubfolder" => Some("subfolder"),
+        "original" => Some("original"),
+        "no_subfolder" | "nosubfolder" => Some("no_subfolder"),
+        _ => None,
+    }
+}
+
+fn normalize_rom_filter_mode(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1g1r" => "1g1r",
+        "1gar" => "1gar",
+        _ => "off",
+    }
+}
+
+fn dedup_trimmed_strings(items: &[String]) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_lowercase();
+        if seen.insert(key) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+pub(crate) fn normalize_add_default_settings(settings: &mut AppSettings) {
+    settings.floating_widget_size =
+        normalize_widget_size(&settings.floating_widget_size).to_string();
+    settings.default_stop_condition =
+        normalize_stop_condition(Some(&settings.default_stop_condition))
+            .unwrap_or("none")
+            .to_string();
+    settings.default_content_layout =
+        normalize_content_layout(Some(&settings.default_content_layout))
+            .unwrap_or("subfolder")
+            .to_string();
+    settings.default_rom_filter_mode =
+        normalize_rom_filter_mode(&settings.default_rom_filter_mode).to_string();
+    let preset = settings.default_rom_region_preset.trim();
+    settings.default_rom_region_preset = if preset.is_empty() {
+        "ru-eu-us-w-jp".to_string()
+    } else {
+        preset.to_string()
+    };
+    settings.default_tags = dedup_trimmed_strings(&settings.default_tags);
+    settings.default_rom_1gar_regions = dedup_trimmed_strings(&settings.default_rom_1gar_regions);
+}
+
+fn sanitize_custom_paths_map(raw: &HashMap<usize, String>) -> HashMap<usize, String> {
+    let mut out = HashMap::new();
+    for (&idx, value) in raw {
+        if let Some(clean) = flat_storage::sanitize_relative_file_path(value) {
+            out.insert(idx, clean.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    out
+}
+
+fn extract_custom_paths_from_meta(tm: &TorrentMeta) -> HashMap<usize, String> {
+    let mut out = HashMap::new();
+    for (k, v) in &tm.renamed_files {
+        if let Ok(idx) = k.trim().parse::<usize>() {
+            if let Some(clean) = flat_storage::sanitize_relative_file_path(v) {
+                out.insert(idx, clean.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    out
+}
+
+/// Strips multi-part archive extensions (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`,
+/// `.part01.rar`) or single extensions (`\.[A-Za-z0-9]{1,8}$` containing at least one ASCII
+/// letter) when the stem is non-empty. Pure numeric suffixes like `.0`, `.1`, `.262144`
+/// are preserved intact.
+pub(crate) fn strip_single_file_extension(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for multi_ext in [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"] {
+        if lower.ends_with(multi_ext) {
+            let stem_len = trimmed.len() - multi_ext.len();
+            let stem = &trimmed[..stem_len];
+            if !stem.trim().is_empty() {
+                return stem.to_string();
+            }
+            return trimmed.to_string();
+        }
+    }
+    if lower.ends_with(".rar") {
+        let before_rar = &trimmed[..trimmed.len() - 4];
+        if let Some((stem, part_seg)) = before_rar.rsplit_once('.') {
+            let part_lower = part_seg.to_ascii_lowercase();
+            if let Some(digits) = part_lower.strip_prefix("part") {
+                if !digits.is_empty()
+                    && digits.bytes().all(|b| b.is_ascii_digit())
+                    && !stem.trim().is_empty()
+                {
+                    return stem.to_string();
+                }
+            }
+        }
+    }
+    if let Some((stem, ext)) = trimmed.rsplit_once('.') {
+        if !stem.trim().is_empty()
+            && (1..=8).contains(&ext.len())
+            && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+            && ext.bytes().any(|b| b.is_ascii_alphabetic())
+        {
+            return stem.to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
 fn sanitize_subfolder_name(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
@@ -8482,18 +8799,21 @@ fn resolve_effective_output_folder(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| save_path.trim());
     let base = PathBuf::from(base_str);
-    let layout = content_layout.map(str::trim).unwrap_or("");
-    let want_subfolder = if layout.eq_ignore_ascii_case("Subfolder") {
-        true
-    } else if layout.eq_ignore_ascii_case("Original") {
-        file_count > 1
-    } else {
-        false
+    let want_subfolder = match normalize_content_layout(content_layout) {
+        Some("subfolder") => true,
+        Some("original") => file_count > 1,
+        Some("no_subfolder") | None => false,
+        Some(_) => false,
     };
     if !want_subfolder {
         return base.to_string_lossy().to_string();
     }
-    let clean_folder = sanitize_subfolder_name(torrent_name);
+    let folder_source = if file_count == 1 {
+        strip_single_file_extension(torrent_name)
+    } else {
+        torrent_name.to_string()
+    };
+    let clean_folder = sanitize_subfolder_name(&folder_source);
     if clean_folder.is_empty() {
         return base.to_string_lossy().to_string();
     }
@@ -9536,5 +9856,243 @@ mod tests {
         assert_eq!(info.files_count, 1);
         assert!(info.default_output_path.ends_with("demo.bin.torrent"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn strip_single_file_extension_handles_single_multipart_and_numeric() {
+        assert_eq!(
+            strip_single_file_extension("Persona 3 Reload [040091c0232ee000][v262144].nup"),
+            "Persona 3 Reload [040091c0232ee000][v262144]"
+        );
+        assert_eq!(strip_single_file_extension("Game v1.0.2"), "Game v1.0.2");
+        assert_eq!(strip_single_file_extension("Archive.tar.gz"), "Archive");
+        assert_eq!(strip_single_file_extension("Archive.tar.bz2"), "Archive");
+        assert_eq!(strip_single_file_extension("Archive.tar.xz"), "Archive");
+        assert_eq!(strip_single_file_extension("Archive.tar.zst"), "Archive");
+        assert_eq!(strip_single_file_extension("Backup.part01.rar"), "Backup");
+        assert_eq!(strip_single_file_extension("Split.0"), "Split.0");
+        assert_eq!(strip_single_file_extension("Split.262144"), "Split.262144");
+        assert_eq!(strip_single_file_extension(".nup"), ".nup");
+        assert_eq!(strip_single_file_extension("Game.7z"), "Game");
+    }
+
+    #[test]
+    fn resolve_effective_output_folder_strips_single_file_ext_and_honors_aliases() {
+        let p_nup = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("subfolder"),
+            "Persona 3 Reload [040091c0232ee000][v262144].nup",
+            1,
+        );
+        assert_eq!(
+            p_nup,
+            r"D:\Downloads\Persona 3 Reload [040091c0232ee000][v262144]"
+        );
+
+        let p_create = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("CreateSubfolder"),
+            "Archive.tar.gz",
+            1,
+        );
+        assert_eq!(p_create, r"D:\Downloads\Archive");
+
+        let p_multi_keep = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("subfolder"),
+            "Pack.v1.rom",
+            3,
+        );
+        assert_eq!(p_multi_keep, r"D:\Downloads\Pack.v1.rom");
+
+        let p_no_sub = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("no_subfolder"),
+            "Pack.nup",
+            1,
+        );
+        assert_eq!(p_no_sub, r"D:\Downloads");
+
+        let p_orig = resolve_effective_output_folder(
+            r"D:\Downloads",
+            None,
+            Some("original"),
+            "Single.nup",
+            1,
+        );
+        assert_eq!(p_orig, r"D:\Downloads");
+    }
+
+    #[tokio::test]
+    async fn add_torrent_bytes_honors_default_stop_condition_and_custom_renamed_folder() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_custom_folder_e2e_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let src_root = base_tmp.join("src");
+        let target_dir = base_tmp.join("dl");
+        std::fs::create_dir_all(&src_root).unwrap();
+        std::fs::create_dir_all(&target_dir).unwrap();
+        let _guard = CleanDir(base_tmp.clone());
+
+        let payload = vec![0x5Au8; 32 * 1024];
+        std::fs::write(src_root.join("original.bin"), &payload).unwrap();
+
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let created = librqbit::create_torrent(
+            &src_root,
+            librqbit::CreateTorrentOptions {
+                name: Some("original.bin"),
+                piece_length: Some(16 * 1024),
+                ..Default::default()
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+
+        // Pre-place file in custom user-defined folder & filename to verify custom_paths routing
+        let custom_rel = "Custom Folder/Renamed Sub/my_game.nup";
+        let custom_disk_path = target_dir
+            .join("Custom Folder")
+            .join("Renamed Sub")
+            .join("my_game.nup");
+        std::fs::create_dir_all(custom_disk_path.parent().unwrap()).unwrap();
+        std::fs::write(&custom_disk_path, &payload).unwrap();
+
+        // Test 1: default_stop_condition="added" & default_content_layout="no_subfolder"
+        let settings_paused = AppSettings {
+            download_dir: target_dir.to_string_lossy().to_string(),
+            listen_port: 0,
+            enable_dht: false,
+            enable_lsd: false,
+            enable_upnp: false,
+            auto_boost_trackers: false,
+            extra_trackers: Vec::new(),
+            default_stop_condition: "added".to_string(),
+            default_content_layout: "no_subfolder".to_string(),
+            ..Default::default()
+        };
+        let eng_paused = TorrentEngine::new(settings_paused, EngineMetaStore::default())
+            .await
+            .unwrap();
+        let mut renamed = HashMap::new();
+        renamed.insert(0usize, custom_rel.to_string());
+        let h_paused = eng_paused
+            .add_torrent_bytes(
+                torrent_bytes.clone(),
+                AddTorrentRequest {
+                    save_path: Some(target_dir.to_string_lossy().to_string()),
+                    renamed_files: renamed.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let list_p = eng_paused.get_torrents_view();
+        assert_eq!(list_p[0].state, "pausedDL");
+        let meta_p = eng_paused
+            .meta
+            .read()
+            .unwrap()
+            .torrents
+            .get(&h_paused)
+            .cloned()
+            .unwrap();
+        assert_eq!(meta_p.content_layout.as_deref(), Some("no_subfolder"));
+        assert_eq!(meta_p.stop_condition.as_deref(), Some("added"));
+        assert_eq!(
+            meta_p.renamed_files.get("0").map(String::as_str),
+            Some(custom_rel)
+        );
+        eng_paused.delete(&[h_paused], false).await.unwrap();
+
+        // Test 2: default_stop_condition="metadata" pauses .torrent bytes immediately too
+        let settings_meta = AppSettings {
+            download_dir: target_dir.to_string_lossy().to_string(),
+            listen_port: 0,
+            enable_dht: false,
+            enable_lsd: false,
+            enable_upnp: false,
+            auto_boost_trackers: false,
+            extra_trackers: Vec::new(),
+            default_stop_condition: "metadata".to_string(),
+            default_content_layout: "no_subfolder".to_string(),
+            ..Default::default()
+        };
+        let eng_meta = TorrentEngine::new(settings_meta, EngineMetaStore::default())
+            .await
+            .unwrap();
+        let h_meta = eng_meta
+            .add_torrent_bytes(
+                torrent_bytes.clone(),
+                AddTorrentRequest {
+                    save_path: Some(target_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(eng_meta.get_torrents_view()[0].state, "pausedDL");
+        eng_meta.delete(&[h_meta], false).await.unwrap();
+
+        // Test 3: active torrent with renamed_files verifies directly from custom folder on disk
+        let settings_live = AppSettings {
+            download_dir: target_dir.to_string_lossy().to_string(),
+            listen_port: 0,
+            enable_dht: false,
+            enable_lsd: false,
+            enable_upnp: false,
+            auto_boost_trackers: false,
+            extra_trackers: Vec::new(),
+            default_stop_condition: "none".to_string(),
+            default_content_layout: "no_subfolder".to_string(),
+            ..Default::default()
+        };
+        let eng_live = TorrentEngine::new(settings_live, EngineMetaStore::default())
+            .await
+            .unwrap();
+        let h_live = eng_live
+            .add_torrent_bytes(
+                torrent_bytes,
+                AddTorrentRequest {
+                    save_path: Some(target_dir.to_string_lossy().to_string()),
+                    renamed_files: renamed,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let mut verified = false;
+        for _ in 0..80 {
+            if let Some((_, handle)) = eng_live.find_handle(&h_live) {
+                let st = handle.stats();
+                if st.progress_bytes >= payload.len() as u64 && st.finished {
+                    verified = true;
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            verified,
+            "Custom renamed_files folder must verify directly from disk"
+        );
+        assert!(!target_dir.join("original.bin").exists());
+        let detail = eng_live.get_torrent_detail(&h_live).unwrap();
+        assert_eq!(detail.files[0].relative_path, custom_rel);
+        eng_live.delete(&[h_live], false).await.unwrap();
     }
 }

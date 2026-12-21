@@ -652,14 +652,24 @@
   let addFilesState = [];
   let addFilteredFiles = [];
   let renamedFilesMap = new Map();
+  let addVirtualFolders = new Set();
+  let addCollapsedFolders = new Set();
+  let addSelectedRowIndices = new Set();
+  let lastSelectedFileIdx = null;
   let editingFileIndex = null;
+  let editingFolderPath = null;
+  let rootRenameOriginalVal = "";
+  let inlineRenameNeedsFocus = false;
+  let addVisibleTreeRows = [];
+  let addDragPayload = null;
   let vfileScrollRaf = null;
   let magnetInspectTimer = null;
   let lastInspectedMagnet = "";
   let lastRomFilterStats = null;
   let isShiftHeld = false;
-  let selected1garRegions = ["russia", "europe", "usa", "world", "japan"];
-  const VFILE_ROW_HEIGHT = 34;
+  const DEFAULT_1GAR_REGIONS = ["russia", "europe", "usa", "world", "japan"];
+  let selected1garRegions = DEFAULT_1GAR_REGIONS.slice();
+  const VFILE_ROW_HEIGHT = 36;
   let detailFileFilterQuery = "";
   let pendingDeleteHashes = [];
   let contextTargetHash = null;
@@ -678,6 +688,7 @@
   const dropdownRegistry = new Map();
   let addTagPicker = null;
   let editTagPicker = null;
+  let setDefaultTagPicker = null;
 
   // Per-torrent speed ring buffer for the drawer Graph tab
   const torrentSpeedHistory = new Map();
@@ -1180,7 +1191,7 @@
     dropdownRegistry.forEach((ctrl) => {
       if (ctrl.root !== exceptRoot) ctrl.close();
     });
-    [addTagPicker, editTagPicker].forEach((picker) => {
+    [addTagPicker, editTagPicker, setDefaultTagPicker].forEach((picker) => {
       if (picker && picker.root !== exceptRoot) picker.close();
     });
     const datMenu = document.getElementById("addDatMenu");
@@ -1632,10 +1643,16 @@
     if (!card) return;
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
-    const minW = Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - 32));
-    const minH = Math.min(220, Math.max(180, vh - 32));
-    const maxW = Math.max(minW, vw - 32);
-    const maxH = Math.max(minH, vh - 32);
+    const isSettings = !!card.closest("#settingsModal");
+    const pad = isSettings ? 24 : 32;
+    const minW = isSettings
+      ? Math.min(320, Math.max(240, vw - pad))
+      : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
+    const minH = isSettings
+      ? Math.min(360, Math.max(200, vh - pad))
+      : Math.min(220, Math.max(180, vh - pad));
+    const maxW = Math.max(minW, vw - pad);
+    const maxH = Math.max(minH, vh - pad);
 
     const rect = card.getBoundingClientRect();
     let curW = rect.width;
@@ -1643,9 +1660,15 @@
     if (curW > maxW) {
       curW = maxW;
       card.style.width = `${Math.round(curW)}px`;
+    } else if (isSettings && card.style.width && curW < minW) {
+      curW = minW;
+      card.style.width = `${Math.round(curW)}px`;
     }
     if (curH > maxH) {
       curH = maxH;
+      card.style.height = `${Math.round(curH)}px`;
+    } else if (isSettings && card.style.height && curH < minH) {
+      curH = minH;
       card.style.height = `${Math.round(curH)}px`;
     }
 
@@ -1684,10 +1707,16 @@
 
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
-    const minW = Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - 32));
-    const minH = Math.min(220, Math.max(180, vh - 32));
-    const maxW = Math.max(minW, vw - 32);
-    const maxH = Math.max(minH, vh - 32);
+    const isSettings = backdropId === "settingsModal";
+    const pad = isSettings ? 24 : 32;
+    const minW = isSettings
+      ? Math.min(320, Math.max(240, vw - pad))
+      : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
+    const minH = isSettings
+      ? Math.min(360, Math.max(200, vh - pad))
+      : Math.min(220, Math.max(180, vh - pad));
+    const maxW = Math.max(minW, vw - pad);
+    const maxH = Math.max(minH, vh - pad);
 
     const raw = localStorage.getItem(`storm_modal_size_${backdropId}`);
     if (raw) {
@@ -1707,6 +1736,9 @@
         card.style.width = "";
         card.style.height = "";
       }
+    } else if (isSettings) {
+      card.style.width = "";
+      card.style.height = "";
     }
   }
 
@@ -1796,12 +1828,15 @@
 
           const startX = e.clientX;
           const startY = e.clientY;
-          const minW = card.classList.contains("modal-sm") ? 340 : 420;
-          const minH = 220;
+          const isSettings = modalId === "settingsModal";
+          const minW = isSettings ? 320 : (card.classList.contains("modal-sm") ? 340 : 420);
+          const minH = isSettings ? 360 : 220;
+          let didResize = false;
 
           function onMove(ev) {
             const dx = ev.clientX - startX;
             const dy = ev.clientY - startY;
+            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didResize = true;
             let newW = rect.width;
             let newH = rect.height;
             let newLeft = rect.left;
@@ -1839,13 +1874,15 @@
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
             card.classList.remove("is-resizing");
-            const finalRect = card.getBoundingClientRect();
-            try {
-              localStorage.setItem(
-                `storm_modal_size_${modalId}`,
-                JSON.stringify({ width: Math.round(finalRect.width), height: Math.round(finalRect.height) })
-              );
-            } catch (_) {}
+            if (didResize) {
+              const finalRect = card.getBoundingClientRect();
+              try {
+                localStorage.setItem(
+                  `storm_modal_size_${modalId}`,
+                  JSON.stringify({ width: Math.round(finalRect.width), height: Math.round(finalRect.height) })
+                );
+              } catch (_) {}
+            }
             if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
               renderVirtualFiles();
             }
@@ -2808,10 +2845,20 @@
       const el = document.getElementById(map[i][0]);
       if (el) el.textContent = trEx(map[i][1]);
     }
+    const rootRenBtn = document.getElementById("vfileRootRenameBtn");
+    if (rootRenBtn) rootRenBtn.title = tr("addRenameFolderTip", "Переименовать папку");
+    const rootAddBtn = document.getElementById("vfileRootAddFolderBtn");
+    if (rootAddBtn) rootAddBtn.title = tr("addSubfolderTip", "Создать подпапку");
+    const rootRowEl = document.getElementById("vfileRootRow");
+    if (rootRowEl) rootRowEl.title = tr("addDropToRootTip", "Перетащите сюда для переноса в корень");
+    const vpEl = document.getElementById("vfileViewport");
+    if (vpEl) vpEl.dataset.dropRootTip = tr("addDropToRootTip", "Перетащите сюда для переноса в корень");
     syncAllDropdowns();
     if (addTagPicker) addTagPicker.refresh();
     if (editTagPicker) editTagPicker.refresh();
+    if (setDefaultTagPicker) setDefaultTagPicker.refresh();
     updateAddModalTitle();
+    updateAddMultiSelBar();
     updateAddSelectedStats();
     updateAddRomSavingsBadge();
     renderVirtualFiles();
@@ -2889,7 +2936,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.1.0";
+    const ver = appState.version || "2.2.0";
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -4565,7 +4612,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.1.0";
+    const ver = appState.version || "2.2.0";
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -4793,10 +4840,30 @@
     document.getElementById("setWatchDir").value = s.watch_dir || "";
     document.getElementById("setWatchEnabled").checked = !!s.watch_enabled;
     document.getElementById("setWatchDelete").checked = !!s.watch_delete_torrent;
+    document.getElementById("setMgmtMode").value = s.torrent_management_mode || "manual";
+    document.getElementById("setDefaultStopCondition").value = s.default_stop_condition || "none";
+    document.getElementById("setDefaultContentLayout").value = s.default_content_layout || "subfolder";
+    populateSettingsDefaultCategorySelect(s.default_category || "");
+    if (setDefaultTagPicker) {
+      setDefaultTagPicker.setTags(Array.isArray(s.default_tags) ? s.default_tags : []);
+    }
     document.getElementById("setAutoStart").checked = s.auto_start_torrents !== false;
+    document.getElementById("setDefaultAddTopQueue").checked = !!s.default_add_to_top_of_queue;
     document.getElementById("setFastresume").checked = s.fastresume !== false;
     document.getElementById("setSeqDefault").checked = !!s.sequential_default;
     document.getElementById("setFirstLastDefault").checked = s.first_last_piece_default !== false;
+    document.getElementById("setDefaultSkipChecking").checked = !!s.default_skip_checking;
+    document.getElementById("setRememberLastPath").checked = s.remember_last_save_path !== false;
+    document.getElementById("setRomDefaultMode").value = s.default_rom_filter_mode || "off";
+    document.getElementById("setRomDefaultPreset").value = s.default_rom_region_preset || "ru-eu-us-w-jp";
+    document.getElementById("setRomExclBeta").checked = s.default_rom_exclude_beta !== false;
+    document.getElementById("setRomExclProto").checked = s.default_rom_exclude_proto !== false;
+    document.getElementById("setRomExclDemo").checked = s.default_rom_exclude_demo !== false;
+    document.getElementById("setRomExclSample").checked = s.default_rom_exclude_sample !== false;
+    document.getElementById("setRomExclUnl").checked = s.default_rom_exclude_unl !== false;
+    document.getElementById("setRomExclPirate").checked = s.default_rom_exclude_pirate !== false;
+    document.getElementById("setRomExclBios").checked = s.default_rom_exclude_bios !== false;
+    renderSettings1garRegionChips(s.default_rom_1gar_regions);
     document.getElementById("setAutoBoost").checked = s.auto_boost_trackers !== false;
     document.getElementById("setExtraTrackers").value = (s.extra_trackers || []).join("\n");
 
@@ -4977,6 +5044,79 @@
     if (dd) dd.sync();
   }
 
+  function populateSettingsDefaultCategorySelect(selectedVal) {
+    const sel = document.getElementById("setDefaultCategory");
+    if (!sel) return;
+    const prev = selectedVal !== undefined ? selectedVal : sel.value;
+    const cats = getMergedCategories();
+    sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
+      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+    sel.value = (prev && cats.some((c) => c.name === prev)) ? prev : "";
+    const dd = dropdownRegistry.get(sel);
+    if (dd) dd.sync();
+  }
+
+  function normalizeRom1garRegions(arr) {
+    if (Array.isArray(arr) && arr.length > 0) {
+      return Array.from(new Set(arr.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean)));
+    }
+    return DEFAULT_1GAR_REGIONS.slice();
+  }
+
+  function renderSettings1garRegionChips(regionsList) {
+    const wrap = document.getElementById("setRom1garRegionChips");
+    if (!wrap) return;
+    const regions = (window.Storm1G1R && window.Storm1G1R.ALL_SELECTABLE_REGIONS) || [];
+    const activeSet = new Set(normalizeRom1garRegions(regionsList));
+    wrap.innerHTML = regions
+      .map((r) => `<button class="region-chip one-gar-region-chip ${activeSet.has(r.key) ? "active" : ""}" data-set-rom-region="${escapeHtml(r.key)}" type="button">${escapeHtml(r.label)}</button>`)
+      .join("");
+  }
+
+  function stripSingleFileExtension(name) {
+    const trimmed = String(name || "").trim();
+    if (!trimmed) return "";
+    const lower = trimmed.toLowerCase();
+    const multiExts = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"];
+    for (let i = 0; i < multiExts.length; i += 1) {
+      const ext = multiExts[i];
+      if (lower.endsWith(ext)) {
+        const stem = trimmed.slice(0, trimmed.length - ext.length);
+        return stem.trim() ? stem : trimmed;
+      }
+    }
+    if (lower.endsWith(".rar")) {
+      const beforeRar = trimmed.slice(0, trimmed.length - 4);
+      const dot = beforeRar.lastIndexOf(".");
+      if (dot >= 0) {
+        const stem = beforeRar.slice(0, dot);
+        const partSeg = beforeRar.slice(dot + 1).toLowerCase();
+        if (/^part[0-9]+$/.test(partSeg) && stem.trim()) {
+          return stem;
+        }
+      }
+    }
+    const lastDot = trimmed.lastIndexOf(".");
+    if (lastDot > 0) {
+      const stem = trimmed.slice(0, lastDot);
+      const ext = trimmed.slice(lastDot + 1);
+      if (stem.trim() && /^[A-Za-z0-9]{1,8}$/.test(ext) && /[A-Za-z]/.test(ext)) {
+        return stem;
+      }
+    }
+    return trimmed;
+  }
+
+  function getDefaultAddFolderName(preview) {
+    if (!preview || !preview.name) return "";
+    const raw = String(preview.name).trim();
+    if (!raw) return "";
+    if (Array.isArray(preview.files) && preview.files.length === 1) {
+      return stripSingleFileExtension(raw);
+    }
+    return raw;
+  }
+
   function openInlineCategoryCreator() {
     const box = document.getElementById("addInlineCatBox");
     if (!box) return;
@@ -5003,6 +5143,9 @@
       appState.categories = cats;
     }
     populateAddCategorySelect(name);
+    if (document.getElementById("setDefaultCategory")) {
+      populateSettingsDefaultCategorySelect((appState && appState.settings && appState.settings.default_category) || "");
+    }
     if (savePath) {
       document.getElementById("addSavePath").value = savePath;
       renderRecentPaths();
@@ -5036,7 +5179,7 @@
       : tr("addTorrentDialogTitle", "Добавить торрент");
     const customEl = document.getElementById("addCustomName");
     const custom = customEl ? customEl.value.trim() : "";
-    const name = custom || (pendingInspectPreview && pendingInspectPreview.name) || "";
+    const name = custom || getDefaultAddFolderName(pendingInspectPreview) || "";
     el.textContent = name ? `${baseTitle} - ${name}` : baseTitle;
   }
 
@@ -5062,7 +5205,7 @@
     const customEl = document.getElementById("addCustomName");
     const base = saveEl ? saveEl.value.trim() : "";
     const layout = layoutEl ? layoutEl.value : "subfolder";
-    const folderName = (customEl && customEl.value.trim()) || (pendingInspectPreview && pendingInspectPreview.name) || "";
+    const folderName = (customEl && customEl.value.trim()) || getDefaultAddFolderName(pendingInspectPreview) || "";
     if (!base) {
       el.textContent = "-";
       return;
@@ -5209,7 +5352,7 @@
     const rootNameEl = document.getElementById("vfileRootName");
     if (rootNameEl) {
       const custom = (document.getElementById("addCustomName") && document.getElementById("addCustomName").value.trim()) || "";
-      rootNameEl.textContent = custom || (pendingInspectPreview && pendingInspectPreview.name) || tr("add_files_preview");
+      rootNameEl.textContent = custom || getDefaultAddFolderName(pendingInspectPreview) || tr("add_files_preview");
     }
 
     const rootSizeEl = document.getElementById("vfileRootSize");
@@ -5239,15 +5382,385 @@
     renderDiskSpaceMeter();
   }
 
+  const VFILE_SVG_CHEVRON = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>`;
+  const VFILE_SVG_FOLDER = `<svg class="vfile-folder-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/></svg>`;
+  const VFILE_SVG_FILE = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--muted);"><path d="M4 2h5.5L13 5.5V14H4V2z"/><path d="M9.5 2v3.5H13"/></svg>`;
+  const VFILE_SVG_PENCIL = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>`;
+  const VFILE_SVG_ADD_FOLDER = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/><path d="M8 6.5v4M6 8.5h4"/></svg>`;
+  const VFILE_SVG_TRASH = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5h4V4M4.5 4l.7 9.5h5.6L11.5 4"/></svg>`;
+
+  function normalizeRelPath(raw) {
+    return String(raw || "")
+      .replace(/\\/g, "/")
+      .split("/")
+      .map((seg) => seg.trim())
+      .filter((seg) => seg && seg !== "." && seg !== "..")
+      .join("/");
+  }
+
+  function sanitizeTreeSegment(seg) {
+    return String(seg || "").replace(/[<>:"|?*\x00-\x1f]/g, "").trim();
+  }
+
+  function splitRelDirAndName(relPath) {
+    const norm = normalizeRelPath(relPath);
+    const idx = norm.lastIndexOf("/");
+    if (idx < 0) return { dir: "", base: norm };
+    return { dir: norm.slice(0, idx), base: norm.slice(idx + 1) };
+  }
+
+  function joinRelPath(dir, name) {
+    const d = normalizeRelPath(dir);
+    const n = normalizeRelPath(name);
+    if (!d) return n;
+    if (!n) return d;
+    return `${d}/${n}`;
+  }
+
+  function isFolderOrDescendant(candidate, base) {
+    const c = normalizeRelPath(candidate);
+    const b = normalizeRelPath(base);
+    if (!b) return true;
+    return c === b || c.startsWith(`${b}/`);
+  }
+
+  function getAncestorFolderPaths(folderPath) {
+    const norm = normalizeRelPath(folderPath);
+    if (!norm) return [];
+    const parts = norm.split("/");
+    const out = [];
+    let cur = "";
+    for (let i = 0; i < parts.length; i += 1) {
+      cur = cur ? `${cur}/${parts[i]}` : parts[i];
+      out.push(cur);
+    }
+    return out;
+  }
+
+  function naturalCompareTree(a, b) {
+    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+  }
+
+  function setFileCustomPath(f, newRelPath) {
+    const cleanNew = normalizeRelPath(newRelPath);
+    const cleanOrig = normalizeRelPath(f.origPath);
+    if (cleanNew && cleanNew !== cleanOrig) {
+      f.customName = cleanNew;
+      renamedFilesMap.set(f.index, cleanNew);
+    } else {
+      f.customName = null;
+      renamedFilesMap.delete(f.index);
+    }
+  }
+
+  function collectAllExistingFolders() {
+    const folders = new Set();
+    addVirtualFolders.forEach((vp) => {
+      const ancs = getAncestorFolderPaths(vp);
+      for (let i = 0; i < ancs.length; i += 1) folders.add(ancs[i]);
+    });
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const dir = splitRelDirAndName(addFilesState[i].customName || addFilesState[i].origPath).dir;
+      if (dir) {
+        const ancs = getAncestorFolderPaths(dir);
+        for (let j = 0; j < ancs.length; j += 1) folders.add(ancs[j]);
+      }
+    }
+    return folders;
+  }
+
+  function getUniqueFolderName(parentDir, baseLabel, excludePath) {
+    const pNorm = normalizeRelPath(parentDir);
+    const baseClean = sanitizeTreeSegment(baseLabel) || "Новая папка";
+    const exclLower = excludePath ? normalizeRelPath(excludePath).toLowerCase() : "";
+    const existingLower = new Set();
+    collectAllExistingFolders().forEach((fp) => {
+      const fpLower = fp.toLowerCase();
+      if (exclLower && fpLower === exclLower) return;
+      const { dir, base } = splitRelDirAndName(fp);
+      if (dir.toLowerCase() === pNorm.toLowerCase()) {
+        existingLower.add(base.toLowerCase());
+      }
+    });
+    if (!existingLower.has(baseClean.toLowerCase())) return baseClean;
+    let n = 2;
+    while (existingLower.has(`${baseClean} ${n}`.toLowerCase())) {
+      n += 1;
+    }
+    return `${baseClean} ${n}`;
+  }
+
+  function splitNameAndExtForCollision(fileName) {
+    const trimmed = String(fileName || "").trim();
+    const stem = stripSingleFileExtension(trimmed);
+    if (stem && stem !== trimmed && trimmed.startsWith(stem)) {
+      return { stem, ext: trimmed.slice(stem.length) };
+    }
+    return { stem: trimmed, ext: "" };
+  }
+
+  function resolveFileCollisionInFolder(targetDir, fileName, usedNamesLower) {
+    const cleanName = sanitizeTreeSegment(fileName) || fileName;
+    if (!usedNamesLower.has(cleanName.toLowerCase())) {
+      usedNamesLower.add(cleanName.toLowerCase());
+      return cleanName;
+    }
+    const { stem, ext } = splitNameAndExtForCollision(cleanName);
+    let n = 2;
+    while (true) {
+      const candidate = `${stem} (${n})${ext}`;
+      if (!usedNamesLower.has(candidate.toLowerCase())) {
+        usedNamesLower.add(candidate.toLowerCase());
+        return candidate;
+      }
+      n += 1;
+    }
+  }
+
+  function resetAddTreeState() {
+    addVirtualFolders.clear();
+    addCollapsedFolders.clear();
+    addSelectedRowIndices.clear();
+    lastSelectedFileIdx = null;
+    editingFileIndex = null;
+    editingFolderPath = null;
+    inlineRenameNeedsFocus = false;
+    addVisibleTreeRows = [];
+    addDragPayload = null;
+    closeRootRename(false);
+    clearAllDropHighlights();
+    const ghost = document.getElementById("addDragGhost");
+    if (ghost) ghost.classList.add("hidden");
+    updateAddMultiSelBar();
+  }
+
+  function clearAllDropHighlights() {
+    const rootEl = document.getElementById("vfileRootRow");
+    if (rootEl) rootEl.classList.remove("is-drop-target");
+    const vp = document.getElementById("vfileViewport");
+    if (vp) vp.classList.remove("is-drop-root");
+    const canvas = document.getElementById("vfileCanvas");
+    if (canvas) {
+      canvas.querySelectorAll(".is-drop-target, .is-dragging").forEach((el) => {
+        el.classList.remove("is-drop-target");
+      });
+    }
+  }
+
+  function updateAddMultiSelBar() {
+    const bar = document.getElementById("addMultiSelBar");
+    const txt = document.getElementById("addMultiSelText");
+    if (!bar || !txt) return;
+    const count = addSelectedRowIndices.size;
+    if (count >= 2) {
+      txt.textContent = tr("addMultiSelectedHint", "Выбрано файлов: {count} (перетащите в папку)")
+        .replace("{count}", formatNumber(count));
+      bar.classList.remove("hidden");
+    } else {
+      bar.classList.add("hidden");
+      txt.textContent = "";
+    }
+  }
+
+  function updateRowSelectionClassesInPlace() {
+    const canvas = document.getElementById("vfileCanvas");
+    if (!canvas) return;
+    canvas.querySelectorAll(".vfile-row").forEach((el) => {
+      const idx = parseInt(el.getAttribute("data-vfile-idx"), 10);
+      el.classList.toggle("is-row-selected", addSelectedRowIndices.has(idx));
+    });
+  }
+
+  function rebuildAddVisibleTreeRows() {
+    const q = addFileFilterQuery.trim().toLowerCase();
+    const hasFilter = q.length > 0;
+    const nodes = new Map();
+
+    const makeNode = (path, name, parent, depth) => ({
+      path,
+      name,
+      parent,
+      depth,
+      childFolders: [],
+      childFolderSet: new Set(),
+      childFiles: [],
+      descFileIndices: [],
+      selectedCount: 0,
+      totalCount: 0,
+      selectedBytes: 0,
+      uniformPrio: null,
+      hasPrioConflict: false
+    });
+
+    nodes.set("", makeNode("", "", null, -1));
+
+    const ensureFolder = (folderPath) => {
+      const norm = normalizeRelPath(folderPath);
+      if (!norm) return nodes.get("");
+      const existing = nodes.get(norm);
+      if (existing) return existing;
+      const parts = norm.split("/");
+      let cur = "";
+      let parentNode = nodes.get("");
+      for (let i = 0; i < parts.length; i += 1) {
+        cur = cur ? `${cur}/${parts[i]}` : parts[i];
+        let node = nodes.get(cur);
+        if (!node) {
+          node = makeNode(cur, parts[i], parentNode.path, i);
+          nodes.set(cur, node);
+          if (!parentNode.childFolderSet.has(cur)) {
+            parentNode.childFolderSet.add(cur);
+            parentNode.childFolders.push(cur);
+          }
+        }
+        parentNode = node;
+      }
+      return parentNode;
+    };
+
+    const matchedFiles = [];
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      const rel = normalizeRelPath(f.customName || f.origPath || "");
+      const { dir, base } = splitRelDirAndName(rel);
+      if (hasFilter && !rel.toLowerCase().includes(q) && !base.toLowerCase().includes(q)) {
+        continue;
+      }
+      matchedFiles.push(f);
+      const pNode = ensureFolder(dir);
+      pNode.childFiles.push({ file: f, baseName: base, dir });
+    }
+
+    addVirtualFolders.forEach((vp) => {
+      const norm = normalizeRelPath(vp);
+      if (!norm) return;
+      if (hasFilter && !norm.toLowerCase().includes(q)) return;
+      ensureFolder(norm);
+    });
+
+    addFilteredFiles = matchedFiles;
+
+    // Iterative post-order aggregation (safe for arbitrary nesting depth)
+    const order = [];
+    const stack = [""];
+    while (stack.length > 0) {
+      const p = stack.pop();
+      order.push(p);
+      const node = nodes.get(p);
+      for (let i = 0; i < node.childFolders.length; i += 1) {
+        stack.push(node.childFolders[i]);
+      }
+    }
+
+    for (let i = order.length - 1; i >= 0; i -= 1) {
+      const node = nodes.get(order[i]);
+      let selCount = 0;
+      let totCount = 0;
+      let selBytes = 0;
+      let uPrio = null;
+      let conflict = false;
+      const descIndices = [];
+
+      for (let j = 0; j < node.childFiles.length; j += 1) {
+        const f = node.childFiles[j].file;
+        descIndices.push(f.index);
+        totCount += 1;
+        if (f.checked && f.priority > 0) {
+          selCount += 1;
+          selBytes += f.size_bytes;
+        }
+        if (uPrio === null) uPrio = f.priority;
+        else if (uPrio !== f.priority) conflict = true;
+      }
+
+      for (let j = 0; j < node.childFolders.length; j += 1) {
+        const ch = nodes.get(node.childFolders[j]);
+        for (let k = 0; k < ch.descFileIndices.length; k += 1) {
+          descIndices.push(ch.descFileIndices[k]);
+        }
+        totCount += ch.totalCount;
+        selCount += ch.selectedCount;
+        selBytes += ch.selectedBytes;
+        if (ch.totalCount > 0) {
+          if (ch.hasPrioConflict) {
+            conflict = true;
+          } else if (uPrio === null) {
+            uPrio = ch.uniformPrio;
+          } else if (uPrio !== ch.uniformPrio) {
+            conflict = true;
+          }
+        }
+      }
+
+      node.descFileIndices = descIndices;
+      node.selectedCount = selCount;
+      node.totalCount = totCount;
+      node.selectedBytes = selBytes;
+      node.uniformPrio = conflict ? null : uPrio;
+      node.hasPrioConflict = conflict;
+    }
+
+    const rows = [];
+    const emitNode = (nodePath) => {
+      const node = nodes.get(nodePath);
+      if (node.childFolders.length > 1) {
+        node.childFolders.sort((a, b) => naturalCompareTree(nodes.get(a).name, nodes.get(b).name));
+      }
+      for (let i = 0; i < node.childFolders.length; i += 1) {
+        const cp = node.childFolders[i];
+        const ch = nodes.get(cp);
+        const isExpanded = hasFilter || !addCollapsedFolders.has(cp);
+        rows.push({
+          kind: "folder",
+          path: ch.path,
+          name: ch.name,
+          depth: ch.depth,
+          isExpanded,
+          isEmpty: ch.totalCount === 0,
+          fileIndices: ch.descFileIndices,
+          selectedCount: ch.selectedCount,
+          totalCount: ch.totalCount,
+          selectedBytes: ch.selectedBytes,
+          uniformPrio: ch.uniformPrio,
+          hasPrioConflict: ch.hasPrioConflict
+        });
+        if (isExpanded) {
+          emitNode(cp);
+        }
+      }
+      // Sort files lazily only for expanded folders (keeps 11,170-file packs instantaneous)
+      if (node.childFiles.length > 1) {
+        node.childFiles.sort((a, b) => naturalCompareTree(a.baseName, b.baseName));
+      }
+      const fileDepth = node.depth + 1;
+      for (let i = 0; i < node.childFiles.length; i += 1) {
+        const item = node.childFiles[i];
+        rows.push({
+          kind: "file",
+          file: item.file,
+          index: item.file.index,
+          baseName: item.baseName,
+          dir: item.dir,
+          depth: fileDepth
+        });
+      }
+    };
+
+    emitNode("");
+    addVisibleTreeRows = rows;
+  }
+
   function renderVirtualFiles() {
     const viewport = document.getElementById("vfileViewport");
     const canvas = document.getElementById("vfileCanvas");
     if (!viewport || !canvas) return;
 
-    const total = addFilteredFiles.length;
+    const total = addVisibleTreeRows.length;
     if (total === 0) {
       canvas.style.height = "140px";
-      const emptyMsg = addFilesState.length === 0 ? trEx("no_files_loaded") : trEx("no_files_matching");
+      const emptyMsg = (addFilesState.length === 0 && addVirtualFolders.size === 0)
+        ? trEx("no_files_loaded")
+        : trEx("no_files_matching");
       canvas.innerHTML = `<div class="empty-inline" style="padding:28px 16px;text-align:center;">${escapeHtml(emptyMsg)}</div>`;
       return;
     }
@@ -5258,58 +5771,139 @@
     const startIdx = Math.max(0, Math.floor(scrollTop / VFILE_ROW_HEIGHT) - 4);
     const endIdx = Math.min(total, Math.ceil((scrollTop + viewH) / VFILE_ROW_HEIGHT) + 6);
 
-    const chunks = [];
-    for (let i = startIdx; i < endIdx; i += 1) {
-      const f = addFilteredFiles[i];
-      const displayName = f.customName || f.origPath;
-      const pm = getPriorityMeta(f.priority);
-      const isEditing = editingFileIndex === f.index;
-      const rowCls = f.checked && f.priority > 0 ? "vfile-row" : "vfile-row unchecked";
-      const nameHtml = isEditing
-        ? `<input class="vfile-rename-input" type="text" data-vfile-rename-input="${f.index}" value="${escapeHtml(displayName)}"/>`
-        : `<span class="vfile-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>`;
+    const renFileTip = escapeHtml(tr("addRenameFileTip", "Переименовать файл"));
+    const renFolderTip = escapeHtml(tr("addRenameFolderTip", "Переименовать папку"));
+    const subFolderTip = escapeHtml(tr("addSubfolderTip", "Создать подпапку"));
+    const delFolderTip = escapeHtml(tr("addDeleteEmptyFolderTip", "Удалить пустую папку"));
 
-      chunks.push(`
-        <div class="${rowCls}" style="top:${i * VFILE_ROW_HEIGHT}px;" data-vfile-idx="${f.index}">
-          <div class="vfile-main">
-            <input class="storm-checkbox" type="checkbox" data-vfile-chk="${f.index}" ${f.checked && f.priority > 0 ? "checked" : ""}/>
-            <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" title="${escapeHtml(trEx("rename"))}">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>
-            </button>
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--muted);">
-              <path d="M4 2h5.5L13 5.5V14H4V2z"/><path d="M9.5 2v3.5H13"/>
-            </svg>
-            ${nameHtml}
-          </div>
-          <span class="vfile-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
-          <span class="vfile-prio-cell">
-            <button class="vfile-prio-btn ${pm.cls}" type="button" data-vfile-prio="${f.index}">${escapeHtml(pm.label)}</button>
-          </span>
-        </div>`);
+    const draggingFiles = addDragPayload && addDragPayload.kind === "files" ? new Set(addDragPayload.indices) : null;
+    const draggingFolder = addDragPayload && addDragPayload.kind === "folder" ? addDragPayload.path : null;
+
+    const chunks = [];
+    const indeterminatePaths = [];
+
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const row = addVisibleTreeRows[i];
+      if (row.kind === "folder") {
+        const isEditing = editingFolderPath === row.path;
+        const isDragging = draggingFolder === row.path;
+        const pathEsc = escapeHtml(row.path);
+        const chkAttr = row.isEmpty
+          ? "disabled"
+          : (row.selectedCount === row.totalCount ? "checked" : "");
+        if (!row.isEmpty && row.selectedCount > 0 && row.selectedCount < row.totalCount) {
+          indeterminatePaths.push(row.path);
+        }
+        const nameHtml = isEditing
+          ? `<input class="vfile-rename-input" type="text" data-vfolder-rename-input="${pathEsc}" value="${escapeHtml(row.name)}"/>`
+          : `<span class="vfile-folder-name" title="${pathEsc}">${escapeHtml(row.name)}</span>`;
+        const metaText = row.isEmpty
+          ? "0"
+          : `${formatNumber(row.selectedCount)}/${formatNumber(row.totalCount)}`;
+        const pm = row.isEmpty
+          ? null
+          : (row.hasPrioConflict ? { cls: "", label: tr("prio_normal") } : getPriorityMeta(row.uniformPrio ?? 1));
+        const prioHtml = row.isEmpty
+          ? ""
+          : `<button class="vfile-prio-btn vfile-folder-prio-btn ${pm.cls}" type="button" data-vfolder-prio="${pathEsc}">${escapeHtml(pm.label)}</button>`;
+        const delBtnHtml = row.isEmpty
+          ? `<button class="vfile-folder-del-btn" type="button" data-vfolder-del="${pathEsc}" title="${delFolderTip}">${VFILE_SVG_TRASH}</button>`
+          : "";
+
+        chunks.push(`
+          <div class="vfile-folder-row${isDragging ? " is-dragging" : ""}" style="top:${i * VFILE_ROW_HEIGHT}px;--depth:${row.depth};" data-vfolder-path="${pathEsc}" draggable="${isEditing ? "false" : "true"}">
+            <div class="vfile-folder-main">
+              <button class="vfile-chevron${row.isExpanded ? " is-open" : ""}" type="button" data-vfolder-toggle="${pathEsc}" aria-label="Toggle folder">${VFILE_SVG_CHEVRON}</button>
+              <input class="storm-checkbox" type="checkbox" data-vfolder-chk="${pathEsc}" ${chkAttr}/>
+              ${VFILE_SVG_FOLDER}
+              ${nameHtml}
+              <span class="vfile-folder-meta">${escapeHtml(metaText)}</span>
+              <div class="vfile-folder-actions">
+                <button class="vfile-folder-rename-btn" type="button" data-vfolder-rename="${pathEsc}" title="${renFolderTip}">${VFILE_SVG_PENCIL}</button>
+                <button class="vfile-folder-add-btn" type="button" data-vfolder-add="${pathEsc}" title="${subFolderTip}">${VFILE_SVG_ADD_FOLDER}</button>
+                ${delBtnHtml}
+              </div>
+            </div>
+            <span class="vfile-size">${escapeHtml(row.isEmpty ? "-" : formatBytes(row.selectedBytes))}</span>
+            <span class="vfile-prio-cell">${prioHtml}</span>
+          </div>`);
+      } else {
+        const f = row.file;
+        const fullPath = normalizeRelPath(f.customName || f.origPath || "");
+        const pm = getPriorityMeta(f.priority);
+        const isEditing = editingFileIndex === f.index;
+        const isSelected = addSelectedRowIndices.has(f.index);
+        const isDragging = draggingFiles ? draggingFiles.has(f.index) : false;
+        const clsList = ["vfile-row"];
+        if (!(f.checked && f.priority > 0)) clsList.push("unchecked");
+        if (isSelected) clsList.push("is-row-selected");
+        if (isDragging) clsList.push("is-dragging");
+        const nameHtml = isEditing
+          ? `<input class="vfile-rename-input" type="text" data-vfile-rename-input="${f.index}" value="${escapeHtml(row.baseName)}"/>`
+          : `<span class="vfile-name" title="${escapeHtml(fullPath)}">${escapeHtml(row.baseName)}</span>`;
+
+        chunks.push(`
+          <div class="${clsList.join(" ")}" style="top:${i * VFILE_ROW_HEIGHT}px;--depth:${row.depth};" data-vfile-idx="${f.index}" draggable="${isEditing ? "false" : "true"}">
+            <div class="vfile-main">
+              <input class="storm-checkbox" type="checkbox" data-vfile-chk="${f.index}" ${f.checked && f.priority > 0 ? "checked" : ""}/>
+              <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" title="${renFileTip}">${VFILE_SVG_PENCIL}</button>
+              ${VFILE_SVG_FILE}
+              ${nameHtml}
+            </div>
+            <span class="vfile-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
+            <span class="vfile-prio-cell">
+              <button class="vfile-prio-btn ${pm.cls}" type="button" data-vfile-prio="${f.index}">${escapeHtml(pm.label)}</button>
+            </span>
+          </div>`);
+      }
     }
+
     canvas.innerHTML = chunks.join("");
 
-    if (editingFileIndex !== null) {
-      const inp = canvas.querySelector(`[data-vfile-rename-input="${editingFileIndex}"]`);
-      if (inp && document.activeElement !== inp) {
-        inp.focus();
-        inp.select();
+    if (indeterminatePaths.length > 0) {
+      const indSet = new Set(indeterminatePaths);
+      canvas.querySelectorAll("[data-vfolder-chk]").forEach((chk) => {
+        if (indSet.has(chk.getAttribute("data-vfolder-chk"))) {
+          chk.indeterminate = true;
+        }
+      });
+    }
+
+    if (inlineRenameNeedsFocus) {
+      let targetInp = null;
+      if (editingFileIndex !== null) {
+        targetInp = canvas.querySelector(`[data-vfile-rename-input="${editingFileIndex}"]`);
+      } else if (editingFolderPath !== null && editingFolderPath !== "__ROOT__") {
+        const inputs = canvas.querySelectorAll("[data-vfolder-rename-input]");
+        for (let i = 0; i < inputs.length; i += 1) {
+          if (inputs[i].getAttribute("data-vfolder-rename-input") === editingFolderPath) {
+            targetInp = inputs[i];
+            break;
+          }
+        }
+      }
+      if (targetInp) {
+        inlineRenameNeedsFocus = false;
+        targetInp.focus();
+        const val = targetInp.value || "";
+        if (editingFileIndex !== null) {
+          const stem = stripSingleFileExtension(val);
+          if (stem && stem !== val && val.startsWith(stem)) {
+            targetInp.setSelectionRange(0, stem.length);
+          } else {
+            targetInp.select();
+          }
+        } else {
+          targetInp.select();
+        }
       }
     }
   }
 
   function applyAddFileFilter() {
-    const q = addFileFilterQuery.trim().toLowerCase();
-    if (!q) {
-      addFilteredFiles = addFilesState.slice();
-    } else {
-      addFilteredFiles = addFilesState.filter((f) => {
-        const display = (f.customName || f.origPath || "").toLowerCase();
-        return display.includes(q);
-      });
-    }
+    rebuildAddVisibleTreeRows();
     const viewport = document.getElementById("vfileViewport");
-    if (viewport && viewport.scrollTop > Math.max(0, addFilteredFiles.length * VFILE_ROW_HEIGHT - (viewport.clientHeight || 340))) {
+    if (viewport && viewport.scrollTop > Math.max(0, addVisibleTreeRows.length * VFILE_ROW_HEIGHT - (viewport.clientHeight || 340))) {
       viewport.scrollTop = 0;
     }
     renderVirtualFiles();
@@ -5317,21 +5911,244 @@
 
   function refreshAddFilesUi() {
     applyAddFileFilter();
+    updateAddMultiSelBar();
     updateAddSelectedStats();
+  }
+
+  function openInlineFileRename(fileIdx) {
+    closeRootRename(false);
+    editingFolderPath = null;
+    editingFileIndex = fileIdx;
+    inlineRenameNeedsFocus = true;
+    renderVirtualFiles();
+  }
+
+  function openInlineFolderRename(folderPath) {
+    const norm = normalizeRelPath(folderPath);
+    if (!norm) {
+      openRootRename();
+      return;
+    }
+    closeRootRename(false);
+    editingFileIndex = null;
+    editingFolderPath = norm;
+    inlineRenameNeedsFocus = true;
+    renderVirtualFiles();
+  }
+
+  function openRootRename() {
+    const nameEl = document.getElementById("vfileRootName");
+    const inp = document.getElementById("vfileRootRenameInput");
+    const customEl = document.getElementById("addCustomName");
+    if (!nameEl || !inp || !customEl) return;
+    editingFileIndex = null;
+    editingFolderPath = "__ROOT__";
+    rootRenameOriginalVal = customEl.value;
+    const prefill = customEl.value.trim() || getDefaultAddFolderName(pendingInspectPreview) || "";
+    inp.value = prefill;
+    nameEl.classList.add("hidden");
+    inp.classList.remove("hidden");
+    inp.focus();
+    inp.select();
+  }
+
+  function closeRootRename(commit) {
+    const nameEl = document.getElementById("vfileRootName");
+    const inp = document.getElementById("vfileRootRenameInput");
+    const customEl = document.getElementById("addCustomName");
+    if (editingFolderPath === "__ROOT__") {
+      editingFolderPath = null;
+    }
+    if (!nameEl || !inp || !customEl) return;
+    if (!inp.classList.contains("hidden")) {
+      if (commit) {
+        const cleaned = sanitizeTreeSegment(inp.value);
+        const defName = getDefaultAddFolderName(pendingInspectPreview);
+        customEl.value = (cleaned && cleaned !== defName) ? cleaned : "";
+      } else {
+        customEl.value = rootRenameOriginalVal;
+      }
+      inp.classList.add("hidden");
+      nameEl.classList.remove("hidden");
+      updateAddModalTitle();
+      updateAddFinalPathPreview();
+      updateAddSelectedStats();
+    }
   }
 
   function commitInlineFileRename(fileIdx, newVal) {
     const f = addFilesState.find((x) => x.index === fileIdx);
     editingFileIndex = null;
+    inlineRenameNeedsFocus = false;
     if (f) {
-      const trimmed = String(newVal || "").trim();
-      if (trimmed && trimmed !== f.origPath) {
-        f.customName = trimmed;
-        renamedFilesMap.set(fileIdx, trimmed);
-      } else {
-        f.customName = null;
-        renamedFilesMap.delete(fileIdx);
+      const raw = String(newVal || "").trim();
+      if (raw) {
+        let nextRel;
+        if (raw.includes("/") || raw.includes("\\")) {
+          nextRel = normalizeRelPath(raw);
+        } else {
+          const curDir = splitRelDirAndName(f.customName || f.origPath).dir;
+          const cleanBase = sanitizeTreeSegment(raw);
+          nextRel = cleanBase ? joinRelPath(curDir, cleanBase) : "";
+        }
+        if (nextRel) {
+          setFileCustomPath(f, nextRel);
+        }
       }
+    }
+    refreshAddFilesUi();
+  }
+
+  function renameFolderSubtree(oldPath, newPath) {
+    const oldNorm = normalizeRelPath(oldPath);
+    const newNorm = normalizeRelPath(newPath);
+    if (!oldNorm || !newNorm || oldNorm === newNorm) return 0;
+    if (isFolderOrDescendant(newNorm, oldNorm) && newNorm !== oldNorm) return 0;
+
+    let movedFiles = 0;
+    for (let i = 0; i < addFilesState.length; i += 1) {
+      const f = addFilesState[i];
+      const curRel = normalizeRelPath(f.customName || f.origPath);
+      const { dir, base } = splitRelDirAndName(curRel);
+      if (dir === oldNorm || dir.startsWith(`${oldNorm}/`)) {
+        const suffix = dir.slice(oldNorm.length);
+        const nextDir = `${newNorm}${suffix}`;
+        setFileCustomPath(f, joinRelPath(nextDir, base));
+        movedFiles += 1;
+      }
+    }
+
+    const nextVirtual = new Set();
+    addVirtualFolders.forEach((vp) => {
+      const norm = normalizeRelPath(vp);
+      if (norm === oldNorm || norm.startsWith(`${oldNorm}/`)) {
+        nextVirtual.add(`${newNorm}${norm.slice(oldNorm.length)}`);
+      } else {
+        nextVirtual.add(norm);
+      }
+    });
+    addVirtualFolders = nextVirtual;
+
+    const nextCollapsed = new Set();
+    addCollapsedFolders.forEach((cp) => {
+      const norm = normalizeRelPath(cp);
+      if (norm === oldNorm || norm.startsWith(`${oldNorm}/`)) {
+        nextCollapsed.add(`${newNorm}${norm.slice(oldNorm.length)}`);
+      } else {
+        nextCollapsed.add(norm);
+      }
+    });
+    addCollapsedFolders = nextCollapsed;
+    return movedFiles;
+  }
+
+  function commitInlineFolderRename(oldPath, newVal) {
+    const oldNorm = normalizeRelPath(oldPath);
+    editingFolderPath = null;
+    inlineRenameNeedsFocus = false;
+    const raw = String(newVal || "").trim();
+    if (!oldNorm || !raw) {
+      refreshAddFilesUi();
+      return;
+    }
+    let nextNorm;
+    if (raw.includes("/") || raw.includes("\\")) {
+      nextNorm = normalizeRelPath(raw);
+    } else {
+      const parentDir = splitRelDirAndName(oldNorm).dir;
+      const cleanSeg = sanitizeTreeSegment(raw);
+      nextNorm = cleanSeg ? joinRelPath(parentDir, cleanSeg) : "";
+    }
+    if (nextNorm && nextNorm !== oldNorm && !(isFolderOrDescendant(nextNorm, oldNorm) && nextNorm !== oldNorm)) {
+      renameFolderSubtree(oldNorm, nextNorm);
+    }
+    refreshAddFilesUi();
+  }
+
+  function createNewVirtualFolder(parentDir) {
+    const pNorm = normalizeRelPath(parentDir);
+    const defaultBase = tr("addFolderDefaultName", "Новая папка");
+    const uniqueName = getUniqueFolderName(pNorm, defaultBase);
+    const fullPath = joinRelPath(pNorm, uniqueName);
+    addVirtualFolders.add(fullPath);
+
+    // Expand parent and ancestors so new folder is immediately visible
+    getAncestorFolderPaths(pNorm).forEach((anc) => addCollapsedFolders.delete(anc));
+    addCollapsedFolders.delete(fullPath);
+
+    if (addFileFilterQuery.trim().length > 0 && !fullPath.toLowerCase().includes(addFileFilterQuery.trim().toLowerCase())) {
+      addFileFilterQuery = "";
+      const filterEl = document.getElementById("addFileFilterInput");
+      if (filterEl) filterEl.value = "";
+    }
+
+    closeRootRename(false);
+    editingFileIndex = null;
+    editingFolderPath = fullPath;
+    inlineRenameNeedsFocus = true;
+    rebuildAddVisibleTreeRows();
+
+    const rowPos = addVisibleTreeRows.findIndex((r) => r.kind === "folder" && r.path === fullPath);
+    const viewport = document.getElementById("vfileViewport");
+    if (viewport && rowPos >= 0) {
+      const top = rowPos * VFILE_ROW_HEIGHT;
+      const viewH = viewport.clientHeight || 340;
+      if (top < viewport.scrollTop || top + VFILE_ROW_HEIGHT > viewport.scrollTop + viewH) {
+        viewport.scrollTop = Math.max(0, top - Math.floor(viewH / 2) + VFILE_ROW_HEIGHT);
+      }
+    }
+    renderVirtualFiles();
+  }
+
+  function performAddTreeMove(payload, targetDir) {
+    if (!payload) return;
+    const dest = normalizeRelPath(targetDir);
+    let movedCount = 0;
+
+    if (payload.kind === "files") {
+      const indices = Array.isArray(payload.indices) ? payload.indices : [];
+      if (indices.length === 0) return;
+      const movingSet = new Set(indices);
+      const usedLower = new Set();
+
+      for (let i = 0; i < addFilesState.length; i += 1) {
+        const f = addFilesState[i];
+        if (movingSet.has(f.index)) continue;
+        const { dir, base } = splitRelDirAndName(f.customName || f.origPath);
+        if (dir.toLowerCase() === dest.toLowerCase()) {
+          usedLower.add(base.toLowerCase());
+        }
+      }
+
+      for (let i = 0; i < indices.length; i += 1) {
+        const f = addFilesState.find((x) => x.index === indices[i]);
+        if (!f) continue;
+        const { dir, base } = splitRelDirAndName(f.customName || f.origPath);
+        if (dir.toLowerCase() === dest.toLowerCase()) continue;
+        const uniqueBase = resolveFileCollisionInFolder(dest, base, usedLower);
+        setFileCustomPath(f, joinRelPath(dest, uniqueBase));
+        movedCount += 1;
+      }
+      if (movedCount > 0) {
+        getAncestorFolderPaths(dest).forEach((anc) => addCollapsedFolders.delete(anc));
+      }
+    } else if (payload.kind === "folder") {
+      const src = normalizeRelPath(payload.path);
+      if (!src || isFolderOrDescendant(dest, src)) return;
+      const srcName = splitRelDirAndName(src).base;
+      const uniqueName = getUniqueFolderName(dest, srcName, src);
+      const newPath = joinRelPath(dest, uniqueName);
+      if (newPath === src) return;
+      movedCount = renameFolderSubtree(src, newPath);
+      if (movedCount === 0 && addVirtualFolders.has(newPath)) {
+        movedCount = 1;
+      }
+      getAncestorFolderPaths(dest).forEach((anc) => addCollapsedFolders.delete(anc));
+      addCollapsedFolders.delete(newPath);
+    }
+
+    if (movedCount > 0 && typeof window.__stormToast === "function") {
+      window.__stormToast("success", tr("addMovedFilesToast", "Перемещено файлов: {count}").replace("{count}", formatNumber(movedCount)));
     }
     refreshAddFilesUi();
   }
@@ -5357,11 +6174,14 @@
       rename: null,
       paused: s.auto_start_torrents === false,
       category: s.default_category || null,
-      tags: [],
+      tags: Array.isArray(s.default_tags) ? s.default_tags : [],
       only_files: null,
       sequential: !!s.sequential_default,
       first_last_piece: s.first_last_piece_default !== false,
-      skip_checking: false,
+      skip_checking: !!s.default_skip_checking,
+      content_layout: s.default_content_layout || "subfolder",
+      stop_condition: s.default_stop_condition || "none",
+      add_to_top_of_queue: !!s.default_add_to_top_of_queue,
       temp_path: s.use_temp_dir && s.temp_dir ? s.temp_dir : null,
       source_path: sourcePath || null,
       delete_source: !!s.delete_source_torrent_on_add
@@ -5475,7 +6295,7 @@
     addFilesState = [];
     addFilteredFiles = [];
     renamedFilesMap.clear();
-    editingFileIndex = null;
+    resetAddTreeState();
     lastRomFilterStats = null;
     lastInspectedMagnet = "";
     clearTimeout(magnetInspectTimer);
@@ -5492,7 +6312,7 @@
     addFilesState = [];
     addFilteredFiles = [];
     renamedFilesMap.clear();
-    editingFileIndex = null;
+    resetAddTreeState();
     lastRomFilterStats = null;
     lastInspectedMagnet = "";
     clearTimeout(magnetInspectTimer);
@@ -5509,15 +6329,26 @@
     document.getElementById("inpBatchSuffix").value = "";
     document.getElementById("chkBatchStripTags").checked = false;
 
-    document.getElementById("chkRom1G1R").checked = false;
-    document.getElementById("chkRom1GAR").checked = false;
-    document.getElementById("addRomRegionsRow").classList.add("hidden");
-    document.getElementById("addRomSavingsBadge").classList.add("hidden");
-    resetAll7ExcludeFlags(true);
-
-    if (addTagPicker) addTagPicker.setTags([]);
-
     const s = (appState && appState.settings) || {};
+    const romMode = String(s.default_rom_filter_mode || "off").toLowerCase();
+    document.getElementById("chkRom1G1R").checked = romMode === "1g1r";
+    document.getElementById("chkRom1GAR").checked = romMode === "1gar";
+    document.getElementById("addRomPreset").value = s.default_rom_region_preset || "ru-eu-us-w-jp";
+    document.getElementById("addRomRegionsRow").classList.toggle("hidden", romMode !== "1gar");
+    document.getElementById("addRomSavingsBadge").classList.add("hidden");
+    document.getElementById("chkRomHideBeta").checked = s.default_rom_exclude_beta !== false;
+    document.getElementById("chkRomHideProto").checked = s.default_rom_exclude_proto !== false;
+    document.getElementById("chkRomHideDemo").checked = s.default_rom_exclude_demo !== false;
+    document.getElementById("chkRomHideSample").checked = s.default_rom_exclude_sample !== false;
+    document.getElementById("chkRomHideUnl").checked = s.default_rom_exclude_unl !== false;
+    document.getElementById("chkRomHidePirate").checked = s.default_rom_exclude_pirate !== false;
+    document.getElementById("chkRomHideBios").checked = s.default_rom_exclude_bios !== false;
+    selected1garRegions = normalizeRom1garRegions(s.default_rom_1gar_regions);
+
+    if (addTagPicker) {
+      addTagPicker.setTags(Array.isArray(s.default_tags) ? s.default_tags : []);
+    }
+
     const defCat = s.default_category || "";
     populateAddCategorySelect(defCat);
     const catObj = defCat ? ((appState && appState.categories) || []).find((c) => c.name === defCat) : null;
@@ -5535,12 +6366,12 @@
     document.getElementById("chkSetDefaultCategory").checked = !!defCat;
 
     document.getElementById("addStartImmediate").checked = s.auto_start_torrents !== false;
-    document.getElementById("addTopOfQueue").checked = false;
+    document.getElementById("addTopOfQueue").checked = !!s.default_add_to_top_of_queue;
     document.getElementById("addSequential").checked = !!s.sequential_default;
     document.getElementById("addFirstLast").checked = s.first_last_piece_default !== false;
-    document.getElementById("addSkipChecking").checked = false;
-    document.getElementById("addStopCondition").value = "none";
-    document.getElementById("addContentLayout").value = "subfolder";
+    document.getElementById("addSkipChecking").checked = !!s.default_skip_checking;
+    document.getElementById("addStopCondition").value = s.default_stop_condition || "none";
+    document.getElementById("addContentLayout").value = s.default_content_layout || "subfolder";
     document.getElementById("chkDontShowAddDialog").checked = !!s.skip_add_dialog;
 
     const sys = (appState && appState.system) || {};
@@ -5600,7 +6431,7 @@
       updateAddDeleteSourceUi();
     }
     renamedFilesMap.clear();
-    editingFileIndex = null;
+    resetAddTreeState();
     const files = (preview && Array.isArray(preview.files)) ? preview.files : [];
     addFilesState = files.map((f, idx) => {
       const origPath = f.relative_path || f.name || `file_${idx}`;
@@ -5615,12 +6446,17 @@
       };
     });
 
+    // Auto-collapse folders for large packs (> 200 files) so 11,170-file collections stay 60 FPS
+    if (addFilesState.length > 200) {
+      collectAllExistingFolders().forEach((fp) => addCollapsedFolders.add(fp));
+    }
+
     updateAddModalTitle();
     updateAddFinalPathPreview();
     updateAddInfoGrid(preview);
     updateAddMetaStatus(preview ? "loaded" : "idle");
 
-    if (addFilesState.length > 0 && (document.getElementById("chkRom1G1R").checked || document.getElementById("chkRom1GAR").checked)) {
+    if (addFilesState.length > 1 && (document.getElementById("chkRom1G1R").checked || document.getElementById("chkRom1GAR").checked)) {
       applyRomFilterMode();
     } else {
       refreshAddFilesUi();
@@ -7982,8 +8818,70 @@
     refreshAddFilesUi();
   });
 
-  // Virtualized File Table events (60fps rAF scroll + checkbox + inline rename + priority cycle)
-  document.getElementById("vfileViewport").addEventListener("scroll", () => {
+  document.getElementById("btnAddNewFolder").addEventListener("click", () => {
+    let parentDir = "";
+    if (lastSelectedFileIdx !== null) {
+      const f = addFilesState.find((x) => x.index === lastSelectedFileIdx);
+      if (f) {
+        parentDir = splitRelDirAndName(f.customName || f.origPath).dir;
+      }
+    }
+    createNewVirtualFolder(parentDir);
+  });
+
+  document.getElementById("btnAddClearMultiSel").addEventListener("click", () => {
+    addSelectedRowIndices.clear();
+    lastSelectedFileIdx = null;
+    updateAddMultiSelBar();
+    updateRowSelectionClassesInPlace();
+  });
+
+  document.getElementById("vfileRootRenameBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    openRootRename();
+  });
+
+  document.getElementById("vfileRootAddFolderBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    createNewVirtualFolder("");
+  });
+
+  document.getElementById("vfileRootRow").addEventListener("dblclick", (e) => {
+    if (e.target.closest("input, button, select")) return;
+    openRootRename();
+  });
+
+  document.getElementById("vfileRootRenameInput").addEventListener("input", (e) => {
+    const customEl = document.getElementById("addCustomName");
+    if (customEl) customEl.value = e.target.value;
+    updateAddModalTitle();
+    updateAddFinalPathPreview();
+  });
+
+  document.getElementById("vfileRootRenameInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeRootRename(true);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeRootRename(false);
+    }
+  });
+
+  document.getElementById("vfileRootRenameInput").addEventListener("blur", () => {
+    if (editingFolderPath === "__ROOT__") {
+      closeRootRename(true);
+    }
+  });
+
+  // Virtualized File Tree events (60fps rAF scroll + folders + multi-select + inline rename + drag-and-drop)
+  const vfileViewportEl = document.getElementById("vfileViewport");
+  const vfileCanvasEl = document.getElementById("vfileCanvas");
+  const vfileRootRowEl = document.getElementById("vfileRootRow");
+
+  vfileViewportEl.addEventListener("scroll", () => {
     if (vfileScrollRaf !== null) return;
     vfileScrollRaf = requestAnimationFrame(() => {
       vfileScrollRaf = null;
@@ -7991,24 +8889,99 @@
     });
   }, { passive: true });
 
-  document.getElementById("vfileCanvas").addEventListener("change", (e) => {
-    const chk = e.target.closest("[data-vfile-chk]");
-    if (!chk) return;
-    const idx = parseInt(chk.getAttribute("data-vfile-chk"), 10);
-    const f = addFilesState.find((x) => x.index === idx);
-    if (!f) return;
-    f.checked = chk.checked;
-    f.priority = f.checked ? (f.priority > 0 ? f.priority : 1) : 0;
-    renderVirtualFiles();
-    updateAddSelectedStats();
+  vfileCanvasEl.addEventListener("change", (e) => {
+    const fChk = e.target.closest("[data-vfile-chk]");
+    if (fChk) {
+      const idx = parseInt(fChk.getAttribute("data-vfile-chk"), 10);
+      const f = addFilesState.find((x) => x.index === idx);
+      if (!f) return;
+      f.checked = fChk.checked;
+      f.priority = f.checked ? (f.priority > 0 ? f.priority : 1) : 0;
+      refreshAddFilesUi();
+      return;
+    }
+    const dirChk = e.target.closest("[data-vfolder-chk]");
+    if (dirChk) {
+      const folderPath = normalizeRelPath(dirChk.getAttribute("data-vfolder-chk"));
+      const checked = dirChk.checked;
+      for (let i = 0; i < addFilesState.length; i += 1) {
+        const f = addFilesState[i];
+        const dir = splitRelDirAndName(f.customName || f.origPath).dir;
+        if (isFolderOrDescendant(dir, folderPath)) {
+          f.checked = checked;
+          f.priority = checked ? (f.priority > 0 ? f.priority : 1) : 0;
+        }
+      }
+      refreshAddFilesUi();
+    }
   });
 
-  document.getElementById("vfileCanvas").addEventListener("click", (e) => {
+  vfileCanvasEl.addEventListener("click", (e) => {
+    const toggleBtn = e.target.closest("[data-vfolder-toggle]");
+    if (toggleBtn) {
+      const path = normalizeRelPath(toggleBtn.getAttribute("data-vfolder-toggle"));
+      if (addCollapsedFolders.has(path)) addCollapsedFolders.delete(path);
+      else addCollapsedFolders.add(path);
+      applyAddFileFilter();
+      return;
+    }
+    const dirRenBtn = e.target.closest("[data-vfolder-rename]");
+    if (dirRenBtn) {
+      const path = normalizeRelPath(dirRenBtn.getAttribute("data-vfolder-rename"));
+      if (editingFolderPath === path) {
+        editingFolderPath = null;
+        renderVirtualFiles();
+      } else {
+        openInlineFolderRename(path);
+      }
+      return;
+    }
+    const dirAddBtn = e.target.closest("[data-vfolder-add]");
+    if (dirAddBtn) {
+      const path = normalizeRelPath(dirAddBtn.getAttribute("data-vfolder-add"));
+      createNewVirtualFolder(path);
+      return;
+    }
+    const dirDelBtn = e.target.closest("[data-vfolder-del]");
+    if (dirDelBtn) {
+      const path = normalizeRelPath(dirDelBtn.getAttribute("data-vfolder-del"));
+      Array.from(addVirtualFolders).forEach((vp) => {
+        if (isFolderOrDescendant(vp, path)) addVirtualFolders.delete(vp);
+      });
+      Array.from(addCollapsedFolders).forEach((cp) => {
+        if (isFolderOrDescendant(cp, path)) addCollapsedFolders.delete(cp);
+      });
+      refreshAddFilesUi();
+      return;
+    }
+    const dirPrioBtn = e.target.closest("[data-vfolder-prio]");
+    if (dirPrioBtn) {
+      const path = normalizeRelPath(dirPrioBtn.getAttribute("data-vfolder-prio"));
+      const row = addVisibleTreeRows.find((r) => r.kind === "folder" && r.path === path);
+      const cycle = [0, 1, 2, 3];
+      const nextPrio = (row && !row.hasPrioConflict && row.uniformPrio !== null)
+        ? cycle[(cycle.indexOf(row.uniformPrio) + 1) % cycle.length]
+        : 1;
+      for (let i = 0; i < addFilesState.length; i += 1) {
+        const f = addFilesState[i];
+        const dir = splitRelDirAndName(f.customName || f.origPath).dir;
+        if (isFolderOrDescendant(dir, path)) {
+          f.priority = nextPrio;
+          f.checked = nextPrio > 0;
+        }
+      }
+      refreshAddFilesUi();
+      return;
+    }
     const renBtn = e.target.closest("[data-vfile-rename]");
     if (renBtn) {
       const idx = parseInt(renBtn.getAttribute("data-vfile-rename"), 10);
-      editingFileIndex = editingFileIndex === idx ? null : idx;
-      renderVirtualFiles();
+      if (editingFileIndex === idx) {
+        editingFileIndex = null;
+        renderVirtualFiles();
+      } else {
+        openInlineFileRename(idx);
+      }
       return;
     }
     const prioBtn = e.target.closest("[data-vfile-prio]");
@@ -8020,33 +8993,279 @@
       const nextPrio = cycle[(cycle.indexOf(f.priority) + 1) % cycle.length];
       f.priority = nextPrio;
       f.checked = nextPrio > 0;
-      renderVirtualFiles();
-      updateAddSelectedStats();
+      refreshAddFilesUi();
+      return;
+    }
+
+    // Row selection (in-place class update so dblclick always fires cleanly!)
+    if (e.target.closest("input, button, select, .vfile-rename-input")) return;
+    const fileRow = e.target.closest(".vfile-row");
+    if (fileRow) {
+      const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
+      if (e.shiftKey && lastSelectedFileIdx !== null) {
+        const visFiles = addVisibleTreeRows.filter((r) => r.kind === "file").map((r) => r.index);
+        const a = visFiles.indexOf(lastSelectedFileIdx);
+        const b = visFiles.indexOf(idx);
+        if (a >= 0 && b >= 0) {
+          if (!e.ctrlKey && !e.metaKey) addSelectedRowIndices.clear();
+          const lo = Math.min(a, b);
+          const hi = Math.max(a, b);
+          for (let i = lo; i <= hi; i += 1) addSelectedRowIndices.add(visFiles[i]);
+        } else {
+          addSelectedRowIndices.add(idx);
+        }
+      } else if (e.ctrlKey || e.metaKey) {
+        if (addSelectedRowIndices.has(idx)) addSelectedRowIndices.delete(idx);
+        else addSelectedRowIndices.add(idx);
+        lastSelectedFileIdx = idx;
+      } else {
+        addSelectedRowIndices.clear();
+        addSelectedRowIndices.add(idx);
+        lastSelectedFileIdx = idx;
+      }
+      updateAddMultiSelBar();
+      updateRowSelectionClassesInPlace();
     }
   });
 
-  document.getElementById("vfileCanvas").addEventListener("keydown", (e) => {
-    const inp = e.target.closest("[data-vfile-rename-input]");
-    if (!inp) return;
-    const idx = parseInt(inp.getAttribute("data-vfile-rename-input"), 10);
-    if (e.key === "Enter") {
-      e.preventDefault();
-      commitInlineFileRename(idx, inp.value);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      editingFileIndex = null;
-      renderVirtualFiles();
+  vfileCanvasEl.addEventListener("dblclick", (e) => {
+    if (e.target.closest("input, button, select")) return;
+    const fileRow = e.target.closest(".vfile-row");
+    if (fileRow) {
+      const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
+      openInlineFileRename(idx);
+      return;
+    }
+    const folderRow = e.target.closest(".vfile-folder-row");
+    if (folderRow) {
+      const path = normalizeRelPath(folderRow.getAttribute("data-vfolder-path"));
+      openInlineFolderRename(path);
     }
   });
 
-  document.getElementById("vfileCanvas").addEventListener("focusout", (e) => {
-    const inp = e.target.closest("[data-vfile-rename-input]");
-    if (!inp) return;
-    const idx = parseInt(inp.getAttribute("data-vfile-rename-input"), 10);
-    if (editingFileIndex === idx) {
-      commitInlineFileRename(idx, inp.value);
+  vfileCanvasEl.addEventListener("keydown", (e) => {
+    const fileInp = e.target.closest("[data-vfile-rename-input]");
+    if (fileInp) {
+      const idx = parseInt(fileInp.getAttribute("data-vfile-rename-input"), 10);
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commitInlineFileRename(idx, fileInp.value);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        editingFileIndex = null;
+        inlineRenameNeedsFocus = false;
+        renderVirtualFiles();
+      }
+      return;
     }
+    const dirInp = e.target.closest("[data-vfolder-rename-input]");
+    if (dirInp) {
+      const path = dirInp.getAttribute("data-vfolder-rename-input");
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commitInlineFolderRename(path, dirInp.value);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        editingFolderPath = null;
+        inlineRenameNeedsFocus = false;
+        renderVirtualFiles();
+      }
+    }
+  });
+
+  vfileCanvasEl.addEventListener("focusout", (e) => {
+    const fileInp = e.target.closest("[data-vfile-rename-input]");
+    if (fileInp) {
+      const idx = parseInt(fileInp.getAttribute("data-vfile-rename-input"), 10);
+      if (editingFileIndex === idx) {
+        commitInlineFileRename(idx, fileInp.value);
+      }
+      return;
+    }
+    const dirInp = e.target.closest("[data-vfolder-rename-input]");
+    if (dirInp) {
+      const path = normalizeRelPath(dirInp.getAttribute("data-vfolder-rename-input"));
+      if (editingFolderPath === path) {
+        commitInlineFolderRename(path, dirInp.value);
+      }
+    }
+  });
+
+  // HTML5 Drag-and-Drop for files and folders
+  vfileCanvasEl.addEventListener("dragstart", (e) => {
+    if (editingFileIndex !== null || editingFolderPath !== null || e.target.closest("input, button, select")) {
+      e.preventDefault();
+      return;
+    }
+    const fileRow = e.target.closest(".vfile-row");
+    const folderRow = e.target.closest(".vfile-folder-row");
+    const ghost = document.getElementById("addDragGhost");
+
+    if (fileRow) {
+      const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
+      let indices;
+      if (addSelectedRowIndices.has(idx) && addSelectedRowIndices.size >= 2) {
+        indices = Array.from(addSelectedRowIndices);
+      } else {
+        addSelectedRowIndices.clear();
+        addSelectedRowIndices.add(idx);
+        lastSelectedFileIdx = idx;
+        updateAddMultiSelBar();
+        updateRowSelectionClassesInPlace();
+        indices = [idx];
+      }
+      addDragPayload = { kind: "files", indices };
+      if (ghost) {
+        if (indices.length === 1) {
+          const f = addFilesState.find((x) => x.index === indices[0]);
+          const base = f ? splitRelDirAndName(f.customName || f.origPath).base : "";
+          ghost.textContent = tr("addDragMovingOne", "Перемещение: {name}").replace("{name}", base);
+        } else {
+          ghost.textContent = tr("addDragMovingMany", "Перемещение файлов: {count}").replace("{count}", formatNumber(indices.length));
+        }
+      }
+    } else if (folderRow) {
+      const path = normalizeRelPath(folderRow.getAttribute("data-vfolder-path"));
+      addDragPayload = { kind: "folder", path };
+      if (ghost) {
+        const name = splitRelDirAndName(path).base;
+        ghost.textContent = tr("addDragMovingOne", "Перемещение: {name}").replace("{name}", name);
+      }
+    } else {
+      e.preventDefault();
+      return;
+    }
+
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", addDragPayload.kind === "folder" ? addDragPayload.path : String(addDragPayload.indices.length));
+      if (ghost) {
+        ghost.classList.remove("hidden");
+        void ghost.offsetWidth;
+        try {
+          e.dataTransfer.setDragImage(ghost, 14, 16);
+        } catch (_) {}
+        setTimeout(() => ghost.classList.add("hidden"), 0);
+      }
+    }
+    requestAnimationFrame(() => {
+      if (!addDragPayload) return;
+      if (addDragPayload.kind === "files") {
+        const dragSet = new Set(addDragPayload.indices);
+        vfileCanvasEl.querySelectorAll(".vfile-row").forEach((el) => {
+          el.classList.toggle("is-dragging", dragSet.has(parseInt(el.getAttribute("data-vfile-idx"), 10)));
+        });
+      } else {
+        vfileCanvasEl.querySelectorAll(".vfile-folder-row").forEach((el) => {
+          el.classList.toggle("is-dragging", normalizeRelPath(el.getAttribute("data-vfolder-path")) === addDragPayload.path);
+        });
+      }
+    });
+  });
+
+  const canDropToDir = (targetDir) => {
+    if (!addDragPayload) return false;
+    if (addDragPayload.kind === "folder") {
+      return !isFolderOrDescendant(targetDir, addDragPayload.path);
+    }
+    return true;
+  };
+
+  vfileRootRowEl.addEventListener("dragover", (e) => {
+    if (!canDropToDir("")) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    clearAllDropHighlights();
+    vfileRootRowEl.classList.add("is-drop-target");
+  });
+
+  vfileRootRowEl.addEventListener("dragleave", (e) => {
+    if (!vfileRootRowEl.contains(e.relatedTarget)) {
+      vfileRootRowEl.classList.remove("is-drop-target");
+    }
+  });
+
+  vfileRootRowEl.addEventListener("drop", (e) => {
+    if (!addDragPayload) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const payload = addDragPayload;
+    addDragPayload = null;
+    clearAllDropHighlights();
+    if (payload.kind === "folder" && isFolderOrDescendant("", payload.path)) return;
+    performAddTreeMove(payload, "");
+  });
+
+  vfileViewportEl.addEventListener("dragover", (e) => {
+    if (!addDragPayload) return;
+    const folderRow = e.target.closest(".vfile-folder-row");
+    const fileRow = e.target.closest(".vfile-row");
+    let targetDir = "";
+    let highlightEl = null;
+
+    if (folderRow) {
+      targetDir = normalizeRelPath(folderRow.getAttribute("data-vfolder-path"));
+      highlightEl = folderRow;
+    } else if (fileRow) {
+      const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
+      const f = addFilesState.find((x) => x.index === idx);
+      targetDir = f ? splitRelDirAndName(f.customName || f.origPath).dir : "";
+      highlightEl = fileRow;
+    } else {
+      targetDir = "";
+    }
+
+    if (!canDropToDir(targetDir)) {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+      clearAllDropHighlights();
+      return;
+    }
+
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    clearAllDropHighlights();
+    if (highlightEl) highlightEl.classList.add("is-drop-target");
+    else vfileViewportEl.classList.add("is-drop-root");
+  });
+
+  vfileViewportEl.addEventListener("dragleave", (e) => {
+    if (!vfileViewportEl.contains(e.relatedTarget)) {
+      clearAllDropHighlights();
+    }
+  });
+
+  vfileViewportEl.addEventListener("drop", (e) => {
+    if (!addDragPayload) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const folderRow = e.target.closest(".vfile-folder-row");
+    const fileRow = e.target.closest(".vfile-row");
+    let targetDir = "";
+    if (folderRow) {
+      targetDir = normalizeRelPath(folderRow.getAttribute("data-vfolder-path"));
+    } else if (fileRow) {
+      const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
+      const f = addFilesState.find((x) => x.index === idx);
+      targetDir = f ? splitRelDirAndName(f.customName || f.origPath).dir : "";
+    }
+    const payload = addDragPayload;
+    addDragPayload = null;
+    clearAllDropHighlights();
+    if (payload.kind === "folder" && isFolderOrDescendant(targetDir, payload.path)) return;
+    performAddTreeMove(payload, targetDir);
+  });
+
+  document.addEventListener("dragend", () => {
+    if (!addDragPayload) return;
+    addDragPayload = null;
+    clearAllDropHighlights();
+    const ghost = document.getElementById("addDragGhost");
+    if (ghost) ghost.classList.add("hidden");
+    vfileCanvasEl.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
   });
 
   // 1G1R / 1GAR ROM Filter Panel
@@ -8241,7 +9460,7 @@
         const f = addFilesState[i];
         filePriorities[f.index] = f.priority;
         if (f.checked && f.priority > 0) selected.push(f.index);
-        if (f.customName && f.customName !== f.origPath) {
+        if (f.customName && normalizeRelPath(f.customName) !== normalizeRelPath(f.origPath)) {
           renamedFiles[f.index] = f.customName;
         }
       }
@@ -8253,6 +9472,11 @@
       if (val) renamedFiles[key] = val;
     });
 
+    let effectiveRename = customName;
+    if (!effectiveRename && contentLayout === "subfolder" && pendingInspectPreview && Array.isArray(pendingInspectPreview.files) && pendingInspectPreview.files.length === 1) {
+      effectiveRename = getDefaultAddFolderName(pendingInspectPreview) || null;
+    }
+
     if (document.getElementById("chkRememberLastPath").checked && savePath) {
       updateSettingsPatch({ last_save_path: savePath });
     }
@@ -8261,7 +9485,7 @@
       sendIpc("add_torrent_bytes", {
         base64: pendingTorrentBase64,
         save_path: savePath,
-        rename: customName,
+        rename: effectiveRename,
         paused,
         category,
         tags,
@@ -8288,7 +9512,7 @@
       sendIpc("add_torrent_url", {
         urls,
         save_path: savePath,
-        rename: isBatch ? null : customName,
+        rename: isBatch ? null : effectiveRename,
         paused,
         category,
         tags,
@@ -8310,13 +9534,14 @@
     addFilesState = [];
     addFilteredFiles = [];
     renamedFilesMap.clear();
+    resetAddTreeState();
     document.getElementById("addModal").classList.add("hidden");
   });
 
   // Settings Modal wiring
   document.getElementById("settingsTabs").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-stab]");
-    if (btn) openSettingsModal(btn.getAttribute("data-stab"));
+    const btn = e.target.closest("[data-settings-tab], [data-stab]");
+    if (btn) openSettingsModal(btn.getAttribute("data-settings-tab") || btn.getAttribute("data-stab"));
   });
 
   document.getElementById("themeChips").addEventListener("click", (e) => {
@@ -8344,10 +9569,45 @@
   document.getElementById("setWatchDir").addEventListener("change", (e) => updateSettingsPatch({ watch_dir: e.target.value.trim() }));
   document.getElementById("setWatchEnabled").addEventListener("change", (e) => updateSettingsPatch({ watch_enabled: e.target.checked }));
   document.getElementById("setWatchDelete").addEventListener("change", (e) => updateSettingsPatch({ watch_delete_torrent: e.target.checked }));
+  document.getElementById("setMgmtMode").addEventListener("change", (e) => updateSettingsPatch({ torrent_management_mode: e.target.value || "manual" }));
+  document.getElementById("setDefaultStopCondition").addEventListener("change", (e) => updateSettingsPatch({ default_stop_condition: e.target.value || "none" }));
+  document.getElementById("setDefaultContentLayout").addEventListener("change", (e) => updateSettingsPatch({ default_content_layout: e.target.value || "subfolder" }));
+  document.getElementById("setDefaultCategory").addEventListener("change", (e) => updateSettingsPatch({ default_category: e.target.value || "" }));
   document.getElementById("setAutoStart").addEventListener("change", (e) => updateSettingsPatch({ auto_start_torrents: e.target.checked }));
+  document.getElementById("setDefaultAddTopQueue").addEventListener("change", (e) => updateSettingsPatch({ default_add_to_top_of_queue: e.target.checked }));
   document.getElementById("setFastresume").addEventListener("change", (e) => updateSettingsPatch({ fastresume: e.target.checked }));
   document.getElementById("setSeqDefault").addEventListener("change", (e) => updateSettingsPatch({ sequential_default: e.target.checked }));
   document.getElementById("setFirstLastDefault").addEventListener("change", (e) => updateSettingsPatch({ first_last_piece_default: e.target.checked }));
+  document.getElementById("setDefaultSkipChecking").addEventListener("change", (e) => updateSettingsPatch({ default_skip_checking: e.target.checked }));
+  document.getElementById("setRememberLastPath").addEventListener("change", (e) => updateSettingsPatch({ remember_last_save_path: e.target.checked }));
+  document.getElementById("setRomDefaultMode").addEventListener("change", (e) => updateSettingsPatch({ default_rom_filter_mode: e.target.value || "off" }));
+  document.getElementById("setRomDefaultPreset").addEventListener("change", (e) => updateSettingsPatch({ default_rom_region_preset: e.target.value || "ru-eu-us-w-jp" }));
+  [
+    ["setRomExclBeta", "default_rom_exclude_beta"],
+    ["setRomExclProto", "default_rom_exclude_proto"],
+    ["setRomExclDemo", "default_rom_exclude_demo"],
+    ["setRomExclSample", "default_rom_exclude_sample"],
+    ["setRomExclUnl", "default_rom_exclude_unl"],
+    ["setRomExclPirate", "default_rom_exclude_pirate"],
+    ["setRomExclBios", "default_rom_exclude_bios"]
+  ].forEach(([elId, key]) => {
+    const el = document.getElementById(elId);
+    if (el) el.addEventListener("change", (e) => updateSettingsPatch({ [key]: e.target.checked }));
+  });
+  document.getElementById("setRom1garRegionChips").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-set-rom-region]");
+    if (!chip || !appState || !appState.settings) return;
+    const key = chip.getAttribute("data-set-rom-region");
+    if (!key) return;
+    const set = new Set(normalizeRom1garRegions(appState.settings.default_rom_1gar_regions));
+    if (set.has(key)) {
+      if (set.size > 1) set.delete(key);
+    } else {
+      set.add(key);
+    }
+    chip.classList.toggle("active", set.has(key));
+    updateSettingsPatch({ default_rom_1gar_regions: Array.from(set) });
+  });
   document.getElementById("setAutoBoost").addEventListener("change", (e) => updateSettingsPatch({ auto_boost_trackers: e.target.checked }));
   document.getElementById("setExtraTrackers").addEventListener("change", (e) => {
     const list = e.target.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
@@ -8585,7 +9845,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.1.0"}.json`;
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.2.0"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -9161,6 +10421,12 @@
   });
   upgradeDropdown(document.getElementById("setLang"));
   upgradeDropdown(document.getElementById("setScale"));
+  upgradeDropdown(document.getElementById("setMgmtMode"));
+  upgradeDropdown(document.getElementById("setDefaultStopCondition"));
+  upgradeDropdown(document.getElementById("setDefaultContentLayout"));
+  upgradeDropdown(document.getElementById("setDefaultCategory"));
+  upgradeDropdown(document.getElementById("setRomDefaultMode"));
+  upgradeDropdown(document.getElementById("setRomDefaultPreset"));
   upgradeDropdown(document.getElementById("setViewMode"));
   upgradeDropdown(document.getElementById("setUiDensity"));
   upgradeDropdown(document.getElementById("setOnAllComplete"));
@@ -9177,6 +10443,7 @@
 
   addTagPicker = createTagPicker("addTagPicker");
   editTagPicker = createTagPicker("editTagPicker");
+  setDefaultTagPicker = createTagPicker("setDefaultTagPicker", (tags) => updateSettingsPatch({ default_tags: tags }));
   initResizableDraggableModals();
   initCanvasResizeObservers();
   bindChartHover(document.getElementById("speedChart"));

@@ -95,6 +95,31 @@ fn default_floating_widget_size() -> String {
     "standard".to_string()
 }
 
+fn default_stop_condition() -> String {
+    "none".to_string()
+}
+
+fn default_content_layout() -> String {
+    "subfolder".to_string()
+}
+
+fn default_rom_filter_mode() -> String {
+    "off".to_string()
+}
+
+fn default_rom_region_preset() -> String {
+    "ru-eu-us-w-jp".to_string()
+}
+
+pub fn default_rom_1gar_regions() -> Vec<String> {
+    vec![
+        "Japan".to_string(),
+        "USA".to_string(),
+        "Europe".to_string(),
+        "World".to_string(),
+    ]
+}
+
 pub fn default_table_columns() -> Vec<TableColumnConfig> {
     vec![
         TableColumnConfig { id: "name".to_string(), visible: true, width: 260 },
@@ -327,6 +352,37 @@ pub struct AppSettings {
     // Customizable Table Columns
     #[serde(default = "default_table_columns")]
     pub table_columns: Vec<TableColumnConfig>,
+    // 2.2.0 Default Add Torrent Parameters & ROM Filtering
+    #[serde(default = "default_stop_condition")]
+    pub default_stop_condition: String,
+    #[serde(default = "default_content_layout")]
+    pub default_content_layout: String,
+    #[serde(default)]
+    pub default_add_to_top_of_queue: bool,
+    #[serde(default)]
+    pub default_skip_checking: bool,
+    #[serde(default)]
+    pub default_tags: Vec<String>,
+    #[serde(default = "default_rom_filter_mode")]
+    pub default_rom_filter_mode: String,
+    #[serde(default = "default_rom_region_preset")]
+    pub default_rom_region_preset: String,
+    #[serde(default = "default_rom_1gar_regions")]
+    pub default_rom_1gar_regions: Vec<String>,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_beta: bool,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_proto: bool,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_demo: bool,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_sample: bool,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_unl: bool,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_pirate: bool,
+    #[serde(default = "default_true")]
+    pub default_rom_exclude_bios: bool,
 }
 
 impl Default for AppSettings {
@@ -459,6 +515,21 @@ impl Default for AppSettings {
             floating_widget_y: None,
             windows_toast_notifications: default_true(),
             table_columns: default_table_columns(),
+            default_stop_condition: default_stop_condition(),
+            default_content_layout: default_content_layout(),
+            default_add_to_top_of_queue: false,
+            default_skip_checking: false,
+            default_tags: Vec::new(),
+            default_rom_filter_mode: default_rom_filter_mode(),
+            default_rom_region_preset: default_rom_region_preset(),
+            default_rom_1gar_regions: default_rom_1gar_regions(),
+            default_rom_exclude_beta: default_true(),
+            default_rom_exclude_proto: default_true(),
+            default_rom_exclude_demo: default_true(),
+            default_rom_exclude_sample: default_true(),
+            default_rom_exclude_unl: default_true(),
+            default_rom_exclude_pirate: default_true(),
+            default_rom_exclude_bios: default_true(),
         }
     }
 }
@@ -1406,5 +1477,40 @@ mod tests {
     fn parse_hex_colorref_handles_non_ascii_safely() {
         assert!(parse_hex_colorref("#абв").is_none());
         assert_eq!(parse_hex_colorref("#112233"), Some(0x00332211));
+    }
+
+    #[test]
+    fn settings_210_deserializes_with_220_add_defaults() {
+        let v210_json = r#"{
+            "theme": "midnight",
+            "language": "ru",
+            "download_dir": "D:\\Downloads",
+            "floating_widget_enabled": true,
+            "floating_widget_size": "compact"
+        }"#;
+        let parsed: AppSettings =
+            serde_json::from_str(v210_json).expect("parse 2.1.0 settings.json");
+        assert_eq!(parsed.theme, "midnight");
+        assert_eq!(parsed.language, "ru");
+        assert!(parsed.floating_widget_enabled);
+        assert_eq!(parsed.floating_widget_size, "compact");
+        assert_eq!(parsed.default_stop_condition, "none");
+        assert_eq!(parsed.default_content_layout, "subfolder");
+        assert!(!parsed.default_add_to_top_of_queue);
+        assert!(!parsed.default_skip_checking);
+        assert!(parsed.default_tags.is_empty());
+        assert_eq!(parsed.default_rom_filter_mode, "off");
+        assert_eq!(parsed.default_rom_region_preset, "ru-eu-us-w-jp");
+        assert_eq!(
+            parsed.default_rom_1gar_regions,
+            vec!["Japan", "USA", "Europe", "World"]
+        );
+        assert!(parsed.default_rom_exclude_beta);
+        assert!(parsed.default_rom_exclude_proto);
+        assert!(parsed.default_rom_exclude_demo);
+        assert!(parsed.default_rom_exclude_sample);
+        assert!(parsed.default_rom_exclude_unl);
+        assert!(parsed.default_rom_exclude_pirate);
+        assert!(parsed.default_rom_exclude_bios);
     }
 }

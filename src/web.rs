@@ -44,15 +44,25 @@ pub struct WebServerHandle {
 }
 
 impl WebServerHandle {
+    #[allow(dead_code)]
     pub fn spawn(
         engine: Arc<TorrentEngine>,
         on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    ) -> Self {
+        Self::spawn_with_callbacks(engine, on_external_arg, None)
+    }
+
+    pub fn spawn_with_callbacks(
+        engine: Arc<TorrentEngine>,
+        on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
+        on_settings_updated: Option<Arc<dyn Fn(&AppSettings) + Send + Sync>>,
     ) -> Self {
         let (restart_tx, mut restart_rx) = watch::channel(0u64);
         let state = Arc::new(WebState {
             engine: engine.clone(),
             sessions: RwLock::new(HashMap::new()),
             on_external_arg,
+            on_settings_updated,
             restart_tx: restart_tx.clone(),
         });
 
@@ -177,6 +187,7 @@ struct WebState {
     engine: Arc<TorrentEngine>,
     sessions: RwLock<HashMap<String, Instant>>,
     on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    on_settings_updated: Option<Arc<dyn Fn(&AppSettings) + Send + Sync>>,
     restart_tx: watch::Sender<u64>,
 }
 
@@ -2610,12 +2621,16 @@ async fn storm_settings(
             if need_restart {
                 state.trigger_restart();
             }
-            let updated = state
+            let updated_full = state
                 .engine
                 .settings
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
-                .redacted_for_ui();
+                .clone();
+            if let Some(cb) = &state.on_settings_updated {
+                cb(&updated_full);
+            }
+            let updated = updated_full.redacted_for_ui();
             Json(serde_json::json!({ "ok": true, "settings": updated })).into_response()
         }
         Err(err) => (

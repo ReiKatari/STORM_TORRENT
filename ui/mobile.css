@@ -1817,6 +1817,117 @@ body.theme-day .one-gar-region-chip.active {
   gap: 8px;
 }
 
+/* === STORM TORRENT 2.2.0: Shared Settings Defaults & Tree Safe Styles === */
+.settings-rom-defaults {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  background: var(--surface-2);
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+body.theme-day .settings-rom-defaults {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #1e293b;
+}
+
+.settings-1gar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-exclude-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-exclude-grid .one-g-one-r-opt {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.theme-day .settings-exclude-grid .one-g-one-r-opt {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.15);
+  color: #1e293b;
+}
+
+.vfile-root,
+.vfile-folder-row {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.vfile-row.is-row-selected {
+  background: rgba(var(--accent-rgb), 0.14);
+  box-shadow: inset 2px 0 0 0 var(--accent);
+}
+
+.vfile-row.is-dragging {
+  opacity: 0.45;
+}
+
+.vfile-viewport.is-drop-root {
+  outline: 2px dashed rgba(var(--accent-rgb), 0.68);
+  outline-offset: -2px;
+  background: rgba(var(--accent-rgb), 0.06);
+}
+
+.add-multi-sel-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(var(--accent-rgb), 0.42);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.add-multi-sel-bar.hidden {
+  display: none;
+}
+
+body.theme-day .add-multi-sel-bar {
+  color: #1e293b;
+  background: rgba(var(--accent-rgb), 0.09);
+}
+
+.add-drag-ghost {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--accent);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 9999;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

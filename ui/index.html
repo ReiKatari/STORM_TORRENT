@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 2.1.0</title>
+  <title>STORM TORRENT 2.2.0</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -1044,7 +1044,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 2.1.0</span>
+        <span class="title-text" id="titleText">STORM TORRENT 2.2.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1062,7 +1062,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">2.1.0</span>
+          <span id="updatePillText">2.2.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -2183,6 +2183,7 @@
             <div class="add-files-toolbar">
               <button class="btn-3d btn-ghost btn-sm" id="btnAddSelectAll" type="button" data-i18n="add_select_all">Выбрать все</button>
               <button class="btn-3d btn-ghost btn-sm" id="btnAddSelectNone" type="button" data-i18n="add_select_none">Снять выбор</button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnAddNewFolder" type="button" data-i18n="addNewFolderBtn">+ Новая папка</button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToggleBatchRename" type="button" data-i18n="batch_rename_btn">Переименование...</button>
               <div class="add-files-filter-wrap">
                 <input class="storm-input" id="addFileFilterInput" type="text" placeholder="Поиск файлов в раздаче..."/>
@@ -2299,6 +2300,12 @@
               </div>
             </div>
 
+            <!-- Multi-Select Action Bar -->
+            <div class="add-multi-sel-bar hidden" id="addMultiSelBar">
+              <span id="addMultiSelText"></span>
+              <button class="btn-3d btn-ghost btn-sm" id="btnAddClearMultiSel" type="button" data-i18n="addClearSelection">Снять выделение</button>
+            </div>
+
             <!-- Virtualized File Table -->
             <div class="vfile-table" id="addVFileTable">
               <div class="vfile-head">
@@ -2306,13 +2313,22 @@
                 <span class="vfile-head-size" data-i18n="col_filesize">РАЗМЕР</span>
                 <span class="vfile-head-prio" data-i18n="col_priority">ПРИОРИТЕТ</span>
               </div>
-              <div class="vfile-root-row">
+              <div class="vfile-root-row vfile-root" id="vfileRootRow">
                 <div class="vfile-root-main">
                   <input class="storm-checkbox" type="checkbox" id="chkVFileMaster" checked/>
                   <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--accent);">
                     <path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/>
                   </svg>
                   <span class="vfile-root-name" id="vfileRootName">-</span>
+                  <input class="vfile-rename-input vfile-root-rename-input hidden" id="vfileRootRenameInput" type="text"/>
+                  <div class="vfile-root-actions">
+                    <button class="vfile-root-rename-btn" id="vfileRootRenameBtn" type="button" title="Переименовать папку">
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>
+                    </button>
+                    <button class="vfile-add-folder-btn" id="vfileRootAddFolderBtn" type="button" title="Создать подпапку">
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/><path d="M8 6.5v4M6 8.5h4"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <span class="vfile-size" id="vfileRootSize">0 B</span>
                 <span class="vfile-prio-cell" id="vfileRootStatus" style="font-size:11px;color:var(--muted);">0/0</span>
@@ -2451,23 +2467,118 @@
             </div>
           </div>
 
-          <div class="settings-grid">
-            <label class="toggle-label">
-              <input type="checkbox" id="setAutoStart"/>
-              <span data-i18n="setting_auto_start">Начинать загрузку сразу после добавления</span>
-            </label>
-            <label class="toggle-label">
-              <input type="checkbox" id="setFastresume"/>
-              <span id="lblFastresume">Быстрое возобновление (Fastresume)</span>
-            </label>
-            <label class="toggle-label">
-              <input type="checkbox" id="setSeqDefault"/>
-              <span data-i18n="add_sequential">Последовательная загрузка</span>
-            </label>
-            <label class="toggle-label">
-              <input type="checkbox" id="setFirstLastDefault"/>
-              <span id="lblFirstLastDefault">Сначала первый и последний фрагмент</span>
-            </label>
+          <div class="settings-box">
+            <div class="add-section-title" style="margin:0 0 8px 0;" data-i18n="settingsAddDefaultsTitle">Параметры добавления по умолчанию</div>
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" for="setMgmtMode" data-i18n="settingsMgmtModeLabel">Режим управления торрентом</label>
+                <select class="storm-select" id="setMgmtMode">
+                  <option value="manual" data-i18n="mgmt_manual">Ручной</option>
+                  <option value="auto" data-i18n="mgmt_auto">Автоматический</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" for="setDefaultStopCondition" data-i18n="settingsStopConditionLabel">Условие остановки</label>
+                <select class="storm-select" id="setDefaultStopCondition">
+                  <option value="none" data-i18n="stop_none">Нет</option>
+                  <option value="metadata" data-i18n="stop_metadata">Метаданные получены</option>
+                  <option value="added" data-i18n="stop_added">После добавления</option>
+                  <option value="ratio" data-i18n="stop_ratio">По достижении рейтинга</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" for="setDefaultContentLayout" data-i18n="settingsContentLayoutLabel">Размещение содержимого</label>
+                <select class="storm-select" id="setDefaultContentLayout">
+                  <option value="subfolder" data-i18n="layout_subfolder">Создать подпапку</option>
+                  <option value="original" data-i18n="layout_original">Оригинальная структура</option>
+                  <option value="no_subfolder" data-i18n="layout_no_subfolder">Не создавать подпапку</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" for="setDefaultCategory" data-i18n="add_category">Категория</label>
+                <select class="storm-select" id="setDefaultCategory">
+                  <option value="" data-i18n="cat_none">Без категории</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="settingsDefaultTagsLabel">Теги по умолчанию</label>
+              <div class="tag-picker" id="setDefaultTagPicker"></div>
+            </div>
+            <div class="settings-grid">
+              <label class="toggle-label">
+                <input type="checkbox" id="setAutoStart"/>
+                <span data-i18n="setting_auto_start">Начинать загрузку сразу после добавления</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setDefaultAddTopQueue"/>
+                <span data-i18n="settingsAddTopQueue">Добавлять в начало очереди</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setSeqDefault"/>
+                <span data-i18n="add_sequential">Последовательная загрузка</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setFirstLastDefault"/>
+                <span id="lblFirstLastDefault">Сначала первый и последний фрагмент</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setDefaultSkipChecking"/>
+                <span data-i18n="settingsSkipChecking">Пропускать проверку хеша</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setRememberLastPath"/>
+                <span data-i18n="remember_last_path">Запомнить последний путь сохранения</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setFastresume"/>
+                <span id="lblFastresume">Быстрое возобновление (Fastresume)</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setSkipAddDialog"/>
+                <span data-i18n="skip_add_dialog_setting">Не показывать диалог добавления торрента</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-box settings-rom-defaults">
+            <div class="add-section-title" style="margin:0 0 8px 0;" data-i18n="settingsRomDefaultsTitle">Фильтрация ROM по умолчанию (1G1R / 1GAR)</div>
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" for="setRomDefaultMode" data-i18n="settingsRomModeLabel">Режим фильтрации</label>
+                <select class="storm-select" id="setRomDefaultMode">
+                  <option value="off" data-i18n="settingsRomModeOff">Отключено</option>
+                  <option value="1g1r">1G1R</option>
+                  <option value="1gar">1GAR</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" for="setRomDefaultPreset" data-i18n="settingsRomPresetLabel">Приоритет регионов</label>
+                <select class="storm-select" id="setRomDefaultPreset">
+                  <option value="ru-eu-us-w-jp" data-i18n="preset_ru_eu_us_w_jp">Russia -> Europe -> USA -> World -> Japan</option>
+                  <option value="eu-us-w-jp" data-i18n="preset_eu_us_w_jp">Europe -> USA -> World -> Japan</option>
+                  <option value="us-eu-w-jp" data-i18n="preset_us_eu_w_jp">USA -> Europe -> World -> Japan</option>
+                  <option value="w-us-eu-jp" data-i18n="preset_w_us_eu_jp">World -> USA -> Europe -> Japan</option>
+                  <option value="jp-us-eu-w-br-kr" data-i18n="preset_jp_us_eu_w_br_kr">Japan -> USA -> Europe -> World -> Brazil -> Korea</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="settingsRomExcludesLabel">Исключать по умолчанию</label>
+              <div class="settings-exclude-grid">
+                <label class="toggle-label"><input type="checkbox" id="setRomExclBeta"/><span>Beta</span></label>
+                <label class="toggle-label"><input type="checkbox" id="setRomExclProto"/><span>Proto</span></label>
+                <label class="toggle-label"><input type="checkbox" id="setRomExclDemo"/><span>Demo</span></label>
+                <label class="toggle-label"><input type="checkbox" id="setRomExclSample"/><span>Sample</span></label>
+                <label class="toggle-label"><input type="checkbox" id="setRomExclUnl"/><span>Unl</span></label>
+                <label class="toggle-label"><input type="checkbox" id="setRomExclPirate"/><span>Pirate</span></label>
+                <label class="toggle-label"><input type="checkbox" id="setRomExclBios"/><span>BIOS</span></label>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="settingsRom1garRegionsLabel">Регионы для 1GAR</label>
+              <div class="settings-1gar-chips" id="setRom1garRegionChips"></div>
+            </div>
           </div>
 
           <div class="settings-box">
@@ -2495,10 +2606,6 @@
               <label class="toggle-label">
                 <input type="checkbox" id="setSoundOnComplete"/>
                 <span data-i18n="sound_complete_label">Воспроизводить звук при завершении загрузки</span>
-              </label>
-              <label class="toggle-label">
-                <input type="checkbox" id="setSkipAddDialog"/>
-                <span data-i18n="skip_add_dialog_setting">Не показывать диалог добавления торрента</span>
               </label>
             </div>
             <div class="form-row">
@@ -3103,7 +3210,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.1.0</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.2.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -3297,7 +3404,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.1.0"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.2.0"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -3584,6 +3691,8 @@
       </div>
     </div>
   </div>
+
+  <div class="add-drag-ghost hidden" id="addDragGhost"></div>
 
   <script src="/i18n.js"></script>
   <script src="/one-g-one-r.js"></script>

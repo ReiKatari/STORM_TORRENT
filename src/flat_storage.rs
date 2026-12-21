@@ -13,10 +13,132 @@ use librqbit::{ManagedTorrentShared, TorrentMetadata};
 
 use crate::storage;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FlatTargetConfig {
     pub output_folder: PathBuf,
     pub flatten_files: bool,
+    pub custom_paths: HashMap<usize, String>,
+}
+
+/// Normalizes a user-supplied relative file path (`\` -> `/`), strips leading `/`,
+/// rejects traversal (`..`), UNC/network roots (`//`), drive prefixes or colons,
+/// and null bytes, and trims Windows trailing dots/spaces per path segment.
+pub fn sanitize_relative_file_path(raw: &str) -> Option<PathBuf> {
+    if raw.contains('\0') {
+        return None;
+    }
+    let normalized = raw.trim().replace('\\', "/");
+    if normalized.is_empty() || normalized.contains(':') || normalized.starts_with("//") {
+        return None;
+    }
+    if Path::new(&normalized)
+        .components()
+        .any(|c| matches!(c, Component::Prefix(_)))
+    {
+        return None;
+    }
+    let stripped = normalized.trim_start_matches('/');
+    if stripped.is_empty() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    let mut count = 0usize;
+    for seg in stripped.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return None;
+        }
+        let cleaned = seg.trim_end_matches(|c| c == '.' || c == ' ');
+        if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+            return None;
+        }
+        out.push(cleaned);
+        count += 1;
+    }
+    if count == 0 {
+        return None;
+    }
+    if out
+        .components()
+        .any(|c| matches!(c, Component::Prefix(_) | Component::RootDir | Component::ParentDir))
+    {
+        return None;
+    }
+    Some(out)
+}
+
+fn rel_path_key_lower(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+fn append_collision_suffix(path: &Path, num: usize) -> PathBuf {
+    let parent = path.parent();
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let numbered = if let Some((stem, ext)) = file_name.rsplit_once('.') {
+        if !stem.is_empty() && !ext.is_empty() {
+            format!("{stem} ({num}).{ext}")
+        } else {
+            format!("{file_name} ({num})")
+        }
+    } else {
+        format!("{file_name} ({num})")
+    };
+    match parent {
+        Some(p) if !p.as_os_str().is_empty() => p.join(numbered),
+        _ => PathBuf::from(numbered),
+    }
+}
+
+fn resolve_slot_relative_paths(
+    orig_rels: &[&Path],
+    is_padding: &[bool],
+    flatten_files: bool,
+    custom_paths: &HashMap<usize, String>,
+) -> Vec<PathBuf> {
+    let flat_rels = if flatten_files {
+        Some(compute_flat_relative_names(orig_rels.iter().copied()))
+    } else {
+        None
+    };
+    let mut seen_lower: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(orig_rels.len());
+    for (idx, &orig_rel) in orig_rels.iter().enumerate() {
+        let padding = is_padding.get(idx).copied().unwrap_or(false);
+        let preferred = custom_paths
+            .get(&idx)
+            .and_then(|raw| sanitize_relative_file_path(raw));
+        let candidate = preferred
+            .or_else(|| flat_rels.as_ref().and_then(|v| v.get(idx).cloned()))
+            .unwrap_or_else(|| orig_rel.to_path_buf());
+        if padding {
+            out.push(candidate);
+            continue;
+        }
+        if seen_lower.insert(rel_path_key_lower(&candidate)) {
+            out.push(candidate);
+            continue;
+        }
+        let orig_buf = orig_rel.to_path_buf();
+        if seen_lower.insert(rel_path_key_lower(&orig_buf)) {
+            out.push(orig_buf);
+            continue;
+        }
+        let mut n = 2usize;
+        loop {
+            let numbered = append_collision_suffix(&candidate, n);
+            if seen_lower.insert(rel_path_key_lower(&numbered)) {
+                out.push(numbered);
+                break;
+            }
+            n += 1;
+        }
+    }
+    out
 }
 
 pub type FlatModeRegistry = Arc<RwLock<HashMap<String, FlatTargetConfig>>>;
@@ -147,16 +269,27 @@ impl StormStorageFactory {
         }
     }
 
+    #[allow(dead_code)]
     pub fn new_with_override(
         registry: FlatModeRegistry,
         output_folder: PathBuf,
         flatten_files: bool,
+    ) -> Self {
+        Self::new_with_override_and_paths(registry, output_folder, flatten_files, HashMap::new())
+    }
+
+    pub fn new_with_override_and_paths(
+        registry: FlatModeRegistry,
+        output_folder: PathBuf,
+        flatten_files: bool,
+        custom_paths: HashMap<usize, String>,
     ) -> Self {
         Self {
             registry,
             override_cfg: Some(FlatTargetConfig {
                 output_folder,
                 flatten_files,
+                custom_paths,
             }),
         }
     }
@@ -182,21 +315,26 @@ impl StorageFactory for StormStorageFactory {
         if let Some(cfg) = cfg {
             let should_flat = cfg.flatten_files
                 || should_auto_flatten_file_infos(&cfg.output_folder, &metadata.file_infos);
-            if should_flat {
-                if !cfg.flatten_files {
+            if should_flat || !cfg.custom_paths.is_empty() {
+                if should_flat && !cfg.flatten_files {
                     if let Ok(mut reg) = self.registry.write() {
                         reg.insert(
                             hash,
                             FlatTargetConfig {
                                 output_folder: cfg.output_folder.clone(),
                                 flatten_files: true,
+                                custom_paths: cfg.custom_paths.clone(),
                             },
                         );
                     }
                 }
-                return Ok(StormTorrentStorage::Flat(FlatFilesystemStorage::new(
-                    cfg.output_folder,
-                )));
+                return Ok(StormTorrentStorage::Flat(
+                    FlatFilesystemStorage::new_with_paths(
+                        cfg.output_folder,
+                        should_flat,
+                        cfg.custom_paths,
+                    ),
+                ));
             }
         }
 
@@ -352,15 +490,51 @@ impl FlatFileSlot {
 
 pub struct FlatFilesystemStorage {
     output_folder: PathBuf,
+    flatten_files: bool,
+    custom_paths: HashMap<usize, String>,
     slots: Vec<FlatFileSlot>,
 }
 
 impl FlatFilesystemStorage {
+    #[allow(dead_code)]
     pub fn new(output_folder: PathBuf) -> Self {
+        Self::new_with_paths(output_folder, true, HashMap::new())
+    }
+
+    pub fn new_with_paths(
+        output_folder: PathBuf,
+        flatten_files: bool,
+        custom_paths: HashMap<usize, String>,
+    ) -> Self {
         Self {
             output_folder,
+            flatten_files,
+            custom_paths,
             slots: Vec::new(),
         }
+    }
+
+    fn init_from_entries(&mut self, entries: &[(&Path, bool)]) -> anyhow::Result<()> {
+        storage::ensure_dir_long_path(&self.output_folder)?;
+        let orig_rels: Vec<&Path> = entries.iter().map(|(p, _)| *p).collect();
+        let is_padding: Vec<bool> = entries.iter().map(|(_, pad)| *pad).collect();
+        let resolved_rels = resolve_slot_relative_paths(
+            &orig_rels,
+            &is_padding,
+            self.flatten_files,
+            &self.custom_paths,
+        );
+        let mut slots = Vec::with_capacity(entries.len());
+        for ((_, pad), final_rel) in entries.iter().zip(resolved_rels.into_iter()) {
+            let full_path = self.output_folder.join(&final_rel);
+            slots.push(FlatFileSlot {
+                full_path,
+                is_padding: *pad,
+                fd: RwLock::new(None),
+            });
+        }
+        self.slots = slots;
+        Ok(())
     }
 }
 
@@ -412,24 +586,12 @@ impl TorrentStorage for FlatFilesystemStorage {
         _shared: &ManagedTorrentShared,
         metadata: &TorrentMetadata,
     ) -> anyhow::Result<()> {
-        storage::ensure_dir_long_path(&self.output_folder)?;
-        let flat_rels = compute_flat_relative_names(
-            metadata
-                .file_infos
-                .iter()
-                .map(|fi| fi.relative_filename.as_path()),
-        );
-        let mut slots = Vec::with_capacity(metadata.file_infos.len());
-        for (fi, flat_rel) in metadata.file_infos.iter().zip(flat_rels.into_iter()) {
-            let full_path = self.output_folder.join(&flat_rel);
-            slots.push(FlatFileSlot {
-                full_path,
-                is_padding: fi.attrs.padding,
-                fd: RwLock::new(None),
-            });
-        }
-        self.slots = slots;
-        Ok(())
+        let entries: Vec<(&Path, bool)> = metadata
+            .file_infos
+            .iter()
+            .map(|fi| (fi.relative_filename.as_path(), fi.attrs.padding))
+            .collect();
+        self.init_from_entries(&entries)
     }
 
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
@@ -461,11 +623,15 @@ impl TorrentStorage for FlatFilesystemStorage {
             let _ = slot.fd.write().unwrap_or_else(|e| e.into_inner()).take();
             slot.full_path.clone()
         } else {
-            let flat_name = filename
-                .file_name()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| filename.to_path_buf());
-            self.output_folder.join(flat_name)
+            let rel_name = if self.flatten_files {
+                filename
+                    .file_name()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| filename.to_path_buf())
+            } else {
+                filename.to_path_buf()
+            };
+            self.output_folder.join(rel_name)
         };
         let lp = storage::to_long_path(&target);
         match std::fs::remove_file(&lp) {
@@ -503,6 +669,8 @@ impl TorrentStorage for FlatFilesystemStorage {
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         Ok(Box::new(Self {
             output_folder: self.output_folder.clone(),
+            flatten_files: self.flatten_files,
+            custom_paths: self.custom_paths.clone(),
             slots: self.slots.iter().map(FlatFileSlot::take_slot).collect(),
         }))
     }
@@ -547,5 +715,96 @@ mod tests {
             Path::new(r"Q:\CONSOLES\Sega Genesis\DOWNLOADS\Private"),
             &pr
         ));
+    }
+
+    #[test]
+    fn sanitize_relative_file_path_normalizes_and_rejects_unsafe() {
+        assert_eq!(
+            sanitize_relative_file_path(r"  \Custom Dir.\Sub Folder \Game .zip.. "),
+            Some(PathBuf::from("Custom Dir").join("Sub Folder").join("Game .zip"))
+        );
+        assert_eq!(
+            sanitize_relative_file_path("/nested/dir/rom.sfc"),
+            Some(PathBuf::from("nested").join("dir").join("rom.sfc"))
+        );
+        assert_eq!(sanitize_relative_file_path(""), None);
+        assert_eq!(sanitize_relative_file_path("   "), None);
+        assert_eq!(sanitize_relative_file_path("/"), None);
+        assert_eq!(sanitize_relative_file_path("../evil.bin"), None);
+        assert_eq!(sanitize_relative_file_path("good/../evil.bin"), None);
+        assert_eq!(sanitize_relative_file_path(r"C:\Windows\System32\cmd.exe"), None);
+        assert_eq!(sanitize_relative_file_path(r"\\server\share\file.bin"), None);
+        assert_eq!(sanitize_relative_file_path("bad\0name.bin"), None);
+        assert_eq!(sanitize_relative_file_path("dir/.../file.bin"), None);
+        assert_eq!(
+            sanitize_relative_file_path("dir/file.bin."),
+            Some(PathBuf::from("dir").join("file.bin"))
+        );
+    }
+
+    #[test]
+    fn flat_storage_writes_and_reads_custom_folders_and_deduplicates_collisions() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_custom_paths_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_tmp);
+        std::fs::create_dir_all(&base_tmp).unwrap();
+
+        let mut custom = HashMap::new();
+        custom.insert(0, "My Custom Folder/Renamed Game.nup".to_string());
+        custom.insert(1, "my custom folder/renamed game.nup".to_string());
+        custom.insert(2, "../escape.bin".to_string());
+
+        let mut store = FlatFilesystemStorage::new_with_paths(base_tmp.clone(), false, custom);
+        let entries = [
+            (Path::new("orig/a.nup"), false),
+            (Path::new("orig/b.nup"), false),
+            (Path::new("orig/c.bin"), false),
+        ];
+        store.init_from_entries(&entries).unwrap();
+
+        let p0 = b"hello custom folder";
+        let p1 = b"second file no overwrite";
+        let p2 = b"unsafe fallback";
+        store.pwrite_all(0, 0, p0).unwrap();
+        store.pwrite_all(1, 0, p1).unwrap();
+        store.pwrite_all(2, 0, p2).unwrap();
+
+        let mut b0 = vec![0u8; p0.len()];
+        let mut b1 = vec![0u8; p1.len()];
+        let mut b2 = vec![0u8; p2.len()];
+        store.pread_exact(0, 0, &mut b0).unwrap();
+        store.pread_exact(1, 0, &mut b1).unwrap();
+        store.pread_exact(2, 0, &mut b2).unwrap();
+        assert_eq!(b0.as_slice(), p0);
+        assert_eq!(b1.as_slice(), p1);
+        assert_eq!(b2.as_slice(), p2);
+
+        assert!(base_tmp
+            .join("My Custom Folder")
+            .join("Renamed Game.nup")
+            .exists());
+        // Colliding file falls back to its original relative path without overwriting slot 0
+        assert!(base_tmp.join("orig").join("b.nup").exists());
+        // Unsafe Zip-Slip path falls back safely inside output_folder
+        assert!(base_tmp.join("orig").join("c.bin").exists());
+        assert!(!base_tmp.parent().unwrap().join("escape.bin").exists());
+
+        // Same-path collision when orig_rel also matches gets numbered suffix
+        let mut dup_custom = HashMap::new();
+        dup_custom.insert(0, "same.bin".to_string());
+        dup_custom.insert(1, "same.bin".to_string());
+        let resolved = resolve_slot_relative_paths(
+            &[Path::new("same.bin"), Path::new("same.bin")],
+            &[false, false],
+            false,
+            &dup_custom,
+        );
+        assert_eq!(resolved[0], PathBuf::from("same.bin"));
+        assert_eq!(resolved[1], PathBuf::from("same (2).bin"));
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&base_tmp);
     }
 }

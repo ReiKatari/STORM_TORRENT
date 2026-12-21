@@ -270,6 +270,8 @@
     loginMode: "password",
     pendingFile: null,
     inspectPreview: null,
+    addBoolDefaultsApplied: false,
+    addCatDefaultApplied: false,
     stormAnimId: null,
     settingsDirty: false
   };
@@ -1083,6 +1085,36 @@
   // Add Torrent + File Checklist Inspect
   // ============================================================================
 
+  function stripSingleFileExtension(name) {
+    const trimmed = String(name || "").trim();
+    if (!trimmed) return "";
+    const lower = trimmed.toLowerCase();
+    for (const ext of [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"]) {
+      if (lower.endsWith(ext)) {
+        const stem = trimmed.slice(0, trimmed.length - ext.length);
+        return stem.trim() ? stem : trimmed;
+      }
+    }
+    if (lower.endsWith(".rar")) {
+      const beforeRar = trimmed.slice(0, trimmed.length - 4);
+      const dot = beforeRar.lastIndexOf(".");
+      if (dot >= 0) {
+        const stem = beforeRar.slice(0, dot);
+        const partSeg = beforeRar.slice(dot + 1).toLowerCase();
+        if (/^part[0-9]+$/.test(partSeg) && stem.trim()) return stem;
+      }
+    }
+    const lastDot = trimmed.lastIndexOf(".");
+    if (lastDot > 0) {
+      const stem = trimmed.slice(0, lastDot);
+      const ext = trimmed.slice(lastDot + 1);
+      if (stem.trim() && /^[A-Za-z0-9]{1,8}$/.test(ext) && /[A-Za-z]/.test(ext)) {
+        return stem;
+      }
+    }
+    return trimmed;
+  }
+
   function populateCategories(categories) {
     const sel = $("add-category");
     if (!sel) return;
@@ -1092,7 +1124,15 @@
       opts.push(`<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`);
     }
     sel.innerHTML = opts.join("");
-    if (prev) sel.value = prev;
+    if (prev) {
+      sel.value = prev;
+    } else if (!state.addCatDefaultApplied && state.appState?.settings) {
+      const defCat = state.appState.settings.default_category || "";
+      if (defCat && categories.some((c) => c.name === defCat)) {
+        sel.value = defCat;
+      }
+      state.addCatDefaultApplied = true;
+    }
   }
 
   async function handlePickedFile(file) {
@@ -1122,7 +1162,8 @@
 
   function renderInspectPreview(preview) {
     if (!preview || !Array.isArray(preview.files)) return;
-    $("inspect-name").textContent = preview.name;
+    const displayName = preview.files.length === 1 ? stripSingleFileExtension(preview.name) : preview.name;
+    $("inspect-name").textContent = displayName || preview.name;
     $("inspect-meta").textContent = `${preview.files.length} files - ${formatBytes(preview.total_size_bytes)}`;
     $("inspect-files").innerHTML = preview.files
       .map(
@@ -1149,6 +1190,13 @@
     const category = $("add-category").value;
     const startNow = $("add-start-now").checked;
     const sequential = $("add-sequential").checked;
+    const cfg = state.appState?.settings || {};
+    const defTags = Array.isArray(cfg.default_tags) ? cfg.default_tags : [];
+    const defFirstLast = cfg.first_last_piece_default !== false;
+    const defSkipCheck = Boolean(cfg.default_skip_checking);
+    const defLayout = cfg.default_content_layout || "subfolder";
+    const defStop = cfg.default_stop_condition || "none";
+    const defTopQueue = Boolean(cfg.default_add_to_top_of_queue);
 
     const btn = $("btn-submit-add");
     btn.disabled = true;
@@ -1161,10 +1209,21 @@
         if (urlsRaw) fd.append("urls", urlsRaw);
         if (savePath) fd.append("save_path", savePath);
         if (category) fd.append("category", category);
+        if (defTags.length > 0) fd.append("tags", defTags.join(","));
         fd.append("paused", String(!startNow));
         fd.append("sequential", String(sequential));
+        fd.append("first_last_piece", String(defFirstLast));
+        fd.append("skip_checking", String(defSkipCheck));
 
         if (state.inspectPreview) {
+          if (
+            defLayout === "subfolder" &&
+            Array.isArray(state.inspectPreview.files) &&
+            state.inspectPreview.files.length === 1
+          ) {
+            const stripped = stripSingleFileExtension(state.inspectPreview.name);
+            if (stripped) fd.append("rename", stripped);
+          }
           const checked = Array.from(document.querySelectorAll(".js-inspect-check:checked")).map((c) =>
             Number(c.value)
           );
@@ -1183,8 +1242,14 @@
             urls,
             save_path: savePath || null,
             category: category || null,
+            tags: defTags,
             paused: !startNow,
-            sequential
+            sequential,
+            first_last_piece: defFirstLast,
+            skip_checking: defSkipCheck,
+            content_layout: defLayout,
+            stop_condition: defStop,
+            add_to_top_of_queue: defTopQueue
           })
         });
       }
@@ -1350,6 +1415,11 @@
     $("set-alt-dl-limit").value = s.alt_dl_limit_kib ?? 1024;
     $("set-alt-ul-limit").value = s.alt_up_limit_kib ?? 256;
     $("set-alt-enabled").checked = Boolean(s.alt_speed_enabled);
+    if (!state.addBoolDefaultsApplied) {
+      $("add-start-now").checked = s.auto_start_torrents !== false;
+      $("add-sequential").checked = Boolean(s.sequential_default);
+      state.addBoolDefaultsApplied = true;
+    }
   }
 
   async function saveSettingsPatch(patch) {

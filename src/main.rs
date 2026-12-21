@@ -93,6 +93,7 @@ enum UserEvent {
     ApplyAppearance {
         theme: String,
     },
+    SettingsUpdatedFromWeb(Box<AppSettings>),
     StateDirty,
     PushStateNow,
     ForcePushState,
@@ -1548,11 +1549,46 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     .or_insert_with(|| Value::Bool(cur.floating_widget_show_graph));
                 obj.entry("floating_widget_show_top_torrent".to_string())
                     .or_insert_with(|| Value::Bool(cur.floating_widget_show_top_torrent));
+                obj.entry("default_stop_condition".to_string())
+                    .or_insert_with(|| Value::String(cur.default_stop_condition));
+                obj.entry("default_content_layout".to_string())
+                    .or_insert_with(|| Value::String(cur.default_content_layout));
+                obj.entry("default_add_to_top_of_queue".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_add_to_top_of_queue));
+                obj.entry("default_skip_checking".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_skip_checking));
+                obj.entry("default_tags".to_string()).or_insert_with(|| {
+                    serde_json::to_value(cur.default_tags).unwrap_or_else(|_| json!([]))
+                });
+                obj.entry("default_rom_filter_mode".to_string())
+                    .or_insert_with(|| Value::String(cur.default_rom_filter_mode));
+                obj.entry("default_rom_region_preset".to_string())
+                    .or_insert_with(|| Value::String(cur.default_rom_region_preset));
+                obj.entry("default_rom_1gar_regions".to_string())
+                    .or_insert_with(|| {
+                        serde_json::to_value(cur.default_rom_1gar_regions)
+                            .unwrap_or_else(|_| json!(["Japan", "USA", "Europe", "World"]))
+                    });
+                obj.entry("default_rom_exclude_beta".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_beta));
+                obj.entry("default_rom_exclude_proto".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_proto));
+                obj.entry("default_rom_exclude_demo".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_demo));
+                obj.entry("default_rom_exclude_sample".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_sample));
+                obj.entry("default_rom_exclude_unl".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_unl));
+                obj.entry("default_rom_exclude_pirate".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_pirate));
+                obj.entry("default_rom_exclude_bios".to_string())
+                    .or_insert_with(|| Value::Bool(cur.default_rom_exclude_bios));
             }
             if let Ok(mut new_settings) = serde_json::from_value::<AppSettings>(payload) {
                 new_settings.floating_widget_size =
                     win_features::normalize_widget_size_mode(&new_settings.floating_widget_size)
                         .to_string();
+                crate::engine::normalize_add_default_settings(&mut new_settings);
                 if let Err(err) = apply_settings_update(ctrl, new_settings) {
                     ctrl.send_toast("error", format!("{err:#}"));
                 }
@@ -3111,9 +3147,16 @@ fn main() {
             let _ = ext_proxy.send_event(UserEvent::ExternalArg(arg));
         }
     });
-    let web = Arc::new(WebServerHandle::spawn(
+    let settings_proxy = proxy.clone();
+    let on_settings_updated: Arc<dyn Fn(&AppSettings) + Send + Sync> =
+        Arc::new(move |s: &AppSettings| {
+            let _ =
+                settings_proxy.send_event(UserEvent::SettingsUpdatedFromWeb(Box::new(s.clone())));
+        });
+    let web = Arc::new(WebServerHandle::spawn_with_callbacks(
         Arc::clone(&engine),
         Some(on_external_arg),
+        Some(on_settings_updated),
     ));
 
     let shutdown_flushed = Arc::new(AtomicBool::new(false));
@@ -3538,6 +3581,22 @@ fn main() {
                 }
                 UserEvent::ApplyAppearance { theme } => {
                     apply_dwm_attributes(win_hwnd, &theme);
+                }
+                UserEvent::SettingsUpdatedFromWeb(updated) => {
+                    ctrl.tray.update_theme(&updated.theme, &updated.accent);
+                    ctrl.tray.update_language(&updated.language);
+                    ctrl.tray.update_alt_speed_active(updated.alt_speed_enabled);
+                    apply_dwm_attributes(win_hwnd, &updated.theme);
+                    if updated.floating_widget_enabled {
+                        ctrl.widget.set_visible(true);
+                        ctrl.engine.set_floating_widget_visible(true);
+                        ctrl.widget
+                            .update(ctrl.engine.build_floating_widget_snapshot());
+                    } else {
+                        ctrl.widget.set_visible(false);
+                        ctrl.engine.set_floating_widget_visible(false);
+                    }
+                    ctrl.push_state();
                 }
                 UserEvent::StateDirty => {
                     if !is_visible || !window.is_visible() || window.is_minimized() {
