@@ -10,7 +10,7 @@ use peer_binary_protocol::{Handshake, Message, MessageDeserializeError};
 use tokio::io::AsyncReadExt;
 
 // This should be greater than MAX_MSG_LEN
-const BUFLEN: usize = 0x40000; // 256kb
+const BUFLEN: usize = 0x10000; // 64 KiB
 
 /// A ringbuffer for reading bittorrent messages from socket.
 /// Messages may thus span 2 slices (notably, Piece message and UtMetadata messages), which is reflected in their contents.

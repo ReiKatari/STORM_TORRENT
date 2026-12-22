@@ -3043,7 +3043,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.3.0";
+    const ver = appState.version || "2.3.1";
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -4851,7 +4851,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.3.0";
+    const ver = appState.version || "2.3.1";
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5168,6 +5168,8 @@
     if (reqWinSel) reqWinSel.value = String(s.max_request_window || 256);
     const wCacheSel = document.getElementById("setWriteCacheMib");
     if (wCacheSel) wCacheSel.value = String(s.write_cache_mib ?? 64);
+    const encSel = document.getElementById("setEncryptionMode");
+    if (encSel) encSel.value = s.encryption_mode || "prefer";
     document.getElementById("setDht").checked = s.enable_dht !== false;
     document.getElementById("setPex").checked = s.enable_pex !== false;
     document.getElementById("setLsd").checked = s.enable_lsd !== false;
@@ -10251,18 +10253,27 @@
     const val = parseInt(e.target.value, 10);
     updateSettingsPatch({ write_cache_mib: Number.isFinite(val) ? val : 64 });
   });
+  const setEncModeEl = document.getElementById("setEncryptionMode");
+  if (setEncModeEl) {
+    setEncModeEl.addEventListener("change", (e) => {
+      updateSettingsPatch({ encryption_mode: e.target.value || "prefer" });
+    });
+  }
   document.getElementById("btnApplyTurboProfile").addEventListener("click", () => {
     const reqSel = document.getElementById("setMaxRequestWindow");
     if (reqSel) reqSel.value = "1024";
     const cacheSel = document.getElementById("setWriteCacheMib");
-    if (cacheSel) cacheSel.value = "256";
+    if (cacheSel) cacheSel.value = "64";
     const maxPeersInp = document.getElementById("setMaxPeers");
     if (maxPeersInp) maxPeersInp.value = "256";
+    const encSel = document.getElementById("setEncryptionMode");
+    if (encSel) encSel.value = "prefer";
     syncAllDropdowns();
     updateSettingsPatch({
       max_request_window: 1024,
-      write_cache_mib: 256,
-      max_peers_per_torrent: 256
+      write_cache_mib: 64,
+      max_peers_per_torrent: 256,
+      encryption_mode: "prefer"
     });
     window.__stormToast("success", tr("perf_turbo_applied"));
   });
@@ -10491,7 +10502,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.3.0"}.json`;
+    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.3.1"}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -11088,6 +11099,7 @@
   upgradeDropdown(document.getElementById("setFloatingWidgetSize"));
   upgradeDropdown(document.getElementById("setMaxRequestWindow"));
   upgradeDropdown(document.getElementById("setWriteCacheMib"));
+  upgradeDropdown(document.getElementById("setEncryptionMode"));
   upgradeDropdown(document.getElementById("snapDupMode"));
   upgradeDropdown(document.getElementById("snapStartMode"));
 

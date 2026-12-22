@@ -2997,6 +2997,7 @@ async fn storm_minerva_sync(
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
+    _body: Bytes,
 ) -> Response {
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
@@ -3757,5 +3758,26 @@ mod tests {
         let compacted = compact_state_for_stream(state);
         assert!(compacted.web_qr_svg.is_none());
         assert!(compacted.app_icon_data_uri.is_empty());
+    }
+
+    #[tokio::test]
+    async fn storm_minerva_sync_consumes_non_empty_json_body() {
+        fn assert_post_handler<H, T>(_handler: H)
+        where
+            H: axum::handler::Handler<T, Arc<WebState>>,
+            T: 'static,
+        {
+        }
+        assert_post_handler(storm_minerva_sync);
+
+        let req = axum::http::Request::builder()
+            .method(Method::POST)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"source":"test"}"#))
+            .unwrap();
+        let extracted = <Bytes as axum::extract::FromRequest<()>>::from_request(req, &())
+            .await
+            .unwrap();
+        assert_eq!(extracted.as_ref(), br#"{"source":"test"}"#);
     }
 }

@@ -307,6 +307,7 @@ impl<'a> FileOps<'a> {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn write_chunk(
         &self,
         who_sent: PeerHandle,
@@ -376,7 +377,38 @@ impl<'a> FileOps<'a> {
             );
         }
 
-        let mut absolute_offset = self.torrent.lengths().piece_offset(piece_index);
+        self.write_piece_slice(piece_index, 0, data)
+    }
+
+    pub fn write_piece_slice(
+        &self,
+        piece_index: ValidPieceIndex,
+        offset_in_piece: u32,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if cfg!(feature = "_disable_disk_write_net_benchmark") {
+            return Ok(());
+        }
+
+        let piece_length = self.torrent.lengths().piece_length(piece_index) as u64;
+        let end_in_piece = (offset_in_piece as u64)
+            .checked_add(data.len() as u64)
+            .context("write_piece_slice(): offset + len overflow")?;
+        if end_in_piece > piece_length {
+            anyhow::bail!(
+                "write_piece_slice(): offset {} + len {} exceeds piece {} length {}",
+                offset_in_piece,
+                data.len(),
+                piece_index,
+                piece_length
+            );
+        }
+        if data.is_empty() {
+            return Ok(());
+        }
+
+        let mut absolute_offset =
+            self.torrent.lengths().piece_offset(piece_index) + offset_in_piece as u64;
         let mut remaining = data;
 
         for (file_idx, file_info) in self.file_infos.iter().enumerate() {
@@ -395,8 +427,8 @@ impl<'a> FileOps<'a> {
                     .pwrite_all(file_idx, absolute_offset, &remaining[..to_write])
                     .with_context(|| {
                         format!(
-                            "error writing piece {} to file {} (\"{:?}\")",
-                            piece_index, file_idx, file_info.relative_filename
+                            "error writing slice of piece {} (offset {}) to file {} (\"{:?}\")",
+                            piece_index, offset_in_piece, file_idx, file_info.relative_filename
                         )
                     })?;
             }
@@ -410,7 +442,7 @@ impl<'a> FileOps<'a> {
 
         if !remaining.is_empty() {
             anyhow::bail!(
-                "write_piece(): {} trailing bytes for piece {} after iterating files",
+                "write_piece_slice(): {} trailing bytes for piece {} after iterating files",
                 remaining.len(),
                 piece_index
             );

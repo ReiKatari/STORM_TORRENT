@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Weak;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -119,6 +119,8 @@ pub(crate) struct ManagedTorrentOptions {
     pub initial_peers: Vec<SocketAddr>,
     pub peer_limit: Option<usize>,
     pub piece_write_cache_bytes: Option<usize>,
+    pub piece_write_cache_shared: Option<Arc<AtomicUsize>>,
+    pub encryption_mode: Option<crate::mse::EncryptionMode>,
     #[cfg(feature = "disable-upload")]
     pub _disable_upload: bool,
 }
@@ -138,8 +140,8 @@ impl ManagedTorrentOptions {
 // Torrent bencodee "info" + some precomputed fields based on it for frequent access.
 pub struct TorrentMetadata {
     pub info: ValidatedTorrentMetaV1Info<ByteBufOwned>,
-    pub torrent_bytes: Bytes,
-    pub info_bytes: Bytes,
+    torrent_bytes: RwLock<Bytes>,
+    info_bytes: RwLock<Bytes>,
     pub file_infos: FileInfos,
 }
 
@@ -164,10 +166,26 @@ impl TorrentMetadata {
 
         Ok(Self {
             info,
-            torrent_bytes,
-            info_bytes,
+            torrent_bytes: RwLock::new(torrent_bytes),
+            info_bytes: RwLock::new(info_bytes),
             file_infos,
         })
+    }
+
+    pub fn torrent_bytes(&self) -> Bytes {
+        self.torrent_bytes.read().clone()
+    }
+
+    pub fn info_bytes(&self) -> Bytes {
+        self.info_bytes.read().clone()
+    }
+
+    pub fn clear_torrent_bytes(&self) {
+        *self.torrent_bytes.write() = Bytes::new();
+    }
+
+    pub fn clear_info_bytes(&self) {
+        *self.info_bytes.write() = Bytes::new();
     }
 
     pub fn lengths(&self) -> &Lengths {
@@ -497,6 +515,9 @@ impl ManagedTorrent {
                 let paused = live.pause()?;
                 g.state = ManagedTorrentState::Paused(paused);
                 g.paused = true;
+                if let Some(m) = self.metadata.load().as_ref() {
+                    m.clear_info_bytes();
+                }
                 self.state_change_notify.notify_waiters();
                 Ok(())
             }
@@ -504,6 +525,9 @@ impl ManagedTorrent {
                 let init = init.clone();
                 g.paused = true;
                 init.request_pause();
+                if let Some(m) = self.metadata.load().as_ref() {
+                    m.clear_info_bytes();
+                }
                 self.state_change_notify.notify_waiters();
                 Ok(())
             }

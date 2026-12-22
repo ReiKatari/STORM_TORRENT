@@ -142,6 +142,7 @@ pub(crate) struct StreamConnector {
     utp_socket: Option<Arc<librqbit_utp::UtpSocketUdp>>,
     stats: ConnectStatsAtomic,
     ipv4_only: bool,
+    connect_semaphore: Arc<tokio::sync::Semaphore>,
 }
 
 impl StreamConnector {
@@ -167,6 +168,7 @@ impl StreamConnector {
             bind_device: config.bind_device,
             stats: Default::default(),
             ipv4_only: config.ipv4_only,
+            connect_semaphore: Arc::new(tokio::sync::Semaphore::new(64)),
         })
     }
 
@@ -233,6 +235,8 @@ impl StreamConnector {
                 addr
             )));
         }
+
+        let _connect_permit = self.connect_semaphore.acquire().await.ok();
 
         if let Some(proxy) = self.proxy_config.as_ref() {
             let (r, w) = self

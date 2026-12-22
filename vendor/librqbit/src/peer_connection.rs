@@ -83,6 +83,9 @@ pub struct PeerConnectionOptions {
     /// one at a stream's read position after a seek, is requested only after
     /// those, so a smaller window makes streams react faster to seeks.
     pub max_request_window: Option<usize>,
+
+    #[serde(default)]
+    pub encryption_mode: crate::mse::EncryptionMode,
 }
 
 pub(crate) struct PeerConnection<H> {
@@ -238,12 +241,54 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             .unwrap_or_else(|| Duration::from_secs(10));
 
         let now = Instant::now();
-        let (ckind, mut read, mut write) = with_timeout(
+        let mode = self.options.encryption_mode;
+        let (ckind, read, write) = with_timeout(
             "connecting",
             connect_timeout,
             self.connector.connect(self.addr),
         )
         .await?;
+
+        let (ckind, mut read, mut write) = match (mode, ckind) {
+            (crate::mse::EncryptionMode::Require, ConnectionKind::Tcp) => {
+                let mse_timeout = connect_timeout.min(Duration::from_secs(5));
+                let mse = crate::mse::initiate_outgoing_mse(
+                    read,
+                    write,
+                    self.info_hash,
+                    mse_timeout,
+                )
+                .await
+                .map_err(Error::Anyhow)?;
+                (ckind, mse.read, mse.write)
+            }
+            (crate::mse::EncryptionMode::Prefer, ConnectionKind::Tcp) => {
+                let mse_timeout = connect_timeout.min(Duration::from_secs(5));
+                match crate::mse::initiate_outgoing_mse(
+                    read,
+                    write,
+                    self.info_hash,
+                    mse_timeout,
+                )
+                .await
+                {
+                    Ok(mse) => (ckind, mse.read, mse.write),
+                    Err(e) => {
+                        trace!(
+                            addr = ?self.addr,
+                            "MSE outgoing handshake failed, retrying plaintext: {e:#}"
+                        );
+                        with_timeout(
+                            "connecting",
+                            connect_timeout,
+                            self.connector.connect(self.addr),
+                        )
+                        .await?
+                    }
+                }
+            }
+            _ => (ckind, read, write),
+        };
 
         async move {
             self.handler.on_connected(now.elapsed());

@@ -17,7 +17,7 @@ use librqbit::limits::LimitsConfig;
 use librqbit::storage::StorageFactoryExt;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ConnectionOptions, DhtSessionConfig,
-    ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
+    EncryptionMode, ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
     SessionPersistenceConfig, TorrentStatsState,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -145,6 +145,7 @@ pub struct TorrentEngine {
     create_torrent_progress: Arc<RwLock<CreateTorrentProgress>>,
     create_torrent_cancel: Arc<AtomicBool>,
     meta_dirty: AtomicBool,
+    meta_counters_dirty: AtomicBool,
     last_meta_flush: Mutex<Instant>,
     last_applied_limits: Mutex<(Option<u32>, Option<u32>)>,
     last_external_ip: RwLock<Option<String>>,
@@ -522,8 +523,8 @@ impl TorrentEngine {
                 entry.flatten_files = true;
             }
             if entry.web_seeds.is_empty() {
-                if let Some(m) = handle.metadata.load().as_ref() {
-                    let top = parse_bencode_top_level(&m.torrent_bytes);
+                if let Some(bytes) = load_handle_torrent_bytes(&handle) {
+                    let top = parse_bencode_top_level(&bytes);
                     for ws in top.web_seeds {
                         if !entry.web_seeds.contains(&ws) {
                             entry.web_seeds.push(ws);
@@ -656,6 +657,7 @@ impl TorrentEngine {
             create_torrent_progress: Arc::new(RwLock::new(CreateTorrentProgress::default())),
             create_torrent_cancel: Arc::new(AtomicBool::new(false)),
             meta_dirty: AtomicBool::new(false),
+            meta_counters_dirty: AtomicBool::new(false),
             last_meta_flush: Mutex::new(Instant::now()),
             last_applied_limits: Mutex::new(initial_limits_tuple),
             last_external_ip: RwLock::new(None),
@@ -716,6 +718,7 @@ impl TorrentEngine {
 
     fn persist_meta_snapshot_async(&self, snapshot: EngineMetaStore) {
         self.meta_dirty.store(false, Ordering::Relaxed);
+        self.meta_counters_dirty.store(false, Ordering::Relaxed);
         if let Ok(mut ts) = self.last_meta_flush.lock() {
             *ts = Instant::now();
         }
@@ -1131,7 +1134,7 @@ impl TorrentEngine {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .save_torrent_backup_copy;
-        if save_backup || effective_paused {
+        let persisted_on_disk = if save_backup || effective_paused {
             let hash_copy = hash.clone();
             let bytes_copy = bytes.clone();
             tokio::task::spawn_blocking(move || {
@@ -1139,10 +1142,16 @@ impl TorrentEngine {
                 if storage::ensure_dir_long_path(&torrents_dir).is_ok() {
                     let dst =
                         storage::to_long_path(&torrents_dir.join(format!("{hash_copy}.torrent")));
-                    let _ = storage::write_bytes_atomic(&dst, &bytes_copy);
+                    storage::write_bytes_atomic(&dst, &bytes_copy).is_ok()
+                } else {
+                    false
                 }
-            });
-        }
+            })
+            .await
+            .unwrap_or(false)
+        } else {
+            false
+        };
 
         let now = Utc::now().timestamp();
         self.store_pending_meta(
@@ -1207,7 +1216,7 @@ impl TorrentEngine {
             total_bytes: preview.total_size_bytes,
             files: preview.files,
             trackers: all_trackers,
-            source_bytes: Some(bytes),
+            source_bytes: if persisted_on_disk { None } else { Some(bytes) },
             source_url: None,
             req,
             paused: effective_paused,
@@ -1447,7 +1456,27 @@ impl TorrentEngine {
             ..Default::default()
         };
 
-        let add_result = if let Some(bytes) = pending.source_bytes {
+        let disk_bytes = if pending.source_bytes.is_none() && pending.source_url.is_none() {
+            let hash_copy = hash.clone();
+            tokio::task::spawn_blocking(move || {
+                let torrents_path = storage::app_data_dir()
+                    .join("torrents")
+                    .join(format!("{hash_copy}.torrent"));
+                Self::read_nonempty_bytes(&torrents_path).or_else(|| {
+                    let session_path = storage::app_data_dir()
+                        .join("session")
+                        .join(format!("{hash_copy}.torrent"));
+                    Self::read_nonempty_bytes(&session_path)
+                })
+            })
+            .await
+            .ok()
+            .flatten()
+        } else {
+            None
+        };
+
+        let add_result = if let Some(bytes) = pending.source_bytes.or(disk_bytes) {
             self.session
                 .add_torrent(AddTorrent::from_bytes(bytes), Some(opts))
                 .await
@@ -1516,14 +1545,33 @@ impl TorrentEngine {
             Err(err) => {
                 let err_msg = format!("{err:#}");
                 self.log("warn", format!("Failed to start {hash}: {err_msg}"));
-                let mut guard = self
-                    .pending_torrents
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner());
-                if let Some(entry) = guard.get_mut(&hash) {
-                    entry.materializing = false;
-                    entry.paused = true;
-                    entry.error = Some(err_msg);
+                let spilled_bytes = {
+                    let mut guard = self
+                        .pending_torrents
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if let Some(entry) = guard.get_mut(&hash) {
+                        entry.materializing = false;
+                        entry.paused = true;
+                        entry.error = Some(err_msg);
+                        entry.source_bytes.take()
+                    } else {
+                        None
+                    }
+                };
+                if let Some(bytes) = spilled_bytes {
+                    let hash_copy = hash.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let torrents_dir = storage::app_data_dir().join("torrents");
+                        if storage::ensure_dir_long_path(&torrents_dir).is_ok() {
+                            let dst = storage::to_long_path(
+                                &torrents_dir.join(format!("{hash_copy}.torrent")),
+                            );
+                            if !dst.exists() {
+                                let _ = storage::write_bytes_atomic(&dst, &bytes);
+                            }
+                        }
+                    });
                 }
             }
         }
@@ -1961,8 +2009,8 @@ impl TorrentEngine {
                     entry.web_seeds.push(clean.to_string());
                 }
             }
-            if let Some(m) = handle.metadata.load().as_ref() {
-                let top = parse_bencode_top_level(&m.torrent_bytes);
+            if let Some(bytes) = load_handle_torrent_bytes(&handle) {
+                let top = parse_bencode_top_level(&bytes);
                 for ws in top.web_seeds {
                     if !entry.web_seeds.contains(&ws) {
                         entry.web_seeds.push(ws);
@@ -2077,13 +2125,7 @@ impl TorrentEngine {
             return None;
         }
         for (_, handle) in self.resolve_handles(&[target]) {
-            if let Some(bytes) = handle
-                .metadata
-                .load()
-                .as_ref()
-                .map(|m| m.torrent_bytes.to_vec())
-                .filter(|b| !b.is_empty())
-            {
+            if let Some(bytes) = load_handle_torrent_bytes(&handle) {
                 return Some(bytes);
             }
         }
@@ -2396,11 +2438,7 @@ impl TorrentEngine {
             let was_paused = handle.is_paused();
             let only_files = handle.only_files();
             let output_folder = handle.output_folder().to_string_lossy().to_string();
-            let torrent_bytes = handle
-                .metadata
-                .load()
-                .as_ref()
-                .map(|m| m.torrent_bytes.clone());
+            let torrent_bytes = load_handle_torrent_bytes(&handle);
 
             let Some(bytes) = torrent_bytes else {
                 self.log(
@@ -4611,6 +4649,7 @@ impl TorrentEngine {
             }
             let _ = storage::save_meta_store(&meta);
             self.meta_dirty.store(false, Ordering::Relaxed);
+            self.meta_counters_dirty.store(false, Ordering::Relaxed);
         }
         {
             let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
@@ -4751,7 +4790,7 @@ impl TorrentEngine {
                 .metadata
                 .load()
                 .as_ref()
-                .map(|m| m.torrent_bytes.to_vec())
+                .map(|m| m.torrent_bytes().to_vec())
                 .filter(|b| !b.is_empty())
                 .or_else(|| {
                     pending_map
@@ -6050,30 +6089,34 @@ impl TorrentEngine {
                     });
                 }
 
-                let top_meta = parse_bencode_top_level(&m.torrent_bytes);
                 let (comment, created_by, creation_date) =
-                    if let Ok(parsed) = librqbit::torrent_from_bytes(&m.torrent_bytes) {
-                        (
-                            top_meta.comment.or_else(|| {
-                                parsed
-                                    .comment
-                                    .as_ref()
-                                    .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-                                    .map(|s| s.to_string())
-                            }),
-                            top_meta.created_by.or_else(|| {
-                                parsed
-                                    .created_by
-                                    .as_ref()
-                                    .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-                                    .map(|s| s.to_string())
-                            }),
-                            top_meta
-                                .creation_date
-                                .or_else(|| parsed.creation_date.map(|d| d as i64)),
-                        )
+                    if let Some(tbytes) = load_handle_torrent_bytes(&handle) {
+                        let top_meta = parse_bencode_top_level(&tbytes);
+                        if let Ok(parsed) = librqbit::torrent_from_bytes(&tbytes) {
+                            (
+                                top_meta.comment.or_else(|| {
+                                    parsed
+                                        .comment
+                                        .as_ref()
+                                        .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                                        .map(|s| s.to_string())
+                                }),
+                                top_meta.created_by.or_else(|| {
+                                    parsed
+                                        .created_by
+                                        .as_ref()
+                                        .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                                        .map(|s| s.to_string())
+                                }),
+                                top_meta
+                                    .creation_date
+                                    .or_else(|| parsed.creation_date.map(|d| d as i64)),
+                            )
+                        } else {
+                            (top_meta.comment, top_meta.created_by, top_meta.creation_date)
+                        }
                     } else {
-                        (top_meta.comment, top_meta.created_by, top_meta.creation_date)
+                        (None, None, None)
                     };
 
                 (
@@ -7798,6 +7841,8 @@ impl TorrentEngine {
         let mut items = Vec::new();
         let now = Utc::now().timestamp();
         let mut meta_flush_now = false;
+        let mut structural_dirty = false;
+        let mut counters_dirty = false;
         let mut newly_completed: Vec<CompletionJob> = Vec::new();
         let mut freshly_notified_jobs: Vec<CompletionJob> = Vec::new();
 
@@ -7836,12 +7881,12 @@ impl TorrentEngine {
 
                 // Update honest fast-resume progress snapshot in memory when NOT initializing
                 if snapshot_handle_progress_into_meta(&handle, entry) {
-                    self.meta_dirty.store(true, Ordering::Relaxed);
+                    structural_dirty = true;
                 }
 
                 if is_live && !stats.finished && t_dl > 0 {
                     entry.active_download_secs = entry.active_download_secs.saturating_add(1);
-                    self.meta_dirty.store(true, Ordering::Relaxed);
+                    counters_dirty = true;
                 }
 
                 let was_finished = prev_fin
@@ -7895,7 +7940,7 @@ impl TorrentEngine {
 
                 if stats.finished && is_live {
                     entry.seed_time_secs = entry.seed_time_secs.saturating_add(1);
-                    self.meta_dirty.store(true, Ordering::Relaxed);
+                    counters_dirty = true;
                 }
 
                 items.push(TorrentRuleInfo {
@@ -7944,14 +7989,23 @@ impl TorrentEngine {
                 }
             }
 
-            // Flush meta immediately on completion, or throttled every 15s when dirty
-            let flush_due = self.meta_dirty.load(Ordering::Relaxed)
-                && self
-                    .last_meta_flush
-                    .lock()
-                    .map(|ts| ts.elapsed() >= Duration::from_secs(15))
-                    .unwrap_or(false);
-            if meta_flush_now || flush_due {
+            if structural_dirty {
+                self.meta_dirty.store(true, Ordering::Relaxed);
+            }
+            if counters_dirty {
+                self.meta_counters_dirty.store(true, Ordering::Relaxed);
+            }
+            // Flush immediately on completion, every 15s on structural changes, or every 120s on counter-only ticks
+            let elapsed = self
+                .last_meta_flush
+                .lock()
+                .map(|ts| ts.elapsed())
+                .unwrap_or(Duration::ZERO);
+            let structural_due =
+                self.meta_dirty.load(Ordering::Relaxed) && elapsed >= Duration::from_secs(15);
+            let counters_due = self.meta_counters_dirty.load(Ordering::Relaxed)
+                && elapsed >= Duration::from_secs(120);
+            if meta_flush_now || structural_due || counters_due {
                 let snap = meta.clone();
                 drop(meta);
                 self.persist_meta_snapshot_async(snap);
@@ -8480,6 +8534,25 @@ fn collect_session_handles(session: &Session) -> Vec<ManagedTorrentHandle> {
     })
 }
 
+fn load_handle_torrent_bytes(handle: &ManagedTorrentHandle) -> Option<Vec<u8>> {
+    if let Some(m) = handle.metadata.load().as_ref() {
+        let b = m.torrent_bytes();
+        if !b.is_empty() {
+            return Some(b.to_vec());
+        }
+    }
+    let hash = handle.info_hash().as_string().to_ascii_lowercase();
+    let app_dir = storage::app_data_dir();
+    let p = storage::to_long_path(&app_dir.join("session").join(format!("{hash}.torrent")));
+    if let Ok(bytes) = std::fs::read(&p) {
+        if !bytes.is_empty() {
+            return Some(bytes);
+        }
+    }
+    let p_bak = storage::to_long_path(&app_dir.join("torrents").join(format!("{hash}.torrent")));
+    std::fs::read(&p_bak).ok().filter(|b| !b.is_empty())
+}
+
 fn resolve_download_dir(settings: &AppSettings) -> PathBuf {
     if settings.download_dir.trim().is_empty() {
         storage::default_download_dir()
@@ -8880,7 +8953,8 @@ pub(crate) fn build_session_options(
         enable_tcp: true,
         peer_opts: Some(librqbit::PeerConnectionOptions {
             connect_timeout: Some(Duration::from_secs(5)),
-            read_write_timeout: Some(Duration::from_secs(15)),
+            read_write_timeout: Some(Duration::from_secs(120)),
+            keep_alive_interval: Some(Duration::from_secs(60)),
             max_request_window: Some(settings.max_request_window.clamp(64, 1024)),
             ..Default::default()
         }),
@@ -8922,8 +8996,9 @@ pub(crate) fn build_session_options(
         ipv4_only: settings.ipv4_only,
         peer_limit: Some(settings.max_peers_per_torrent),
         concurrent_init_limit: Some(8),
-        runtime_worker_threads: Some(32),
+        runtime_worker_threads: Some(16),
         piece_write_cache_bytes: Some(settings.write_cache_mib.clamp(0, 512) * 1024 * 1024),
+        encryption_mode: Some(parse_encryption_mode(&settings.encryption_mode)),
         ratelimits,
         trackers,
         client_name_and_version: Some(format!("STORM TORRENT/{}", env!("CARGO_PKG_VERSION"))),
@@ -10160,7 +10235,27 @@ fn dedup_trimmed_strings(items: &[String]) -> Vec<String> {
     out
 }
 
+fn normalize_encryption_mode(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "allow" => "allow",
+        "require" => "require",
+        "disable" | "disabled" => "disable",
+        _ => "prefer",
+    }
+}
+
+pub(crate) fn parse_encryption_mode(raw: &str) -> EncryptionMode {
+    match normalize_encryption_mode(raw) {
+        "allow" => EncryptionMode::Allow,
+        "require" => EncryptionMode::Require,
+        "disable" => EncryptionMode::Disable,
+        _ => EncryptionMode::Prefer,
+    }
+}
+
 pub(crate) fn normalize_add_default_settings(settings: &mut AppSettings) {
+    settings.encryption_mode = normalize_encryption_mode(&settings.encryption_mode).to_string();
+    settings.write_cache_mib = settings.write_cache_mib.clamp(0, 512);
     settings.floating_widget_size =
         normalize_widget_size(&settings.floating_widget_size).to_string();
     settings.default_stop_condition =
@@ -10908,6 +11003,37 @@ mod tests {
 
         let disabled = build_session_options(&s, 0, DhtMode::Disabled);
         assert!(disabled.dht.is_none());
+    }
+
+    #[test]
+    fn build_session_options_applies_v231_timeouts_cache_workers_and_encryption() {
+        let s = AppSettings::default();
+        assert_eq!(s.write_cache_mib, 64);
+        assert_eq!(s.encryption_mode, "prefer");
+
+        let opts = build_session_options(&s, 51413, DhtMode::Disabled);
+        let peer_opts = opts
+            .connect
+            .as_ref()
+            .and_then(|c| c.peer_opts)
+            .expect("peer_opts present");
+        assert_eq!(peer_opts.connect_timeout, Some(Duration::from_secs(5)));
+        assert_eq!(
+            peer_opts.read_write_timeout,
+            Some(Duration::from_secs(120))
+        );
+        assert_eq!(
+            peer_opts.keep_alive_interval,
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(opts.runtime_worker_threads, Some(16));
+        assert_eq!(opts.piece_write_cache_bytes, Some(64 * 1024 * 1024));
+        assert_eq!(opts.encryption_mode, Some(EncryptionMode::Prefer));
+
+        assert_eq!(parse_encryption_mode("allow"), EncryptionMode::Allow);
+        assert_eq!(parse_encryption_mode(" REQUIRE "), EncryptionMode::Require);
+        assert_eq!(parse_encryption_mode("disable"), EncryptionMode::Disable);
+        assert_eq!(parse_encryption_mode("unknown"), EncryptionMode::Prefer);
     }
 
     #[test]

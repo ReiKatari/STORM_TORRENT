@@ -1,10 +1,10 @@
 use std::any::TypeId;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::IoSlice;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Context;
 use librqbit::file_info::FileInfo;
@@ -514,6 +514,8 @@ pub(crate) fn try_mark_file_sparse(_file: &File) -> bool {
     false
 }
 
+const MAX_OPEN_FILES_PER_TORRENT: usize = 64;
+
 struct FlatFileSlot {
     full_path: PathBuf,
     is_padding: bool,
@@ -521,13 +523,16 @@ struct FlatFileSlot {
 }
 
 impl FlatFileSlot {
-    fn open_for_read(&self) -> anyhow::Result<std::sync::RwLockReadGuard<'_, Option<File>>> {
+    fn open_for_read(
+        &self,
+    ) -> anyhow::Result<(std::sync::RwLockReadGuard<'_, Option<File>>, bool)> {
         {
             let guard = self.fd.read().unwrap_or_else(|e| e.into_inner());
             if guard.is_some() {
-                return Ok(guard);
+                return Ok((guard, false));
             }
         }
+        let mut was_closed = false;
         let mut wguard = self.fd.write().unwrap_or_else(|e| e.into_inner());
         if wguard.is_none() {
             let lp = storage::to_long_path(&self.full_path);
@@ -538,21 +543,23 @@ impl FlatFileSlot {
                 .or_else(|_| OpenOptions::new().read(true).open(&lp))
                 .with_context(|| format!("file not found for read: {:?}", self.full_path))?;
             *wguard = Some(f);
+            was_closed = true;
         }
         drop(wguard);
-        Ok(self.fd.read().unwrap_or_else(|e| e.into_inner()))
+        Ok((self.fd.read().unwrap_or_else(|e| e.into_inner()), was_closed))
     }
 
     fn open_for_write(
         &self,
         preallocate: bool,
-    ) -> anyhow::Result<std::sync::RwLockReadGuard<'_, Option<File>>> {
+    ) -> anyhow::Result<(std::sync::RwLockReadGuard<'_, Option<File>>, bool)> {
         {
             let guard = self.fd.read().unwrap_or_else(|e| e.into_inner());
             if guard.is_some() {
-                return Ok(guard);
+                return Ok((guard, false));
             }
         }
+        let mut was_closed = false;
         let mut wguard = self.fd.write().unwrap_or_else(|e| e.into_inner());
         if wguard.is_none() {
             if let Some(parent) = self.full_path.parent() {
@@ -570,9 +577,10 @@ impl FlatFileSlot {
                 let _ = try_mark_file_sparse(&f);
             }
             *wguard = Some(f);
+            was_closed = true;
         }
         drop(wguard);
-        Ok(self.fd.read().unwrap_or_else(|e| e.into_inner()))
+        Ok((self.fd.read().unwrap_or_else(|e| e.into_inner()), was_closed))
     }
 
     fn take_slot(&self) -> Self {
@@ -591,6 +599,7 @@ pub struct FlatFilesystemStorage {
     custom_paths: HashMap<usize, String>,
     preallocate: bool,
     slots: Vec<FlatFileSlot>,
+    open_lru: Mutex<VecDeque<usize>>,
 }
 
 impl FlatFilesystemStorage {
@@ -620,7 +629,53 @@ impl FlatFilesystemStorage {
             custom_paths,
             preallocate,
             slots: Vec::new(),
+            open_lru: Mutex::new(VecDeque::new()),
         }
+    }
+
+    fn touch_open_lru(&self, file_id: usize) {
+        let mut to_evict = Vec::new();
+        {
+            let mut lru = self.open_lru.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = lru.iter().position(|&id| id == file_id) {
+                lru.remove(pos);
+            }
+            lru.push_back(file_id);
+            while lru.len() > MAX_OPEN_FILES_PER_TORRENT {
+                if let Some(front) = lru.pop_front() {
+                    if front != file_id {
+                        to_evict.push(front);
+                    }
+                }
+            }
+        }
+        // Drop `open_lru` lock before acquiring any slot lock to avoid lock inversion.
+        let mut busy = Vec::new();
+        for evict_id in to_evict {
+            if let Some(slot) = self.slots.get(evict_id) {
+                if let Ok(mut wguard) = slot.fd.try_write() {
+                    *wguard = None;
+                } else {
+                    busy.push(evict_id);
+                }
+            }
+        }
+        if !busy.is_empty() {
+            let mut lru = self.open_lru.lock().unwrap_or_else(|e| e.into_inner());
+            for id in busy {
+                if !lru.contains(&id) {
+                    lru.push_back(id);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn open_handle_count(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|s| s.fd.read().unwrap_or_else(|e| e.into_inner()).is_some())
+            .count()
     }
 
     fn init_from_entries(&mut self, entries: &[(&Path, bool)]) -> anyhow::Result<()> {
@@ -643,6 +698,10 @@ impl FlatFilesystemStorage {
             });
         }
         self.slots = slots;
+        self.open_lru
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         Ok(())
     }
 }
@@ -709,9 +768,16 @@ impl TorrentStorage for FlatFilesystemStorage {
             buf.fill(0);
             return Ok(());
         }
-        let guard = slot.open_for_read()?;
-        let file = guard.as_ref().context("file closed")?;
-        file_pread_exact(file, offset, buf)
+        for _ in 0..4 {
+            let (guard, was_closed) = slot.open_for_read()?;
+            if was_closed {
+                self.touch_open_lru(file_id);
+            }
+            if let Some(file) = guard.as_ref() {
+                return file_pread_exact(file, offset, buf);
+            }
+        }
+        anyhow::bail!("file closed")
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
@@ -719,9 +785,16 @@ impl TorrentStorage for FlatFilesystemStorage {
         if slot.is_padding {
             return Ok(());
         }
-        let guard = slot.open_for_write(self.preallocate)?;
-        let file = guard.as_ref().context("file closed")?;
-        file_pwrite_all(file, offset, buf)
+        for _ in 0..4 {
+            let (guard, was_closed) = slot.open_for_write(self.preallocate)?;
+            if was_closed {
+                self.touch_open_lru(file_id);
+            }
+            if let Some(file) = guard.as_ref() {
+                return file_pwrite_all(file, offset, buf);
+            }
+        }
+        anyhow::bail!("file closed")
     }
 
     fn pwrite_all_vectored(
@@ -739,21 +812,28 @@ impl TorrentStorage for FlatFilesystemStorage {
         if slot.is_padding {
             return Ok(total);
         }
-        let guard = slot.open_for_write(self.preallocate)?;
-        let file = guard.as_ref().context("file closed")?;
-        if total <= 32768 {
-            let mut stack_buf = [0u8; 32768];
-            let b0 = bufs[0].len();
-            stack_buf[..b0].copy_from_slice(&bufs[0]);
-            stack_buf[b0..total].copy_from_slice(&bufs[1]);
-            file_pwrite_all(file, offset, &stack_buf[..total])?;
-        } else {
-            let mut heap_buf = Vec::with_capacity(total);
-            heap_buf.extend_from_slice(&bufs[0]);
-            heap_buf.extend_from_slice(&bufs[1]);
-            file_pwrite_all(file, offset, &heap_buf)?;
+        for _ in 0..4 {
+            let (guard, was_closed) = slot.open_for_write(self.preallocate)?;
+            if was_closed {
+                self.touch_open_lru(file_id);
+            }
+            if let Some(file) = guard.as_ref() {
+                if total <= 32768 {
+                    let mut stack_buf = [0u8; 32768];
+                    let b0 = bufs[0].len();
+                    stack_buf[..b0].copy_from_slice(&bufs[0]);
+                    stack_buf[b0..total].copy_from_slice(&bufs[1]);
+                    file_pwrite_all(file, offset, &stack_buf[..total])?;
+                } else {
+                    let mut heap_buf = Vec::with_capacity(total);
+                    heap_buf.extend_from_slice(&bufs[0]);
+                    heap_buf.extend_from_slice(&bufs[1]);
+                    file_pwrite_all(file, offset, &heap_buf)?;
+                }
+                return Ok(total);
+            }
         }
-        Ok(total)
+        anyhow::bail!("file closed")
     }
 
     fn remove_file(&self, file_id: usize, filename: &Path) -> anyhow::Result<()> {
@@ -762,6 +842,11 @@ impl TorrentStorage for FlatFilesystemStorage {
                 return Ok(());
             }
             let _ = slot.fd.write().unwrap_or_else(|e| e.into_inner()).take();
+            if let Ok(mut lru) = self.open_lru.lock() {
+                if let Some(pos) = lru.iter().position(|&id| id == file_id) {
+                    lru.remove(pos);
+                }
+            }
             slot.full_path.clone()
         } else {
             let raw = filename.to_string_lossy();
@@ -825,19 +910,39 @@ impl TorrentStorage for FlatFilesystemStorage {
                 return Ok(());
             }
         }
-        let guard = slot.open_for_write(self.preallocate)?;
-        let file = guard.as_ref().context("file closed")?;
-        file.set_len(length)?;
-        Ok(())
+        for _ in 0..4 {
+            let (guard, was_closed) = slot.open_for_write(self.preallocate)?;
+            if was_closed {
+                self.touch_open_lru(file_id);
+            }
+            if let Some(file) = guard.as_ref() {
+                file.set_len(length)?;
+                return Ok(());
+            }
+        }
+        anyhow::bail!("file closed")
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
+        let taken_slots: Vec<FlatFileSlot> =
+            self.slots.iter().map(FlatFileSlot::take_slot).collect();
+        let preserved_lru = {
+            let mut lru = self.open_lru.lock().unwrap_or_else(|e| e.into_inner());
+            let mut next = std::mem::take(&mut *lru);
+            next.retain(|&id| {
+                taken_slots
+                    .get(id)
+                    .is_some_and(|s| s.fd.read().unwrap_or_else(|e| e.into_inner()).is_some())
+            });
+            next
+        };
         Ok(Box::new(Self {
             output_folder: self.output_folder.clone(),
             flatten_files: self.flatten_files,
             custom_paths: self.custom_paths.clone(),
             preallocate: self.preallocate,
-            slots: self.slots.iter().map(FlatFileSlot::take_slot).collect(),
+            slots: taken_slots,
+            open_lru: Mutex::new(preserved_lru),
         }))
     }
 }
@@ -1196,5 +1301,53 @@ mod tests {
 
         drop(store);
         let _ = std::fs::remove_dir_all(&root_tmp);
+    }
+
+    #[test]
+    fn lru_caps_open_file_handles_at_64() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_lru_cap_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_tmp);
+        std::fs::create_dir_all(&base_tmp).unwrap();
+
+        let mut store = FlatFilesystemStorage::new_with_options(
+            base_tmp.clone(),
+            false,
+            HashMap::new(),
+            false,
+        );
+        let rels: Vec<PathBuf> = (0..100)
+            .map(|i| PathBuf::from(format!("rom_{i:03}.bin")))
+            .collect();
+        let entries: Vec<(&Path, bool)> = rels.iter().map(|p| (p.as_path(), false)).collect();
+        store.init_from_entries(&entries).unwrap();
+
+        for i in 0..100 {
+            let payload = format!("payload-{i:03}");
+            store.pwrite_all(i, 0, payload.as_bytes()).unwrap();
+            assert!(
+                store.open_handle_count() <= MAX_OPEN_FILES_PER_TORRENT,
+                "open handle count exceeded cap after write {i}"
+            );
+        }
+        assert_eq!(store.open_handle_count(), MAX_OPEN_FILES_PER_TORRENT);
+
+        // Earlier files (evicted from the 64-slot cache) re-open cleanly for reads.
+        for i in 0..100 {
+            let expected = format!("payload-{i:03}");
+            let mut buf = vec![0u8; expected.len()];
+            store.pread_exact(i, 0, &mut buf).unwrap();
+            assert_eq!(buf, expected.as_bytes());
+            assert!(
+                store.open_handle_count() <= MAX_OPEN_FILES_PER_TORRENT,
+                "open handle count exceeded cap after read {i}"
+            );
+        }
+        assert_eq!(store.open_handle_count(), MAX_OPEN_FILES_PER_TORRENT);
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&base_tmp);
     }
 }

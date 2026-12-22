@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 2.3.0</title>
+  <title>STORM TORRENT 2.3.1</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
@@ -896,18 +896,34 @@
       .stats-cat-row {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 6px;
+        min-width: 0;
       }
       .stats-cat-meta {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         justify-content: space-between;
+        gap: 12px;
+        min-width: 0;
         font-size: 12px;
+      }
+      .stats-cat-meta > strong {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: left;
+      }
+      .stats-cat-meta > span {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        text-align: right;
       }
       .stats-cat-track {
         height: 7px;
         border-radius: 999px;
-        background: var(--surface-2);
+        background: rgba(148, 163, 184, 0.20);
         overflow: hidden;
       }
       .stats-cat-fill {
@@ -1044,7 +1060,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 2.3.0</span>
+        <span class="title-text" id="titleText">STORM TORRENT 2.3.1</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1062,7 +1078,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">2.3.0</span>
+          <span id="updatePillText">2.3.1</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -2900,7 +2916,7 @@
                 </select>
               </div>
               <div class="form-row">
-                <label class="form-label" data-i18n="perf_write_cache">Размер кэша записи на диск (в мегабайтах)</label>
+                <label class="form-label" data-i18n="perf_write_cache">Глобальный кэш записи (МБ)</label>
                 <select class="storm-select" id="setWriteCacheMib">
                   <option value="0">0</option>
                   <option value="32">32</option>
@@ -2908,6 +2924,15 @@
                   <option value="128">128</option>
                   <option value="256">256</option>
                   <option value="512">512</option>
+                </select>
+              </div>
+              <div class="form-row" style="grid-column: 1 / -1;">
+                <label class="form-label" data-i18n="perf_encryption_mode">Шифрование протокола (MSE/PE)</label>
+                <select class="storm-select" id="setEncryptionMode">
+                  <option value="prefer" data-i18n="perf_enc_prefer">Предпочитать шифрование (рекомендуется)</option>
+                  <option value="allow" data-i18n="perf_enc_allow">Разрешать шифрование</option>
+                  <option value="require" data-i18n="perf_enc_require">Требовать шифрование</option>
+                  <option value="disable" data-i18n="perf_enc_disable">Отключить шифрование</option>
                 </select>
               </div>
             </div>
@@ -3303,7 +3328,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.3.0</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.3.1</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -3497,7 +3522,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.3.0"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.3.1"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>

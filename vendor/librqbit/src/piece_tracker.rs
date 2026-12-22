@@ -184,8 +184,11 @@ impl PieceTracker {
         P: Fn(ValidPieceIndex) -> bool,
         S: Fn(ValidPieceIndex) -> bool,
     {
-        let my_avg = req.peer_avg_time?;
-        let min_elapsed = Duration::from_secs_f64(my_avg.as_secs_f64() * threshold);
+        const BRAND_NEW_PEER_STEAL_STALLED_AFTER: Duration = Duration::from_secs(25);
+        let (min_elapsed, strict_gt) = match req.peer_avg_time {
+            Some(my_avg) => (Duration::from_secs_f64(my_avg.as_secs_f64() * threshold), false),
+            None => (BRAND_NEW_PEER_STEAL_STALLED_AFTER, true),
+        };
 
         // Find the slowest piece from another peer that exceeds threshold
         // and that the stealing peer actually has (can download)
@@ -195,7 +198,13 @@ impl PieceTracker {
             .filter(|(_, info)| info.peer != req.peer)
             .filter(|(p, _)| (req.peer_has_piece)(**p))
             .map(|(p, info)| (*p, info.peer, info.started.elapsed()))
-            .filter(|(_, _, elapsed)| *elapsed >= min_elapsed)
+            .filter(|(_, _, elapsed)| {
+                if strict_gt {
+                    *elapsed > min_elapsed
+                } else {
+                    *elapsed >= min_elapsed
+                }
+            })
             .max_by_key(|(_, _, elapsed)| *elapsed)?;
 
         // Check can_steal (e.g., per_piece_lock)

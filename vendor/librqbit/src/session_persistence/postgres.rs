@@ -100,7 +100,7 @@ impl SessionPersistenceStore for PostgresSessionStorage {
             .metadata
             .load()
             .as_ref()
-            .map(|i| i.torrent_bytes.clone())
+            .map(|i| i.torrent_bytes())
             .unwrap_or_default();
         let q = "INSERT INTO torrents (id, info_hash, torrent_bytes, trackers, output_folder, only_files, is_paused)
         VALUES($1, $2, $3, $4, $5, $6, $7)

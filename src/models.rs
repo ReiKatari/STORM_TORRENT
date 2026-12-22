@@ -154,7 +154,11 @@ fn default_max_request_window() -> usize {
 }
 
 fn default_write_cache_mib() -> usize {
-    128
+    64
+}
+
+fn default_encryption_mode() -> String {
+    "prefer".to_string()
 }
 
 fn default_auto_task_snapshot_interval_hours() -> u32 {
@@ -404,6 +408,8 @@ pub struct AppSettings {
     pub max_request_window: usize,
     #[serde(default = "default_write_cache_mib")]
     pub write_cache_mib: usize,
+    #[serde(default = "default_encryption_mode")]
+    pub encryption_mode: String,
     #[serde(default)]
     pub auto_task_snapshot_enabled: bool,
     #[serde(default)]
@@ -563,6 +569,7 @@ impl Default for AppSettings {
             default_rom_exclude_bios: default_true(),
             max_request_window: default_max_request_window(),
             write_cache_mib: default_write_cache_mib(),
+            encryption_mode: default_encryption_mode(),
             auto_task_snapshot_enabled: false,
             auto_task_snapshot_dir: String::new(),
             auto_task_snapshot_interval_hours: default_auto_task_snapshot_interval_hours(),

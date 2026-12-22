@@ -73,6 +73,7 @@ use tracing::{Instrument, debug, debug_span, error, info, trace, warn};
 use tracker_comms::{TrackerComms, UdpTrackerClient};
 
 pub const SUPPORTED_SCHEMES: [&str; 3] = ["http:", "https:", "magnet:"];
+const DEFAULT_GLOBAL_PIECE_WRITE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 pub type TorrentId = usize;
 
@@ -136,6 +137,7 @@ pub struct Session {
 
     // Limits and throttling
     pub(crate) concurrent_initialize_semaphore: Arc<tokio::sync::Semaphore>,
+    pub(crate) global_peer_semaphore: Arc<tokio::sync::Semaphore>,
     pub ratelimits: Limits,
 
     pub blocklist: IpRanges,
@@ -150,7 +152,9 @@ pub struct Session {
     _disable_upload: bool,
     pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
-    pub piece_write_cache_bytes: Option<usize>,
+    pub(crate) piece_write_cache_bytes: Arc<AtomicUsize>,
+    pub(crate) piece_write_cache_limit: usize,
+    pub(crate) encryption_mode: crate::mse::EncryptionMode,
     client_name_and_version: String,
 }
 
@@ -488,9 +492,12 @@ pub struct SessionOptions {
     /// peer extended handshakes. Defaults to "rqbit X.Y.Z".
     pub client_name_and_version: Option<String>,
 
-    /// Maximum RAM in bytes for the per-torrent piece write cache.
-    /// Defaults to 128 MiB when None; Some(0) disables the RAM cache.
+    /// Maximum RAM in bytes for the global shared piece write cache across all torrents.
+    /// Defaults to 64 MiB when None; Some(0) disables the RAM cache.
     pub piece_write_cache_bytes: Option<usize>,
+
+    /// MSE/PE protocol encryption mode. Defaults to Prefer when None.
+    pub encryption_mode: Option<crate::mse::EncryptionMode>,
 }
 
 impl Default for SessionOptions {
@@ -520,6 +527,7 @@ impl Default for SessionOptions {
             ipv4_only: false,
             client_name_and_version: None,
             piece_write_cache_bytes: None,
+            encryption_mode: None,
         }
     }
 }
@@ -645,11 +653,18 @@ impl Session {
             } else {
                 None
             };
-            let peer_opts = opts
+            let encryption_mode = opts.encryption_mode.unwrap_or_default();
+            let piece_write_cache_limit = opts
+                .piece_write_cache_bytes
+                .unwrap_or(DEFAULT_GLOBAL_PIECE_WRITE_CACHE_BYTES);
+            let mut peer_opts = opts
                 .connect
                 .as_ref()
                 .and_then(|p| p.peer_opts)
                 .unwrap_or_default();
+            if peer_opts.encryption_mode == crate::mse::EncryptionMode::default() {
+                peer_opts.encryption_mode = encryption_mode;
+            }
 
             async fn persistence_factory(
                 opts: &SessionOptions,
@@ -812,13 +827,16 @@ impl Session {
                 concurrent_initialize_semaphore: Arc::new(tokio::sync::Semaphore::new(
                     opts.concurrent_init_limit.unwrap_or(3),
                 )),
+                global_peer_semaphore: Arc::new(tokio::sync::Semaphore::new(500)),
                 udp_tracker_client,
                 ratelimits: Limits::new(opts.ratelimits),
                 ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,
                 peer_limit: opts.peer_limit,
-                piece_write_cache_bytes: opts.piece_write_cache_bytes,
+                piece_write_cache_bytes: Arc::new(AtomicUsize::new(0)),
+                piece_write_cache_limit,
+                encryption_mode,
                 client_name_and_version,
 
                 #[cfg(feature = "disable-upload")]
@@ -919,7 +937,7 @@ impl Session {
         self: Arc<Self>,
         addr: SocketAddr,
         kind: ConnectionKind,
-        mut reader: BoxAsyncReadVectored,
+        reader: BoxAsyncReadVectored,
         writer: BoxAsyncWrite,
     ) -> anyhow::Result<(Arc<TorrentStateLive>, CheckedIncomingConnection)> {
         let rwtimeout = self
@@ -942,6 +960,34 @@ impl Session {
                 .fetch_add(1, Ordering::Relaxed);
             bail!("Incoming ip {incoming_ip} is not in allowlist");
         }
+
+        let (mut reader, writer) = if matches!(kind, ConnectionKind::Tcp) {
+            let active_hashes: Vec<Id20> = self
+                .db
+                .read()
+                .torrents
+                .values()
+                .map(|t| t.info_hash())
+                .collect();
+            let res = crate::mse::accept_incoming_stream(
+                reader,
+                writer,
+                self.encryption_mode,
+                rwtimeout,
+                &active_hashes,
+            )
+            .await
+            .context("error in incoming MSE/PE handshake")?;
+            trace!(
+                ?addr,
+                is_encrypted = res.is_encrypted,
+                matched_info_hash = ?res.matched_info_hash,
+                "incoming stream accepted"
+            );
+            (res.read, res.write)
+        } else {
+            (reader, writer)
+        };
 
         let mut read_buf = ReadBuf::new();
         let h = read_buf
@@ -1055,6 +1101,11 @@ impl Session {
             max_request_window: other
                 .max_request_window
                 .or(self.peer_opts.max_request_window),
+            encryption_mode: if other.encryption_mode != crate::mse::EncryptionMode::default() {
+                other.encryption_mode
+            } else {
+                self.peer_opts.encryption_mode
+            },
         }
     }
 
@@ -1316,13 +1367,14 @@ impl Session {
         };
 
         if opts.list_only {
+            let torrent_bytes = metadata.torrent_bytes();
             return Ok(AddTorrentResponse::ListOnly(ListOnlyResponse {
                 info_hash,
                 info: metadata.info,
                 only_files,
                 output_folder,
                 seen_peers,
-                torrent_bytes: metadata.torrent_bytes,
+                torrent_bytes,
             }));
         }
 
@@ -1376,7 +1428,9 @@ impl Session {
                     ratelimits: opts.ratelimits,
                     initial_peers: opts.initial_peers.clone().unwrap_or_default(),
                     peer_limit: opts.peer_limit.or(self.peer_limit),
-                    piece_write_cache_bytes: self.piece_write_cache_bytes,
+                    piece_write_cache_bytes: Some(self.piece_write_cache_limit),
+                    piece_write_cache_shared: Some(self.piece_write_cache_bytes.clone()),
+                    encryption_mode: Some(self.encryption_mode),
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },
@@ -1409,11 +1463,17 @@ impl Session {
             (handle, metadata)
         };
 
-        if let Some(p) = self.persistence.as_ref()
-            && let Err(e) = p.store(id, &managed_torrent).await
-        {
-            self.db.write().torrents.remove(&id);
-            return Err(e);
+        if let Some(p) = self.persistence.as_ref() {
+            if let Err(e) = p.store(id, &managed_torrent).await {
+                self.db.write().torrents.remove(&id);
+                return Err(e);
+            }
+            if let Some(m) = managed_torrent.metadata.load().as_ref() {
+                m.clear_torrent_bytes();
+                if m.info.info().private || opts.paused {
+                    m.clear_info_bytes();
+                }
+            }
         }
 
         let _e = managed_torrent.shared.span.clone().entered();

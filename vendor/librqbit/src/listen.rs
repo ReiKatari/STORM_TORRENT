@@ -87,6 +87,8 @@ impl ListenerOptions {
         utp_opts.dont_wait_for_lastack = true;
         utp_opts.disable_nagle = true;
         utp_opts.max_live_vsocks = std::num::NonZeroUsize::new(256);
+        utp_opts.vsock_rx_bufsize_bytes = std::num::NonZeroUsize::new(256 * 1024);
+        utp_opts.vsock_tx_bufsize_bytes_max = std::num::NonZeroUsize::new(256 * 1024);
 
         let mut listen_addr = if self.ipv4_only {
             if self.listen_addr.is_ipv6() && self.listen_addr.ip().is_unspecified() {

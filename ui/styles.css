@@ -6600,7 +6600,7 @@ body.theme-day .rss-badge-dl {
 /* 8. Lifetime Statistics Modal (.stats-modal) */
 #statsModal .modal-card,
 .stats-modal {
-  width: min(1160px, 95vw);
+  width: min(1420px, calc(100vw - 32px));
   max-height: calc(100vh - 30px);
 }
 
@@ -6659,16 +6659,40 @@ body.theme-day #statsDailyChart {
 }
 
 .stats-cat-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 180px) minmax(100px, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.stats-cat-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.stats-cat-meta > strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.stats-cat-meta > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .stats-cat-bar-track {
@@ -7508,7 +7532,7 @@ body.theme-day .stats-status-bar {
 .stats-top-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   padding: 8px 10px;
   border-radius: 9px;
@@ -7527,11 +7551,27 @@ body.theme-day .stats-status-bar {
   border-color: var(--border-strong);
 }
 
-.stats-top-row > span:first-child {
+.stats-top-rank {
+  flex: 0 0 24px;
+  text-align: left;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-top-name {
+  flex: 1 1 auto;
   min-width: 0;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.stats-top-val {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-align: right;
+  margin-left: auto;
 }
 
 /* RSS Recommendations Grid & Cards */
