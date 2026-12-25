@@ -42,7 +42,7 @@ public sealed class VolumetricButton : Button
     {
         var g = pevent.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? (IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+        g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme));
 
         int offset = _pressed ? 2 : (_hover ? -1 : 0);
         Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -111,8 +111,8 @@ public sealed class StormCheckBox : CheckBox
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         AutoSize = false;
-        Height = 34;
-        Width = 382;
+        Height = 26;
+        Width = 784;
         UseMnemonic = false;
         Cursor = Cursors.Hand;
     }
@@ -125,7 +125,7 @@ public sealed class StormCheckBox : CheckBox
     {
         var g = pevent.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? (IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+        g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme));
 
         int boxSize = 16;
         int by = (Height - boxSize) / 2;
@@ -1029,10 +1029,26 @@ public sealed class InstallerForm : Form
         return path;
     }
 
+    public static Color ResolveOpaqueBackColor(Control? ctrl, bool isDayTheme)
+    {
+        for (var c = ctrl; c != null; c = c.Parent)
+        {
+            if (c.BackColor.A == 255)
+                return c.BackColor;
+        }
+        return isDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24);
+    }
+
     private void InitializeComponent()
     {
         this.Text = AppDisplayName;
-        this.ClientSize = new Size(840, 580);
+        const int BaseOptionCount = 5;
+        const int OptionStartY = 192;
+        const int OptionHeight = 26;
+        const int OptionStepY = 28;
+        const int OptionCount = 7; // 5 standard STORM options + 2 STORM TORRENT unique options
+        int extraH = Math.Max(0, OptionCount - BaseOptionCount) * OptionStepY;
+        this.ClientSize = new Size(840, 580 + extraH);
         this.StartPosition = FormStartPosition.CenterScreen;
         this.FormBorderStyle = FormBorderStyle.FixedDialog;
         this.MaximizeBox = false;
@@ -1057,7 +1073,7 @@ public sealed class InstallerForm : Form
         {
             Location = new Point(20, 18),
             Size = new Size(56, 56),
-            BackColor = Color.Transparent
+            BackColor = Color.FromArgb(20, 16, 38)
         };
         picLogo.Paint += PicLogo_Paint;
         headerPanel.Controls.Add(picLogo);
@@ -1130,8 +1146,8 @@ public sealed class InstallerForm : Form
         bodyPanel = new Panel
         {
             Location = new Point(22, 102),
-            Size = new Size(796, 408),
-            BackColor = Color.Transparent
+            Size = new Size(796, 408 + extraH),
+            BackColor = Color.FromArgb(13, 11, 24)
         };
 
         lblModeTitle = new Label
@@ -1211,22 +1227,30 @@ public sealed class InstallerForm : Form
         };
         bodyPanel.Controls.Add(lblOptionsTitle);
 
-        // 7 checkboxes arranged cleanly in a 2-column grid (Zero overlap/clipping across all 16 languages)
-        chkDesktop = new StormCheckBox { Checked = true, Location = new Point(8, 192), Size = new Size(382, 34) };
-        chkStartMenu = new StormCheckBox { Checked = true, Location = new Point(406, 192), Size = new Size(386, 34) };
-        chkFirewall = new StormCheckBox { Checked = true, Location = new Point(8, 228), Size = new Size(382, 34) };
-        chkLongPaths = new StormCheckBox { Checked = true, Location = new Point(406, 228), Size = new Size(386, 34) };
-        chkAssociate = new StormCheckBox { Checked = true, Location = new Point(8, 264), Size = new Size(382, 34) };
-        chkInstallCert = new StormCheckBox { Checked = true, Location = new Point(406, 264), Size = new Size(386, 34) };
-        chkRunAfter = new StormCheckBox { Checked = true, Location = new Point(8, 300), Size = new Size(784, 28) };
-        bodyPanel.Controls.AddRange(new Control[]
+        // Single vertical column (STORM Law 62): 5 standard options first, unique app options appended strictly below
+        chkDesktop = new StormCheckBox { Checked = true };
+        chkStartMenu = new StormCheckBox { Checked = true };
+        chkFirewall = new StormCheckBox { Checked = true };
+        chkInstallCert = new StormCheckBox { Checked = true };
+        chkRunAfter = new StormCheckBox { Checked = true };
+        chkLongPaths = new StormCheckBox { Checked = true };
+        chkAssociate = new StormCheckBox { Checked = true };
+        StormCheckBox[] allOptions = new[]
         {
-            chkDesktop, chkStartMenu, chkFirewall, chkLongPaths, chkAssociate, chkInstallCert, chkRunAfter
-        });
+            chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter,
+            chkLongPaths, chkAssociate
+        };
+        for (int i = 0; i < allOptions.Length; i++)
+        {
+            allOptions[i].Location = new Point(8, OptionStartY + i * OptionStepY);
+            allOptions[i].Size = new Size(784, OptionHeight);
+            allOptions[i].BackColor = Color.FromArgb(13, 11, 24);
+            bodyPanel.Controls.Add(allOptions[i]);
+        }
 
         progressBar = new ProgressBar
         {
-            Location = new Point(4, 340),
+            Location = new Point(4, 340 + extraH),
             Size = new Size(788, 14),
             Style = ProgressBarStyle.Continuous,
             Value = 0,
@@ -1237,7 +1261,7 @@ public sealed class InstallerForm : Form
         lblStatus = new Label
         {
             Text = "",
-            Location = new Point(4, 360),
+            Location = new Point(4, 360 + extraH),
             Size = new Size(788, 26),
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
             UseMnemonic = false,
@@ -1326,23 +1350,11 @@ public sealed class InstallerForm : Form
         btnCancel.Text = isCompleted ? lp.CloseBtn : lp.Cancel;
         btnInstall.Text = isCompleted ? lp.DoneBtn : lp.Install;
 
-        // Mirror layout for RTL languages (ar, ur)
+        // Mirror layout for RTL languages (ar, ur); checkboxes stay in 1 full-width vertical column
         if (lp.Rtl)
         {
             btnBrowse.Location = new Point(4, 105);
             txtInstallPath.Location = new Point(136, 107);
-            chkDesktop.Location = new Point(406, 192);
-            chkDesktop.Size = new Size(386, 34);
-            chkStartMenu.Location = new Point(8, 192);
-            chkStartMenu.Size = new Size(382, 34);
-            chkFirewall.Location = new Point(406, 228);
-            chkFirewall.Size = new Size(386, 34);
-            chkLongPaths.Location = new Point(8, 228);
-            chkLongPaths.Size = new Size(382, 34);
-            chkAssociate.Location = new Point(406, 264);
-            chkAssociate.Size = new Size(386, 34);
-            chkInstallCert.Location = new Point(8, 264);
-            chkInstallCert.Size = new Size(382, 34);
             btnInstall.Location = new Point(22, 13);
             btnCancel.Location = new Point(194, 13);
         }
@@ -1350,18 +1362,6 @@ public sealed class InstallerForm : Form
         {
             txtInstallPath.Location = new Point(4, 107);
             btnBrowse.Location = new Point(668, 105);
-            chkDesktop.Location = new Point(8, 192);
-            chkDesktop.Size = new Size(382, 34);
-            chkStartMenu.Location = new Point(406, 192);
-            chkStartMenu.Size = new Size(386, 34);
-            chkFirewall.Location = new Point(8, 228);
-            chkFirewall.Size = new Size(382, 34);
-            chkLongPaths.Location = new Point(406, 228);
-            chkLongPaths.Size = new Size(386, 34);
-            chkAssociate.Location = new Point(8, 264);
-            chkAssociate.Size = new Size(382, 34);
-            chkInstallCert.Location = new Point(406, 264);
-            chkInstallCert.Size = new Size(386, 34);
             btnCancel.Location = new Point(516, 13);
             btnInstall.Location = new Point(658, 13);
         }
@@ -1401,14 +1401,26 @@ public sealed class InstallerForm : Form
         };
 
         this.BackColor = bg;
+        bodyPanel.BackColor = bg;
         headerPanel.BackColor = hdr;
+        picLogo.BackColor = hdr;
         bottomPanel.BackColor = hdr;
         lblTitle.ForeColor = fg;
         lblModeTitle.ForeColor = fg;
+        lblModeTitle.BackColor = bg;
         lblPathTitle.ForeColor = fg;
+        lblPathTitle.BackColor = bg;
         lblOptionsTitle.ForeColor = fg;
+        lblOptionsTitle.BackColor = bg;
+        lblDropHint.BackColor = bg;
+        lblStatus.BackColor = bg;
         rbStandard.ForeColor = fg;
+        rbStandard.BackColor = bg;
         rbPortable.ForeColor = fg;
+        rbPortable.BackColor = bg;
+        btnBrowse.BackColor = bg;
+        btnCancel.BackColor = hdr;
+        btnInstall.BackColor = hdr;
         lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
         lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
         txtInstallPath.BackColor = inputBg;
@@ -1425,12 +1437,14 @@ public sealed class InstallerForm : Form
             cmb.Invalidate();
         }
 
-        foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkLongPaths, chkAssociate, chkInstallCert, chkRunAfter })
+        foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssociate })
         {
             cb.IsDayTheme = isDayTheme;
+            cb.BackColor = bg;
             cb.ForeColor = fg;
             cb.Invalidate();
         }
+        bodyPanel.Invalidate();
 
         if (isCompleted)
             lblStatus.ForeColor = isDayTheme ? Color.FromArgb(4, 120, 87) : Color.FromArgb(52, 211, 153);
