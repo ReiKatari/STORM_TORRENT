@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use storm_torrent_core::{
-    discovery, engine, flat_storage, models, network_guard, storage, taskbar, tasks_snapshot,
-    tray, updater, web, win_features,
+    discovery, embedded_fonts, engine, flat_storage, models, network_guard, storage, taskbar,
+    tasks_snapshot, tray, updater, web, win_features,
 };
 
 use std::cell::RefCell;
@@ -469,12 +469,14 @@ fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
 
 impl AppController {
     fn lang(&self) -> String {
-        self.engine
+        let raw = self
+            .engine
             .settings
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .language
-            .clone()
+            .clone();
+        storage::resolve_effective_language(&raw)
     }
 
     fn push_state(&self) {
@@ -1639,15 +1641,34 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     .or_insert_with(|| Value::Bool(cur.default_rom_exclude_pirate));
                 obj.entry("default_rom_exclude_bios".to_string())
                     .or_insert_with(|| Value::Bool(cur.default_rom_exclude_bios));
+                obj.entry("font_default_v2_migrated".to_string())
+                    .or_insert_with(|| Value::Bool(cur.font_default_v2_migrated));
+                obj.entry("skipped_update_version".to_string())
+                    .or_insert_with(|| serde_json::to_value(cur.skipped_update_version).unwrap_or(Value::Null));
             }
-            if let Ok(mut new_settings) = serde_json::from_value::<AppSettings>(payload) {
-                new_settings.floating_widget_size =
-                    win_features::normalize_widget_size_mode(&new_settings.floating_widget_size)
-                        .to_string();
-                crate::engine::normalize_add_default_settings(&mut new_settings);
-                if let Err(err) = apply_settings_update(ctrl, new_settings) {
-                    ctrl.send_toast("error", format!("{err:#}"));
+            match serde_json::from_value::<AppSettings>(payload) {
+                Ok(mut new_settings) => {
+                    new_settings.floating_widget_size =
+                        win_features::normalize_widget_size_mode(&new_settings.floating_widget_size)
+                            .to_string();
+                    crate::engine::normalize_add_default_settings(&mut new_settings);
+                    if let Err(err) = apply_settings_update(ctrl, new_settings) {
+                        ctrl.send_toast("error", format!("{err:#}"));
+                    }
                 }
+                Err(err) => {
+                    ctrl.send_toast("error", format!("Invalid settings: {err}"));
+                }
+            }
+        }
+        "open_data_dir" => {
+            let _ = open::that(storage::app_data_dir());
+        }
+        "reset_settings" => {
+            let mut defaults = AppSettings::default();
+            defaults.download_dir = storage::default_download_dir().to_string_lossy().to_string();
+            if let Err(err) = apply_settings_update(ctrl, defaults) {
+                ctrl.send_toast("error", format!("{err:#}"));
             }
         }
         "export_settings" => {
@@ -3353,6 +3374,20 @@ fn build_webview_with_retry(
             .with_custom_protocol("storm".to_string(), move |_id, request| {
                 let path = request.uri().path();
                 let (mime, body): (&str, Vec<u8>) = match path {
+                    "/fonts.css" => (
+                        "text/css; charset=utf-8",
+                        embedded_fonts::UI_FONTS_CSS.as_bytes().to_vec(),
+                    ),
+                    p if p.starts_with("/fonts/") => {
+                        if let Some(bytes) = embedded_fonts::get_font(p) {
+                            ("font/woff2", bytes.to_vec())
+                        } else {
+                            return Response::builder()
+                                .status(404)
+                                .body(Vec::new().into())
+                                .unwrap_or_else(|_| Response::new(Vec::new().into()));
+                        }
+                    }
                     "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
                     "/i18n.js" => (
                         "application/javascript; charset=utf-8",
@@ -3518,7 +3553,7 @@ fn main() {
     let tray_shutdown_engine = Arc::clone(&engine);
     let tray_shutdown_flushed = Arc::clone(&shutdown_flushed);
     let tray = Arc::new(tray::spawn_tray(
-        &settings.language,
+        &storage::resolve_effective_language(&settings.language),
         &settings.theme,
         &settings.accent,
         move |action| {

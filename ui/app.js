@@ -7,17 +7,28 @@
   const LANGS = window.STORM_LANGS || [];
   const MULTI_SCRIPT_FALLBACK = '"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Nastaliq Urdu", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif';
   const FONT_STACKS = {
-    "Inter": `"Inter", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Plus Jakarta Sans": `"Plus Jakarta Sans", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Geist": `"Geist", "Inter", ${MULTI_SCRIPT_FALLBACK}`,
-    "Manrope": `"Manrope", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Outfit": `"Outfit", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Montserrat": `"Montserrat", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Rubik": `"Rubik", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Orbitron": `"Orbitron", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "JetBrains Mono": `"JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace`,
-    "Cascadia Code": `"Cascadia Code", "JetBrains Mono", Consolas, "Noto Sans Mono CJK SC", monospace`
+    "Century Gothic": `"Century Gothic", "Trebuchet MS", ${MULTI_SCRIPT_FALLBACK}`,
+    "Inter": `"Inter", "Segoe UI", ${MULTI_SCRIPT_FALLBACK}`,
+    "Plus Jakarta Sans": `"Plus Jakarta Sans", "Bahnschrift", ${MULTI_SCRIPT_FALLBACK}`,
+    "Geist": `"Geist", "Calibri", ${MULTI_SCRIPT_FALLBACK}`,
+    "Manrope": `"Manrope", "Corbel", ${MULTI_SCRIPT_FALLBACK}`,
+    "Outfit": `"Outfit", "Candara", ${MULTI_SCRIPT_FALLBACK}`,
+    "Montserrat": `"Montserrat", "Trebuchet MS", ${MULTI_SCRIPT_FALLBACK}`,
+    "Rubik": `"Rubik", "Verdana", ${MULTI_SCRIPT_FALLBACK}`,
+    "Rajdhani": `"Rajdhani", "Franklin Gothic Medium", ${MULTI_SCRIPT_FALLBACK}`,
+    "JetBrains Mono": `"JetBrains Mono", "Consolas", "Noto Sans Mono CJK SC", monospace`,
+    "Cascadia Code": `"Cascadia Code", "Cascadia Mono", "Courier New", "Noto Sans Mono CJK SC", monospace`
   };
+  const previewHover = { theme: null, accent: null, font: null };
+  function accentForegroundColor(hex) {
+    return String(hex || "").toUpperCase() === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  }
+  function normalizeFontId(raw) {
+    const t = String(raw || "").trim();
+    if (!t) return "Century Gothic";
+    if (t.toLowerCase() === "orbitron") return "Rajdhani";
+    return FONT_STACKS[t] ? t : "Century Gothic";
+  }
   const modalOpenStack = [];
   let manualUpdateCheck = false;
   let settingsResizeTimer = null;
@@ -844,15 +855,34 @@
     return String(l || "").trim() || "en";
   }
 
+  function detectOsLangFromState() {
+    const osRaw = (appState && appState.os_language) || (typeof navigator !== "undefined" ? navigator.language : "en") || "en";
+    return normalizeLang(osRaw);
+  }
+
   function detectDefaultLang() {
+    if (appState && appState.os_language) {
+      return normalizeLang(appState.os_language);
+    }
     if (typeof window.STORM_DETECT_OS_LANG === "function") {
       return window.STORM_DETECT_OS_LANG();
     }
     return normalizeLang(navigator.language || "en");
   }
 
+  function effectiveLang() {
+    const raw = (appState && appState.settings && appState.settings.language) || "auto";
+    if (String(raw).trim().toLowerCase() === "auto") {
+      return detectOsLangFromState();
+    }
+    return normalizeLang(raw);
+  }
+
   function currentLang() {
-    const raw = (appState && appState.settings && appState.settings.language) || window.STORM_CURRENT_LANG || detectDefaultLang();
+    if (appState && appState.settings && appState.settings.language) {
+      return effectiveLang();
+    }
+    const raw = window.STORM_CURRENT_LANG || detectDefaultLang();
     return normalizeLang(raw);
   }
 
@@ -1040,18 +1070,40 @@
     return `${rem}${uS}`;
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
   function formatTime(unixSecs) {
     if (!unixSecs) return "-";
     const d = new Date(unixSecs * 1000);
     if (Number.isNaN(d.getTime())) return "-";
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const lang = currentLang();
+    if (lang === "ru" || lang === "be" || lang === "uk" || lang === "de") {
+      return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    }
+    try {
+      return new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(d);
+    } catch (_) {
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
   }
 
   function formatDateTime(unixSecs) {
     if (!unixSecs) return "-";
     const d = new Date(unixSecs * 1000);
     if (Number.isNaN(d.getTime())) return "-";
-    return d.toLocaleString();
+    const lang = currentLang();
+    if (lang === "ru" || lang === "be" || lang === "uk" || lang === "de") {
+      return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
+    try {
+      return new Intl.DateTimeFormat(lang, {
+        year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+      }).format(d);
+    } catch (_) {
+      return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
   }
 
   function formatDuration(secs) {
@@ -1330,26 +1382,17 @@
   const popupHomeMap = new WeakMap();
   let activeCenteredPopup = null;
 
-  function ensurePopupHead(el, titleText, onClose) {
+  function ensurePopupHead(el, titleText, onClose, iconHtml) {
     let head = el.querySelector(":scope > .storm-popup-head");
     if (!head) {
       head = document.createElement("div");
       head.className = "storm-popup-head";
-      head.innerHTML = `<span class="storm-popup-title"></span>
-        <button class="storm-sq-btn storm-sq-close" type="button" aria-label="${escapeHtml(trEx("close_btn", "Close"))}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>`;
+      head.innerHTML = `<span class="storm-popup-title"></span>`;
       el.insertBefore(head, el.firstChild);
     }
     const tEl = head.querySelector(".storm-popup-title");
-    if (tEl) tEl.textContent = titleText || trEx("select_option_title", "Select Option");
-    const cBtn = head.querySelector(".storm-sq-close");
-    if (cBtn) {
-      cBtn.setAttribute("aria-label", trEx("close_btn", "Close"));
-      cBtn.onclick = (ev) => {
-        ev.stopPropagation();
-        if (typeof onClose === "function") onClose();
-      };
+    if (tEl) {
+      tEl.innerHTML = `${iconHtml || ""}<span>${escapeHtml(titleText || trEx("select_option_title", "Select Option"))}</span>`;
     }
   }
 
@@ -1398,7 +1441,9 @@
       document.body.appendChild(backdrop);
     }
     if (!skipHeader) {
-      ensurePopupHead(el, titleText, () => closeCenteredPopupElement(el));
+      const icoHtml = (typeof titleText === "object" && titleText) ? titleText.iconHtml : "";
+      const txtVal = (typeof titleText === "object" && titleText) ? titleText.text : titleText;
+      ensurePopupHead(el, txtVal, () => closeCenteredPopupElement(el), icoHtml);
     }
     document.body.appendChild(el);
     el.style.left = "";
@@ -1497,11 +1542,18 @@
       }
     }
 
+    function getLabelIconHtml() {
+      const row = selectEl.closest(".form-row, .add-v2-field, .detail-cat-inline, .add-rom-controls, .toolbar-group");
+      const lbl = row ? row.querySelector("label, .form-label, .add-v2-label") : null;
+      const svg = lbl ? lbl.querySelector("svg.storm-ico") : null;
+      return svg ? svg.outerHTML : "";
+    }
+
     function getPopupTitle() {
       const row = selectEl.closest(".form-row, .add-v2-field, .detail-cat-inline, .add-rom-controls, .toolbar-group");
       const lbl = row ? row.querySelector("label, .form-label, .add-v2-label") : null;
-      if (lbl && lbl.textContent.trim()) return lbl.textContent.trim();
-      return selectEl.getAttribute("aria-label") || selectEl.title || trEx("select_option_title", "Select Option");
+      const text = (lbl && lbl.textContent.trim()) || selectEl.getAttribute("aria-label") || selectEl.title || trEx("select_option_title", "Select Option");
+      return { text, iconHtml: getLabelIconHtml() };
     }
 
     function open() {
@@ -1537,7 +1589,13 @@
       const options = Array.from(selectEl.options || []);
       const curVal = selectEl.value;
       const activeOpt = options.find((o) => o.value === curVal) || options[0];
-      valSpan.textContent = activeOpt ? activeOpt.textContent : "";
+      const leadIco = getLabelIconHtml();
+      const activeText = activeOpt ? activeOpt.textContent : "";
+      if (leadIco) {
+        valSpan.innerHTML = `<span class="storm-dd-value-wrap">${leadIco}<span>${escapeHtml(activeText)}</span></span>`;
+      } else {
+        valSpan.textContent = activeText;
+      }
 
       menu.innerHTML = "";
       options.forEach((opt) => {
@@ -1556,15 +1614,8 @@
         lbl.style.textOverflow = "ellipsis";
         lbl.style.whiteSpace = "nowrap";
 
-        const chk = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        chk.setAttribute("viewBox", "0 0 16 16");
-        chk.setAttribute("fill", "none");
-        chk.setAttribute("stroke", "currentColor");
-        chk.setAttribute("stroke-width", "2.2");
-        chk.setAttribute("stroke-linecap", "round");
-        chk.setAttribute("stroke-linejoin", "round");
-        chk.classList.add("storm-dd-check");
-        chk.innerHTML = '<path d="M3.5 8.5l3 3 6-6.5"/>';
+        const chk = document.createElement("span");
+        chk.className = "ss-mark";
 
         item.appendChild(lbl);
         item.appendChild(chk);
@@ -1877,8 +1928,9 @@
 
   function clampModalCardToViewport(card) {
     if (!card) return;
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
+    const sc = cachedUiScale || 1;
+    const vw = (window.innerWidth || 1280) / sc;
+    const vh = (window.innerHeight || 800) / sc;
     const isSettings = !!card.closest("#settingsModal");
     const pad = isSettings ? 24 : 32;
     const minW = isSettings
@@ -1941,8 +1993,9 @@
     card.style.margin = "";
     card.style.transform = "";
 
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
+    const sc = cachedUiScale || 1;
+    const vw = (window.innerWidth || 1280) / sc;
+    const vh = (window.innerHeight || 800) / sc;
     const isSettings = backdropId === "settingsModal";
     const pad = isSettings ? 24 : 32;
     const minW = isSettings
@@ -2032,11 +2085,12 @@
           const origTop = rect.top;
 
           function onMove(ev) {
-            const dx = ev.clientX - startX;
-            const dy = ev.clientY - startY;
-            const minLeft = 120 - rect.width;
-            const maxLeft = window.innerWidth - 120;
-            const maxTop = window.innerHeight - 56;
+            const sc = cachedUiScale || 1;
+            const dx = (ev.clientX - startX) / sc;
+            const dy = (ev.clientY - startY) / sc;
+            const minLeft = 120 - rect.width / sc;
+            const maxLeft = window.innerWidth / sc - 120;
+            const maxTop = window.innerHeight / sc - 56;
             const nextLeft = Math.max(minLeft, Math.min(maxLeft, origLeft + dx));
             const nextTop = Math.max(8, Math.min(maxTop, origTop + dy));
             card.style.left = `${Math.round(nextLeft)}px`;
@@ -2079,31 +2133,38 @@
           let didResize = false;
 
           function onMove(ev) {
-            const dx = ev.clientX - startX;
-            const dy = ev.clientY - startY;
+            const sc = cachedUiScale || 1;
+            const dx = (ev.clientX - startX) / sc;
+            const dy = (ev.clientY - startY) / sc;
+            const rLeft = rect.left / sc;
+            const rTop = rect.top / sc;
+            const rRight = rect.right / sc;
+            const rBottom = rect.bottom / sc;
+            const rW = rect.width / sc;
+            const rH = rect.height / sc;
             if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didResize = true;
-            let newW = rect.width;
-            let newH = rect.height;
-            let newLeft = rect.left;
-            let newTop = rect.top;
+            let newW = rW;
+            let newH = rH;
+            let newLeft = rLeft;
+            let newTop = rTop;
 
             if (dir.includes("e")) {
-              const maxW = window.innerWidth - rect.left - 8;
-              newW = Math.max(minW, Math.min(maxW, rect.width + dx));
+              const maxW = window.innerWidth / sc - rLeft - 8;
+              newW = Math.max(minW, Math.min(maxW, rW + dx));
             }
             if (dir.includes("w")) {
-              const maxLeft = rect.right - minW;
-              newLeft = Math.max(8, Math.min(maxLeft, rect.left + dx));
-              newW = rect.right - newLeft;
+              const maxLeft = rRight - minW;
+              newLeft = Math.max(8, Math.min(maxLeft, rLeft + dx));
+              newW = rRight - newLeft;
             }
             if (dir.includes("s")) {
-              const maxH = window.innerHeight - rect.top - 8;
-              newH = Math.max(minH, Math.min(maxH, rect.height + dy));
+              const maxH = window.innerHeight / sc - rTop - 8;
+              newH = Math.max(minH, Math.min(maxH, rH + dy));
             }
             if (dir.includes("n")) {
-              const maxTop = rect.bottom - minH;
-              newTop = Math.max(8, Math.min(maxTop, rect.top + dy));
-              newH = rect.bottom - newTop;
+              const maxTop = rBottom - minH;
+              newTop = Math.max(8, Math.min(maxTop, rTop + dy));
+              newH = rBottom - newTop;
             }
 
             card.style.left = `${Math.round(newLeft)}px`;
@@ -2834,9 +2895,11 @@
     const accent = settings.accent || "#8B5CF6";
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
+    document.documentElement.style.setProperty("--accent-fg", accentForegroundColor(accent));
 
-    const fontEntry = FONTS.find((f) => f.id === settings.font) || FONTS[0];
-    const resolvedFont = fontEntry ? (FONT_STACKS[fontEntry.id] || fontEntry.family) : "Segoe UI, sans-serif";
+    const activeFontId = normalizeFontId(settings.font);
+    const fontEntry = FONTS.find((f) => f.id === activeFontId) || FONTS[0];
+    const resolvedFont = fontEntry ? (FONT_STACKS[fontEntry.id] || fontEntry.family) : '"Century Gothic", "Segoe UI", sans-serif';
     if (fontEntry) {
       document.documentElement.style.setProperty("--font-family", resolvedFont);
     }
@@ -2859,7 +2922,8 @@
       document.documentElement.style.setProperty("--sidebar-width", `${sw}px`);
     }
 
-    const normLang = normalizeLang(settings.language || detectDefaultLang());
+    const rawLang = settings.language || "auto";
+    const normLang = String(rawLang).trim().toLowerCase() === "auto" ? detectOsLangFromState() : normalizeLang(rawLang);
     window.STORM_CURRENT_LANG = normLang;
     document.documentElement.lang = normLang;
     document.documentElement.dir = (normLang === "ar" || normLang === "ur") ? "rtl" : "ltr";
@@ -2912,6 +2976,8 @@
     if (addFilterInp) addFilterInp.placeholder = tr("filter_files_placeholder");
     const detFilterInp = document.getElementById("detailFileFilterInput");
     if (detFilterInp) detFilterInp.placeholder = tr("filter_files_placeholder");
+    const ipBlInp = document.getElementById("setIpBlocklistUrl");
+    if (ipBlInp) ipBlInp.placeholder = tr("ip_blocklist_placeholder", ipBlInp.placeholder);
     const sideNewTagInp = document.getElementById("inpSidebarNewTag");
     if (sideNewTagInp) sideNewTagInp.placeholder = tr("new_tag_placeholder");
     const snapSearchInp = document.getElementById("snapTaskSearch");
@@ -3200,7 +3266,7 @@
     const merged = Object.assign({}, appState.settings, patch);
     appState.settings = merged;
     applyAppearance(merged);
-    if (patch && patch.language && patch.language !== prevLang) {
+    if (patch && patch.language !== undefined && patch.language !== prevLang) {
       translateStaticUi(true);
     }
     sendIpc("update_settings", merged);
@@ -3266,7 +3332,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "2.4.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -5340,7 +5406,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "2.4.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5530,16 +5596,108 @@
     if (msgEl) msgEl.textContent = r.message || "";
   }
 
+  function applyAppearancePreview() {
+    const preview = document.getElementById("appearancePreview");
+    if (!preview || !appState || !appState.settings) return;
+    const s = appState.settings;
+    const themeId = previewHover.theme || s.theme || "midnight";
+    const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    if (!themeObj) return;
+    const accentHex = String(previewHover.accent || s.accent || "#8B5CF6").toUpperCase();
+    const fontId = normalizeFontId(previewHover.font || s.font);
+    const fontObj = FONTS.find((f) => f.id === fontId) || FONTS[0];
+
+    preview.setAttribute("data-preview-theme", themeObj.id);
+    preview.style.setProperty("--prev-bg", themeObj.bg || "#0d0b18");
+    preview.style.setProperty("--prev-bg-2", themeObj.bg2 || "#141026");
+    preview.style.setProperty("--prev-surface", themeObj.surface || "#191330");
+    preview.style.setProperty("--prev-surface-2", themeObj.surface2 || "rgba(38, 30, 70, 0.78)");
+    preview.style.setProperty("--prev-text", themeObj.text || "#f8fafc");
+    preview.style.setProperty("--prev-muted", themeObj.muted || "#b5a9d8");
+    preview.style.setProperty("--prev-border", themeObj.border || "rgba(139, 92, 246, 0.30)");
+    preview.style.setProperty("--prev-accent", accentHex);
+    preview.style.setProperty("--prev-accent-rgb", hexToRgbTuple(accentHex));
+    preview.style.setProperty("--prev-accent-fg", accentForegroundColor(accentHex));
+    preview.style.setProperty("--prev-font", FONT_STACKS[fontObj.id] || fontObj.family);
+
+    const fontSample = document.getElementById("previewFontSample");
+    if (fontSample) fontSample.textContent = fontObj.name || fontObj.id;
+
+    const badge = document.getElementById("previewStateBadge");
+    if (badge) {
+      const isHover = !!(previewHover.theme || previewHover.accent || previewHover.font);
+      const statePrefix = tr(isHover ? "preview_hover_badge" : "preview_active_badge");
+      badge.classList.toggle("is-hovering", isHover);
+      badge.textContent = `${statePrefix}: ${themeObj.name} - ${accentHex} - ${fontObj.name || fontObj.id}`;
+    }
+  }
+
+  function renderAboutAndSystem() {
+    if (!appState) return;
+    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
+    const aboutVer = document.getElementById("aboutVersion");
+    if (aboutVer) aboutVer.textContent = ver;
+    const badgeVer = document.getElementById("badgeSystemVersion");
+    if (badgeVer) badgeVer.textContent = `STORM TORRENT ${ver}`;
+
+    const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
+    const dataDir = appState.data_dir || "-";
+    const torrentsCount = Array.isArray(appState.torrents) ? appState.torrents.length : 0;
+
+    const sysLine = document.getElementById("sysDataDirLine");
+    if (sysLine) {
+      sysLine.innerHTML = `${escapeHtml(tr("sys_data_dir"))}: <code>${escapeHtml(dataDir)}</code>`;
+    }
+
+    const sysCard = document.getElementById("aboutSysCard");
+    if (sysCard) {
+      sysCard.innerHTML = `
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_version"))}</span><span class="about-sys-val tabular">${escapeHtml(ver)}</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><span class="about-sys-val">Windows x64</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><span class="about-sys-val">Rust + librqbit + WebView2</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><span class="about-sys-val">${escapeHtml(modeLabel)}</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><span class="about-sys-val">Windows DPAPI + .bak</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_torrents_count"))}</span><span class="about-sys-val tabular">${torrentsCount}</span></div>
+        <div class="about-sys-row span-2"><span class="about-sys-lbl">${escapeHtml(tr("sys_data_dir"))}</span><span class="about-sys-val mono">${escapeHtml(dataDir)}</span></div>`;
+    }
+  }
+
+  function renderStatusBar() {
+    if (!appState) return;
+    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
+    const sbBrand = document.getElementById("sbBrand");
+    if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
+
+    const total = Array.isArray(appState.torrents) ? appState.torrents.length : 0;
+    const active = Array.isArray(appState.torrents) ? appState.torrents.filter((t) => (t.dl_bps || 0) > 0 || (t.up_bps || 0) > 0).length : 0;
+    const sbSummary = document.getElementById("sbSummary");
+    if (sbSummary) {
+      sbSummary.textContent = `${tr("footer_torrents")}: ${total} (${active}) - DL ${formatSpeed(appState.total_dl_bps || 0)} - UL ${formatSpeed(appState.total_up_bps || 0)}`;
+    }
+
+    const sbTel = document.getElementById("sbTelemetry");
+    if (sbTel) {
+      const sys = appState.system || {};
+      const ram = formatBytes(sys.process_memory_bytes || 0);
+      const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
+      sbTel.innerHTML = `${escapeHtml(tr("footer_ram"))}: <strong>${escapeHtml(ram)}</strong> <span class="sb-sep">|</span> DHT: <strong>${appState.dht_nodes || 0}</strong> <span class="sb-sep">|</span> ${escapeHtml(modeLabel)}`;
+    }
+  }
+
   function renderSettingsModal() {
     if (!appState) return;
     const s = appState.settings || {};
 
-    // Language select
+    // Language select (auto OS default + 16 canonical endonyms)
     const langSel = document.getElementById("setLang");
-    if (langSel.options.length === 0) {
-      langSel.innerHTML = LANGS.map((l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName)}</option>`).join("");
-    }
-    langSel.value = s.language || "ru";
+    const autoBase = tr("lang_auto_os");
+    const osCode = detectOsLangFromState();
+    const osPack = LANGS.find((l) => l.code === osCode);
+    const autoLabel = osPack ? `${autoBase} - ${osPack.nativeName}` : autoBase;
+    langSel.innerHTML = [`<option value="auto">${escapeHtml(autoLabel)}</option>`]
+      .concat(LANGS.map((l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName)}</option>`))
+      .join("");
+    langSel.value = s.language || "auto";
     document.getElementById("setScale").value = s.ui_scale || "auto";
     document.getElementById("setViewMode").value = s.view_mode || "cards";
     document.getElementById("setUiDensity").value = s.ui_density || "comfortable";
@@ -5558,15 +5716,25 @@
       return `<button class="accent-dot ${act ? "active" : ""}" data-set-accent="${escapeHtml(a.hex)}" type="button" style="background:${escapeHtml(a.hex)};" title="${escapeHtml(a.name)}"></button>`;
     }).join("");
 
-    // 10 Fonts
+    // 11 Fonts (Century Gothic default)
+    const activeFontId = normalizeFontId(s.font);
     document.getElementById("fontPills").innerHTML = FONTS.map((f) => {
-      const act = (s.font || "Inter") === f.id;
+      const act = activeFontId === f.id;
       const fam = FONT_STACKS[f.id] || f.family;
       return `<button class="font-pill ${act ? "active" : ""}" data-set-font="${escapeHtml(f.id)}" type="button" style="font-family:${escapeHtml(fam)};">${escapeHtml(f.name)}</button>`;
     }).join("");
 
+    applyAppearancePreview();
+    renderAboutAndSystem();
+
     // Downloads tab
     document.getElementById("setDownloadDir").value = s.download_dir || "";
+    const setUseTempEl = document.getElementById("setUseTempDir");
+    if (setUseTempEl) setUseTempEl.checked = !!s.use_temp_dir;
+    const setTempDirEl = document.getElementById("setTempDir");
+    if (setTempDirEl) setTempDirEl.value = s.temp_dir || "";
+    const setPreallocEl = document.getElementById("setPreallocate");
+    if (setPreallocEl) setPreallocEl.checked = !!s.preallocate;
     document.getElementById("setWatchDir").value = s.watch_dir || "";
     document.getElementById("setWatchEnabled").checked = !!s.watch_enabled;
     document.getElementById("setWatchDelete").checked = !!s.watch_delete_torrent;
@@ -5654,9 +5822,9 @@
 
     // Network tab
     document.getElementById("setListenPort").value = String(s.listen_port || 51413);
-    document.getElementById("setMaxPeers").value = String(s.max_peers_per_torrent || 128);
+    document.getElementById("setMaxPeers").value = String(s.max_peers_per_torrent || 256);
     const reqWinSel = document.getElementById("setMaxRequestWindow");
-    if (reqWinSel) reqWinSel.value = String(s.max_request_window || 256);
+    if (reqWinSel) reqWinSel.value = String(s.max_request_window || 512);
     const wCacheSel = document.getElementById("setWriteCacheMib");
     if (wCacheSel) wCacheSel.value = String(s.write_cache_mib ?? 64);
     const encSel = document.getElementById("setEncryptionMode");
@@ -5730,13 +5898,13 @@
     const autoSnapEn = document.getElementById("setAutoSnapEnabled");
     if (autoSnapEn) autoSnapEn.checked = !!s.auto_task_snapshot_enabled;
     const autoSnapOnExit = document.getElementById("setAutoSnapOnExit");
-    if (autoSnapOnExit) autoSnapOnExit.checked = !!s.auto_task_snapshot_on_exit;
+    if (autoSnapOnExit) autoSnapOnExit.checked = s.auto_task_snapshot_on_exit !== false;
     const autoSnapDir = document.getElementById("setAutoSnapDir");
     if (autoSnapDir) autoSnapDir.value = s.auto_task_snapshot_dir || "";
     const autoSnapHours = document.getElementById("setAutoSnapIntervalHours");
-    if (autoSnapHours) autoSnapHours.value = String(s.auto_task_snapshot_interval_hours ?? 12);
+    if (autoSnapHours) autoSnapHours.value = String(s.auto_task_snapshot_interval_hours ?? 24);
     const autoSnapKeep = document.getElementById("setAutoSnapKeep");
-    if (autoSnapKeep) autoSnapKeep.value = String(s.auto_task_snapshot_keep ?? 10);
+    if (autoSnapKeep) autoSnapKeep.value = String(s.auto_task_snapshot_keep ?? 5);
 
     updateSettingsLiveIndicators();
     syncAllDropdowns();
@@ -5759,7 +5927,8 @@
       network: "stabNetwork",
       mobile: "stabMobile",
       minerva: "stabMinerva",
-      system: "stabSystem"
+      system: "stabSystem",
+      about: "stabAbout"
     };
     document.querySelectorAll(".settings-panel").forEach((p) => {
       p.classList.toggle("active", p.id === tabIdMap[activeSettingsTab]);
@@ -8108,7 +8277,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "2.4.0").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.0.2").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -8233,6 +8402,7 @@
       const skipBtn = document.getElementById("mSkipVer");
       if (skipBtn) skipBtn.onclick = () => {
         try { localStorage.setItem("storm_skipped_ver", newVer); } catch (_) {}
+        updateSettingsPatch({ skipped_update_version: newVer });
         closeModalAnimated("updateModal");
       };
       const relBtn = document.getElementById("mOpenRelPage");
@@ -8343,6 +8513,7 @@
     try { applyAppearance(appState.settings); } catch (err) { console.error("[STORM UI] applyAppearance:", err); }
     try { translateStaticUi(false); } catch (err) { console.error("[STORM UI] translateStaticUi:", err); }
     try { renderHeaderAndKpis(); } catch (err) { console.error("[STORM UI] renderHeaderAndKpis:", err); }
+    try { renderStatusBar(); } catch (err) { console.error("[STORM UI] renderStatusBar:", err); }
     try { renderSidebar(); } catch (err) { console.error("[STORM UI] renderSidebar:", err); }
     try { renderToolbarState(); } catch (err) { console.error("[STORM UI] renderToolbarState:", err); }
     try { renderTorrentsList(); } catch (err) { console.error("[STORM UI] renderTorrentsList:", err); }
@@ -8879,6 +9050,10 @@
     } else if (target === "set_watch_dir") {
       document.getElementById("setWatchDir").value = path;
       updateSettingsPatch({ watch_dir: path });
+    } else if (target === "set_temp_dir") {
+      const tempInp = document.getElementById("setTempDir");
+      if (tempInp) tempInp.value = path;
+      updateSettingsPatch({ temp_dir: path });
     } else if (target === "auto_task_snapshot_dir" || target === "snapshot_dir") {
       window.__stormSnapshotDirPicked(path);
     } else if (target === "cat_save_path") {
@@ -10980,18 +11155,61 @@
     if (btn) openSettingsModal(btn.getAttribute("data-settings-tab") || btn.getAttribute("data-stab"));
   });
 
-  document.getElementById("themeChips").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-set-theme]");
-    if (btn) updateSettingsPatch({ theme: btn.getAttribute("data-set-theme") });
-  });
-  document.getElementById("accentDots").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-set-accent]");
-    if (btn) updateSettingsPatch({ accent: btn.getAttribute("data-set-accent") });
-  });
-  document.getElementById("fontPills").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-set-font]");
-    if (btn) updateSettingsPatch({ font: btn.getAttribute("data-set-font") });
-  });
+  (() => {
+    const tc = document.getElementById("themeChips");
+    tc.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-set-theme]");
+      if (btn) {
+        previewHover.theme = null;
+        updateSettingsPatch({ theme: btn.getAttribute("data-set-theme") });
+      }
+    });
+    const setThemeHover = (e) => {
+      const btn = e.target.closest("[data-set-theme]");
+      previewHover.theme = btn ? btn.getAttribute("data-set-theme") : null;
+      applyAppearancePreview();
+    };
+    tc.addEventListener("pointerover", setThemeHover);
+    tc.addEventListener("focusin", setThemeHover);
+    tc.addEventListener("pointerleave", () => { previewHover.theme = null; applyAppearancePreview(); });
+    tc.addEventListener("focusout", () => { previewHover.theme = null; applyAppearancePreview(); });
+
+    const ad = document.getElementById("accentDots");
+    ad.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-set-accent]");
+      if (btn) {
+        previewHover.accent = null;
+        updateSettingsPatch({ accent: btn.getAttribute("data-set-accent") });
+      }
+    });
+    const setAccHover = (e) => {
+      const btn = e.target.closest("[data-set-accent]");
+      previewHover.accent = btn ? btn.getAttribute("data-set-accent") : null;
+      applyAppearancePreview();
+    };
+    ad.addEventListener("pointerover", setAccHover);
+    ad.addEventListener("focusin", setAccHover);
+    ad.addEventListener("pointerleave", () => { previewHover.accent = null; applyAppearancePreview(); });
+    ad.addEventListener("focusout", () => { previewHover.accent = null; applyAppearancePreview(); });
+
+    const fp = document.getElementById("fontPills");
+    fp.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-set-font]");
+      if (btn) {
+        previewHover.font = null;
+        updateSettingsPatch({ font: btn.getAttribute("data-set-font") });
+      }
+    });
+    const setFontHover = (e) => {
+      const btn = e.target.closest("[data-set-font]");
+      previewHover.font = btn ? btn.getAttribute("data-set-font") : null;
+      applyAppearancePreview();
+    };
+    fp.addEventListener("pointerover", setFontHover);
+    fp.addEventListener("focusin", setFontHover);
+    fp.addEventListener("pointerleave", () => { previewHover.font = null; applyAppearancePreview(); });
+    fp.addEventListener("focusout", () => { previewHover.font = null; applyAppearancePreview(); });
+  })();
 
   document.getElementById("setLang").addEventListener("change", (e) => updateSettingsPatch({ language: e.target.value }));
   document.getElementById("setScale").addEventListener("change", (e) => updateSettingsPatch({ ui_scale: e.target.value }));
@@ -11001,6 +11219,14 @@
 
   document.getElementById("btnBrowseDownloadDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_download_dir" }));
   document.getElementById("btnBrowseWatchDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_watch_dir" }));
+  const btnBrowseTemp = document.getElementById("btnBrowseTempDir");
+  if (btnBrowseTemp) btnBrowseTemp.addEventListener("click", () => sendIpc("browse_folder", { target: "set_temp_dir" }));
+  const setTempDirEl = document.getElementById("setTempDir");
+  if (setTempDirEl) setTempDirEl.addEventListener("change", (e) => updateSettingsPatch({ temp_dir: e.target.value.trim() }));
+  const setUseTempEl = document.getElementById("setUseTempDir");
+  if (setUseTempEl) setUseTempEl.addEventListener("change", (e) => updateSettingsPatch({ use_temp_dir: e.target.checked }));
+  const setPreallocEl = document.getElementById("setPreallocate");
+  if (setPreallocEl) setPreallocEl.addEventListener("change", (e) => updateSettingsPatch({ preallocate: e.target.checked }));
   document.getElementById("setDownloadDir").addEventListener("change", (e) => updateSettingsPatch({ download_dir: e.target.value.trim() }));
   document.getElementById("setWatchDir").addEventListener("change", (e) => updateSettingsPatch({ watch_dir: e.target.value.trim() }));
   document.getElementById("setWatchEnabled").addEventListener("change", (e) => updateSettingsPatch({ watch_enabled: e.target.checked }));
@@ -11062,20 +11288,31 @@
   document.getElementById("setOnAllComplete").addEventListener("change", (e) => updateSettingsPatch({ on_all_complete_action: e.target.value }));
 
   // Speed & Queue
-  const numChange = (id, key, isFloat) => {
-    document.getElementById(id).addEventListener("change", (e) => {
-      const val = isFloat ? parseFloat(e.target.value) || 0 : parseInt(e.target.value, 10) || 0;
-      updateSettingsPatch({ [key]: Math.max(0, val) });
+  const numChange = (id, key, isFloat, minVal = 0, maxVal = null, isPort = false) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("change", (e) => {
+      const raw = isFloat ? parseFloat(e.target.value) : parseInt(e.target.value, 10);
+      let val = Number.isFinite(raw) ? raw : minVal;
+      let clamped = false;
+      if (val < minVal) { val = minVal; clamped = true; }
+      if (maxVal !== null && val > maxVal) { val = maxVal; clamped = true; }
+      e.target.value = String(val);
+      if (clamped && maxVal !== null) {
+        const tmpl = tr(isPort ? "invalid_port_range" : "invalid_number_range");
+        window.__stormToast("warn", tmpl.replace("{min}", String(minVal)).replace("{max}", String(maxVal)));
+      }
+      updateSettingsPatch({ [key]: val });
     });
   };
   numChange("setDlLimit", "dl_limit_kib");
   numChange("setUlLimit", "up_limit_kib");
   numChange("setAltDlLimit", "alt_dl_limit_kib");
   numChange("setAltUlLimit", "alt_up_limit_kib");
-  numChange("setSchedFromHour", "schedule_from_hour");
-  numChange("setSchedFromMin", "schedule_from_min");
-  numChange("setSchedToHour", "schedule_to_hour");
-  numChange("setSchedToMin", "schedule_to_min");
+  numChange("setSchedFromHour", "schedule_from_hour", false, 0, 23);
+  numChange("setSchedFromMin", "schedule_from_min", false, 0, 59);
+  numChange("setSchedToHour", "schedule_to_hour", false, 0, 23);
+  numChange("setSchedToMin", "schedule_to_min", false, 0, 59);
   numChange("setMaxActiveDl", "max_active_downloads");
   numChange("setMaxActiveUl", "max_active_uploads");
   numChange("setMaxActiveTotal", "max_active_torrents");
@@ -11166,11 +11403,11 @@
   document.getElementById("setPostCmdEnabled").addEventListener("change", (e) => updateSettingsPatch({ post_download_cmd_enabled: e.target.checked }));
   document.getElementById("setPostCmd").addEventListener("change", (e) => updateSettingsPatch({ post_download_cmd: e.target.value.trim() }));
   document.getElementById("setDiskGuardEnabled").addEventListener("change", (e) => updateSettingsPatch({ disk_guard_enabled: e.target.checked }));
-  numChange("setDiskGuardMinGb", "disk_guard_min_gb");
+  numChange("setDiskGuardMinGb", "disk_guard_min_gb", false, 1, 10000);
 
   // Network
-  numChange("setListenPort", "listen_port");
-  numChange("setMaxPeers", "max_peers_per_torrent");
+  numChange("setListenPort", "listen_port", false, 1, 65535, true);
+  numChange("setMaxPeers", "max_peers_per_torrent", false, 10, 2000);
   document.getElementById("setMaxRequestWindow").addEventListener("change", (e) => {
     const val = parseInt(e.target.value, 10) || 256;
     updateSettingsPatch({ max_request_window: val });
@@ -11217,12 +11454,20 @@
   document.getElementById("setProxyEnabled").addEventListener("change", (e) => updateSettingsPatch({ proxy_enabled: e.target.checked }));
   document.getElementById("setProxyType").addEventListener("change", (e) => updateSettingsPatch({ proxy_type: e.target.value || "socks5" }));
   document.getElementById("setProxyHost").addEventListener("change", (e) => updateSettingsPatch({ proxy_host: e.target.value.trim() }));
-  numChange("setProxyPort", "proxy_port");
+  numChange("setProxyPort", "proxy_port", false, 1, 65535, true);
   document.getElementById("setProxyUser").addEventListener("change", (e) => updateSettingsPatch({ proxy_username: e.target.value.trim() }));
   document.getElementById("setProxyPass").addEventListener("change", (e) => {
     const val = e.target.value;
     if (val) updateSettingsPatch({ proxy_password_enc: val, proxy_password_set: true });
   });
+  const btnClrProxy = document.getElementById("btnClearProxyPass");
+  if (btnClrProxy) {
+    btnClrProxy.addEventListener("click", () => {
+      const inp = document.getElementById("setProxyPass");
+      if (inp) { inp.value = ""; inp.placeholder = ""; }
+      updateSettingsPatch({ proxy_password_enc: "", proxy_password_set: false });
+    });
+  }
   document.getElementById("setIpBlocklistEnabled").addEventListener("change", (e) => updateSettingsPatch({ ip_blocklist_enabled: e.target.checked }));
   document.getElementById("setIpBlocklistUrl").addEventListener("change", (e) => updateSettingsPatch({ ip_blocklist_url: e.target.value.trim() }));
   document.getElementById("btnPickBlocklistFile").addEventListener("click", () => sendIpc("pick_blocklist_file", { target: "ip_blocklist_url" }));
@@ -11242,18 +11487,36 @@
     updateLanSecurityBadge();
   });
   document.getElementById("setWebBypassLocal").addEventListener("change", (e) => updateSettingsPatch({ web_bypass_localhost: e.target.checked }));
-  numChange("setWebPort", "web_port");
+  numChange("setWebPort", "web_port", false, 1024, 65535, true);
   document.getElementById("setWebUser").addEventListener("change", (e) => updateSettingsPatch({ web_username: e.target.value.trim() }));
   document.getElementById("setWebPass").addEventListener("change", (e) => {
     const val = e.target.value;
     if (val) updateSettingsPatch({ web_password: val, web_password_set: true });
     updateLanSecurityBadge();
   });
+  const btnClrWebPass = document.getElementById("btnClearWebPass");
+  if (btnClrWebPass) {
+    btnClrWebPass.addEventListener("click", () => {
+      const inp = document.getElementById("setWebPass");
+      if (inp) { inp.value = ""; inp.placeholder = ""; }
+      updateSettingsPatch({ web_password: "", web_password_set: false });
+      updateLanSecurityBadge();
+    });
+  }
   document.getElementById("setWebPin").addEventListener("change", (e) => {
     const val = e.target.value;
     if (val) updateSettingsPatch({ web_pin: val, web_pin_set: true });
     updateLanSecurityBadge();
   });
+  const btnClrWebPin = document.getElementById("btnClearWebPin");
+  if (btnClrWebPin) {
+    btnClrWebPin.addEventListener("click", () => {
+      const inp = document.getElementById("setWebPin");
+      if (inp) { inp.value = ""; inp.placeholder = ""; }
+      updateSettingsPatch({ web_pin: "", web_pin_set: false });
+      updateLanSecurityBadge();
+    });
+  }
   document.getElementById("btnGenerateWebPin").addEventListener("click", () => {
     const buf = new Uint32Array(1);
     window.crypto.getRandomValues(buf);
@@ -11433,6 +11696,26 @@
     });
   });
   document.getElementById("btnCheckUpdates").addEventListener("click", () => { manualUpdateCheck = true; sendIpc("check_updates", {}); });
+  const btnCheckUpdAbout = document.getElementById("btnCheckUpdatesAbout");
+  if (btnCheckUpdAbout) btnCheckUpdAbout.addEventListener("click", () => { manualUpdateCheck = true; sendIpc("check_updates", {}); });
+  const btnOpenData = document.getElementById("btnOpenDataDir");
+  if (btnOpenData) btnOpenData.addEventListener("click", () => sendIpc("open_data_dir", {}));
+  const btnResetSet = document.getElementById("btnResetSettings");
+  if (btnResetSet) btnResetSet.addEventListener("click", () => openModal("resetSettingsModal"));
+  const btnResetSetConf = document.getElementById("btnResetSettingsConfirm");
+  if (btnResetSetConf) {
+    btnResetSetConf.addEventListener("click", () => {
+      closeModalAnimated("resetSettingsModal");
+      sendIpc("reset_settings", {});
+      window.__stormToast("success", tr("reset_settings_done"));
+    });
+  }
+  document.querySelectorAll("[data-open-url]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const url = btn.getAttribute("data-open-url");
+      if (url) sendIpc("open_url", { url });
+    });
+  });
   document.getElementById("btnSystemPresetCategories").addEventListener("click", createHomeCategoriesPreset);
 
   document.getElementById("btnExportSettings").addEventListener("click", () => {
@@ -11442,7 +11725,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "2.4.0").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.2").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

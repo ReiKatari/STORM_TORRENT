@@ -1,7 +1,9 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/AppIcon.ico");
+    println!("cargo:rerun-if-changed=assets/fonts");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=ui");
+    println!("cargo:rerun-if-changed=ui/fonts.css");
 
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");

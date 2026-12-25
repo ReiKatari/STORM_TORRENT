@@ -2,256 +2,213 @@
   "use strict";
 
   const MOBILE_I18N = {
-    ru: {
-      login_subtitle: "Удалённое управление",
-      login_mode_pass: "Пароль",
-      login_mode_pin: "Быстрый PIN",
-      login_pin_label: "PIN-код доступа",
-      login_btn: "Войти",
-      login_failed: "Неверный логин, пароль или PIN",
-      logout_btn: "Выйти",
-      tab_torrents: "Торренты",
-      tab_stats: "Статистика",
-      stat_ram: "Память процесса",
-      choose_torrent_file: "Выбрать .torrent файл",
-      clear_file: "Очистить",
-      empty_mobile_desc: "Откройте вкладку «Добавить» для Magnet-ссылки или файла .torrent.",
-      stream_btn: "Смотреть",
-      download_btn: "Скачать",
-      no_files: "Метаданные ещё не получены",
-      no_trackers: "Трекеры отсутствуют",
-      no_peers: "Нет подключённых пиров",
-      conn_offline: "ОФФЛАЙН",
-      lifetime_stats_title: "Статистика за всё время",
-      stat_all_dl: "Всего загружено",
-      stat_all_ul: "Всего отдано",
-      stat_all_ratio: "Общий рейтинг",
-      stat_completed: "Завершено",
-      stat_peak_dl: "Пик загрузки",
-      stat_peak_ul: "Пик отдачи",
-      state_checking_pct: "Проверка: {pct}%",
-      state_forced_dl: "Принудительная загрузка",
-      state_forced_up: "Принудительная раздача"
+    de: {
+      login_subtitle: "Fernzugriff", login_mode_pass: "Passwort", login_mode_pin: "Schnell-PIN",
+      login_pin_label: "Zugangs-PIN", login_btn: "Anmelden", login_failed: "Ungültige Zugangsdaten",
+      logout_btn: "Abmelden", tab_torrents: "Torrents", tab_stats: "Statistik", stat_ram: "Prozess-RAM",
+      choose_torrent_file: ".torrent-Datei wählen", clear_file: "Leeren",
+      empty_mobile_desc: "Tippen Sie unten auf Hinzufügen für Magnet-Links oder .torrent-Dateien.",
+      stream_btn: "Stream", download_btn: "Laden", no_files: "Metadaten werden noch geladen",
+      no_trackers: "Keine Tracker", no_peers: "Keine verbundenen Peers", conn_offline: "OFFLINE",
+      lifetime_stats_title: "Gesamtstatistik", stat_all_dl: "Gesamt geladen", stat_all_ul: "Gesamt gesendet",
+      stat_all_ratio: "Gesamtratio", stat_completed: "Abgeschlossen", stat_peak_dl: "Spitze DL",
+      stat_peak_ul: "Spitze UL", state_checking_pct: "Prüfung: {pct}%",
+      state_forced_dl: "Erzwungener Download", state_forced_up: "Erzwungenes Seeding"
     },
     en: {
-      login_subtitle: "Remote Control Access",
-      login_mode_pass: "Password",
-      login_mode_pin: "Quick PIN",
-      login_pin_label: "Access PIN",
-      login_btn: "Sign In",
-      login_failed: "Invalid username, password, or PIN",
-      logout_btn: "Sign Out",
-      tab_torrents: "Torrents",
-      tab_stats: "Stats",
-      stat_ram: "Process RAM",
-      choose_torrent_file: "Choose .torrent file",
-      clear_file: "Clear",
+      login_subtitle: "Remote Control Access", login_mode_pass: "Password", login_mode_pin: "Quick PIN",
+      login_pin_label: "Access PIN", login_btn: "Sign In", login_failed: "Invalid username, password, or PIN",
+      logout_btn: "Sign Out", tab_torrents: "Torrents", tab_stats: "Stats", stat_ram: "Process RAM",
+      choose_torrent_file: "Choose .torrent file", clear_file: "Clear",
       empty_mobile_desc: "Tap Add below to paste a magnet link or upload a .torrent file.",
-      stream_btn: "Stream",
-      download_btn: "Download",
-      no_files: "Metadata is not resolved yet",
-      no_trackers: "No trackers",
-      no_peers: "No connected peers",
-      conn_offline: "OFFLINE",
-      lifetime_stats_title: "Lifetime Statistics",
-      stat_all_dl: "All-Time DL",
-      stat_all_ul: "All-Time UL",
-      stat_all_ratio: "Overall Ratio",
-      stat_completed: "Completed",
-      stat_peak_dl: "Peak DL",
-      stat_peak_ul: "Peak UL",
-      state_checking_pct: "Checking: {pct}%",
-      state_forced_dl: "Forced Download",
-      state_forced_up: "Forced Seeding"
-    },
-    de: {
-      login_subtitle: "Fernzugriff",
-      login_mode_pass: "Passwort",
-      login_mode_pin: "Schnell-PIN",
-      login_pin_label: "Zugangs-PIN",
-      login_btn: "Anmelden",
-      login_failed: "Ungültige Zugangsdaten",
-      logout_btn: "Abmelden",
-      tab_torrents: "Torrents",
-      tab_stats: "Statistik",
-      stat_ram: "Prozess-RAM",
-      choose_torrent_file: ".torrent-Datei wählen",
-      clear_file: "Leeren",
-      empty_mobile_desc: "Tippen Sie unten auf Hinzufügen für Magnet-Links oder .torrent-Dateien.",
-      stream_btn: "Stream",
-      download_btn: "Laden",
-      no_files: "Metadaten werden noch geladen",
-      no_trackers: "Keine Tracker",
-      no_peers: "Keine verbundenen Peers",
-      conn_offline: "OFFLINE"
-    },
-    fr: {
-      login_subtitle: "Contrôle à distance",
-      login_mode_pass: "Mot de passe",
-      login_mode_pin: "Code PIN",
-      login_pin_label: "Code PIN",
-      login_btn: "Connexion",
-      login_failed: "Identifiants invalides",
-      logout_btn: "Déconnexion",
-      tab_torrents: "Torrents",
-      tab_stats: "Stats",
-      stat_ram: "RAM du processus",
-      choose_torrent_file: "Choisir un fichier .torrent",
-      clear_file: "Effacer",
-      empty_mobile_desc: "Appuyez sur Ajouter pour coller un lien magnet ou un fichier .torrent.",
-      stream_btn: "Lire",
-      download_btn: "Télécharger",
-      no_files: "Métadonnées en attente",
-      no_trackers: "Aucun tracker",
-      no_peers: "Aucun pair connecté",
-      conn_offline: "HORS LIGNE"
+      stream_btn: "Stream", download_btn: "Download", no_files: "Metadata is not resolved yet",
+      no_trackers: "No trackers", no_peers: "No connected peers", conn_offline: "OFFLINE",
+      lifetime_stats_title: "Lifetime Statistics", stat_all_dl: "All-Time DL", stat_all_ul: "All-Time UL",
+      stat_all_ratio: "Overall Ratio", stat_completed: "Completed", stat_peak_dl: "Peak DL",
+      stat_peak_ul: "Peak UL", state_checking_pct: "Checking: {pct}%",
+      state_forced_dl: "Forced Download", state_forced_up: "Forced Seeding"
     },
     es: {
-      login_subtitle: "Control Remoto",
-      login_mode_pass: "Contraseña",
-      login_mode_pin: "PIN rápido",
-      login_pin_label: "PIN de acceso",
-      login_btn: "Iniciar sesión",
-      login_failed: "Credenciales incorrectas",
-      logout_btn: "Cerrar sesión",
-      tab_torrents: "Torrents",
-      tab_stats: "Estadísticas",
-      stat_ram: "RAM del proceso",
-      choose_torrent_file: "Elegir archivo .torrent",
-      clear_file: "Limpiar",
-      empty_mobile_desc: "Pulsa Añadir para pegar un enlace magnet o subir un .torrent.",
-      stream_btn: "Reproducir",
-      download_btn: "Descargar",
-      no_files: "Metadatos aún no resueltos",
-      no_trackers: "Sin rastreadores",
-      no_peers: "Sin pares conectados",
-      conn_offline: "DESCONECTADO"
+      login_subtitle: "Control Remoto", login_mode_pass: "Contraseña", login_mode_pin: "PIN rápido",
+      login_pin_label: "PIN de acceso", login_btn: "Iniciar sesión", login_failed: "Credenciales incorrectas",
+      logout_btn: "Cerrar sesión", tab_torrents: "Torrents", tab_stats: "Estadísticas", stat_ram: "RAM del proceso",
+      choose_torrent_file: "Elegir archivo .torrent", clear_file: "Limpiar",
+      empty_mobile_desc: "Toca Añadir abajo para pegar un enlace magnet o subir un archivo .torrent.",
+      stream_btn: "Reproducir", download_btn: "Descargar", no_files: "Metadatos pendientes",
+      no_trackers: "Sin rastreadores", no_peers: "Sin pares conectados", conn_offline: "DESCONECTADO",
+      lifetime_stats_title: "Estadísticas totales", stat_all_dl: "Total descargado", stat_all_ul: "Total subido",
+      stat_all_ratio: "Ratio global", stat_completed: "Completados", stat_peak_dl: "Pico DL",
+      stat_peak_ul: "Pico UL", state_checking_pct: "Comprobando: {pct}%",
+      state_forced_dl: "Descarga forzada", state_forced_up: "Siembra forzada"
+    },
+    fr: {
+      login_subtitle: "Contrôle à distance", login_mode_pass: "Mot de passe", login_mode_pin: "Code PIN",
+      login_pin_label: "Code PIN", login_btn: "Connexion", login_failed: "Identifiants invalides",
+      logout_btn: "Déconnexion", tab_torrents: "Torrents", tab_stats: "Stats", stat_ram: "RAM du processus",
+      choose_torrent_file: "Choisir un fichier .torrent", clear_file: "Effacer",
+      empty_mobile_desc: "Appuyez sur Ajouter pour coller un lien magnet ou un fichier .torrent.",
+      stream_btn: "Lire", download_btn: "Télécharger", no_files: "Métadonnées en attente",
+      no_trackers: "Aucun tracker", no_peers: "Aucun pair connecté", conn_offline: "HORS LIGNE",
+      lifetime_stats_title: "Statistiques globales", stat_all_dl: "Total téléchargé", stat_all_ul: "Total envoyé",
+      stat_all_ratio: "Ratio global", stat_completed: "Terminés", stat_peak_dl: "Pic DL",
+      stat_peak_ul: "Pic UL", state_checking_pct: "Vérification : {pct}%",
+      state_forced_dl: "Téléchargement forcé", state_forced_up: "Partage forcé"
     },
     it: {
-      login_subtitle: "Controllo Remoto",
-      login_mode_pass: "Password",
-      login_mode_pin: "PIN rapido",
-      login_pin_label: "PIN di accesso",
-      login_btn: "Accedi",
-      login_failed: "Credenziali non valide",
-      logout_btn: "Esci",
-      tab_torrents: "Torrent",
-      tab_stats: "Statistiche",
-      stat_ram: "RAM processo",
-      choose_torrent_file: "Scegli file .torrent",
-      clear_file: "Pulisci",
-      empty_mobile_desc: "Tocca Aggiungi per incollare un link magnet o caricare un .torrent.",
-      stream_btn: "Riproduci",
-      download_btn: "Scarica",
-      no_files: "Metadati non ancora pronti",
-      no_trackers: "Nessun tracker",
-      no_peers: "Nessun peer connesso",
-      conn_offline: "OFFLINE"
+      login_subtitle: "Controllo remoto", login_mode_pass: "Password", login_mode_pin: "PIN rapido",
+      login_pin_label: "PIN di accesso", login_btn: "Accedi", login_failed: "Credenziali non valide",
+      logout_btn: "Esci", tab_torrents: "Torrent", tab_stats: "Statistiche", stat_ram: "RAM processo",
+      choose_torrent_file: "Scegli file .torrent", clear_file: "Pulisci",
+      empty_mobile_desc: "Tocca Aggiungi per incollare un link magnet o caricare un file .torrent.",
+      stream_btn: "Stream", download_btn: "Scarica", no_files: "Metadati non ancora disponibili",
+      no_trackers: "Nessun tracker", no_peers: "Nessun peer connesso", conn_offline: "OFFLINE",
+      lifetime_stats_title: "Statistiche totali", stat_all_dl: "Totale scaricato", stat_all_ul: "Totale inviato",
+      stat_all_ratio: "Ratio globale", stat_completed: "Completati", stat_peak_dl: "Picco DL",
+      stat_peak_ul: "Picco UL", state_checking_pct: "Verifica: {pct}%",
+      state_forced_dl: "Download forzato", state_forced_up: "Condivisione forzata"
     },
-    pt: {
-      login_subtitle: "Controle Remoto",
-      login_mode_pass: "Senha",
-      login_mode_pin: "PIN rápido",
-      login_pin_label: "PIN de acesso",
-      login_btn: "Entrar",
-      login_failed: "Credenciais inválidas",
-      logout_btn: "Sair",
-      tab_torrents: "Torrents",
-      tab_stats: "Estatísticas",
-      stat_ram: "RAM do processo",
-      choose_torrent_file: "Escolher arquivo .torrent",
-      clear_file: "Limpar",
-      empty_mobile_desc: "Toque em Adicionar para colar um link magnet ou enviar um .torrent.",
-      stream_btn: "Transmitir",
-      download_btn: "Baixar",
-      no_files: "Metadados ainda não resolvidos",
-      no_trackers: "Sem rastreadores",
-      no_peers: "Sem pares conectados",
-      conn_offline: "OFFLINE"
+    "pt-BR": {
+      login_subtitle: "Acesso remoto", login_mode_pass: "Senha", login_mode_pin: "PIN rápido",
+      login_pin_label: "PIN de acesso", login_btn: "Entrar", login_failed: "Credenciais inválidas",
+      logout_btn: "Sair", tab_torrents: "Torrents", tab_stats: "Estatísticas", stat_ram: "RAM do processo",
+      choose_torrent_file: "Escolher arquivo .torrent", clear_file: "Limpar",
+      empty_mobile_desc: "Toque em Adicionar para colar um link magnet ou enviar um arquivo .torrent.",
+      stream_btn: "Assistir", download_btn: "Baixar", no_files: "Metadados ainda não obtidos",
+      no_trackers: "Sem rastreadores", no_peers: "Sem pares conectados", conn_offline: "OFFLINE",
+      lifetime_stats_title: "Estatísticas totais", stat_all_dl: "Total baixado", stat_all_ul: "Total enviado",
+      stat_all_ratio: "Taxa geral", stat_completed: "Concluídos", stat_peak_dl: "Pico DL",
+      stat_peak_ul: "Pico UL", state_checking_pct: "Verificando: {pct}%",
+      state_forced_dl: "Download forçado", state_forced_up: "Envio forçado"
     },
-    zh: {
-      login_subtitle: "远程控制访问",
-      login_mode_pass: "密码",
-      login_mode_pin: "快捷 PIN",
-      login_pin_label: "访问 PIN",
-      login_btn: "登录",
-      login_failed: "用户名、密码或 PIN 错误",
-      logout_btn: "退出登录",
-      tab_torrents: "种子",
-      tab_stats: "统计",
-      stat_ram: "进程内存",
-      choose_torrent_file: "选择 .torrent 文件",
-      clear_file: "清除",
-      empty_mobile_desc: "点击下方添加按钮粘贴磁力链接或上传 .torrent 文件。",
-      stream_btn: "播放",
-      download_btn: "下载",
-      no_files: "元数据尚未解析",
-      no_trackers: "无 Tracker",
-      no_peers: "无已连接节点",
-      conn_offline: "离线"
+    vi: {
+      login_subtitle: "Điều khiển từ xa", login_mode_pass: "Mật khẩu", login_mode_pin: "PIN nhanh",
+      login_pin_label: "Mã PIN", login_btn: "Đăng nhập", login_failed: "Thông tin đăng nhập không hợp lệ",
+      logout_btn: "Đăng xuất", tab_torrents: "Torrent", tab_stats: "Thống kê", stat_ram: "RAM tiến trình",
+      choose_torrent_file: "Chọn tệp .torrent", clear_file: "Xóa",
+      empty_mobile_desc: "Nhấn Thêm bên dưới để dán liên kết magnet hoặc tải tệp .torrent.",
+      stream_btn: "Phát", download_btn: "Tải về", no_files: "Chưa có siêu dữ liệu",
+      no_trackers: "Không có tracker", no_peers: "Không có peer kết nối", conn_offline: "NGOẠI TUYẾN",
+      lifetime_stats_title: "Thống kê toàn thời gian", stat_all_dl: "Tổng tải về", stat_all_ul: "Tổng tải lên",
+      stat_all_ratio: "Tỷ lệ chung", stat_completed: "Đã hoàn tất", stat_peak_dl: "Đỉnh DL",
+      stat_peak_ul: "Đỉnh UL", state_checking_pct: "Đang kiểm tra: {pct}%",
+      state_forced_dl: "Bắt buộc tải về", state_forced_up: "Bắt buộc chia sẻ"
     },
-    ja: {
-      login_subtitle: "リモート操作",
-      login_mode_pass: "パスワード",
-      login_mode_pin: "クイック PIN",
-      login_pin_label: "アクセス PIN",
-      login_btn: "ログイン",
-      login_failed: "認証に失敗しました",
-      logout_btn: "ログアウト",
-      tab_torrents: "トレント",
-      tab_stats: "統計",
-      stat_ram: "プロセス RAM",
-      choose_torrent_file: ".torrent ファイルを選択",
-      clear_file: "クリア",
-      empty_mobile_desc: "下の追加タブからマグネットリンクまたは .torrent ファイルを追加できます。",
-      stream_btn: "再生",
-      download_btn: "保存",
-      no_files: "メタデータ取得中",
-      no_trackers: "トラッカーなし",
-      no_peers: "接続ピアなし",
-      conn_offline: "オフライン"
+    be: {
+      login_subtitle: "Аддаленае кіраванне", login_mode_pass: "Пароль", login_mode_pin: "Хуткі PIN",
+      login_pin_label: "PIN-код доступу", login_btn: "Увайсці", login_failed: "Няправільны лагін, пароль або PIN",
+      logout_btn: "Выйсці", tab_torrents: "Торэнты", tab_stats: "Статыстыка", stat_ram: "Памяць працэсу",
+      choose_torrent_file: "Выбраць .torrent файл", clear_file: "Ачысціць",
+      empty_mobile_desc: "Адкрыйце ўкладку Дадаць для Magnet-спасылкі або файла .torrent.",
+      stream_btn: "Глядзець", download_btn: "Спампаваць", no_files: "Метададзеныя яшчэ не атрыманы",
+      no_trackers: "Трэкеры адсутнічаюць", no_peers: "Няма падключаных піраў", conn_offline: "АФЛАЙН",
+      lifetime_stats_title: "Статыстыка за ўвесь час", stat_all_dl: "Усяго загружана", stat_all_ul: "Усяго аддадзена",
+      stat_all_ratio: "Агульны рэйтынг", stat_completed: "Завершана", stat_peak_dl: "Пік загрузкі",
+      stat_peak_ul: "Пік аддачы", state_checking_pct: "Праверка: {pct}%",
+      state_forced_dl: "Прымусовая загрузка", state_forced_up: "Прымусовая раздача"
     },
-    ko: {
-      login_subtitle: "원격 제어 접속",
-      login_mode_pass: "비밀번호",
-      login_mode_pin: "빠른 PIN",
-      login_pin_label: "접속 PIN",
-      login_btn: "로그인",
-      login_failed: "잘못된 로그인 정보입니다",
-      logout_btn: "로그아웃",
-      tab_torrents: "토렌트",
-      tab_stats: "통계",
-      stat_ram: "프로세스 RAM",
-      choose_torrent_file: ".torrent 파일 선택",
-      clear_file: "지우기",
-      empty_mobile_desc: "아래 추가 탭에서 마그넷 링크나 .torrent 파일을 추가하세요.",
-      stream_btn: "스트림",
-      download_btn: "다운로드",
-      no_files: "메타데이터 확인 중",
-      no_trackers: "트래커 없음",
-      no_peers: "연결된 피어 없음",
-      conn_offline: "오프라인"
+    ru: {
+      login_subtitle: "Удалённое управление", login_mode_pass: "Пароль", login_mode_pin: "Быстрый PIN",
+      login_pin_label: "PIN-код доступа", login_btn: "Войти", login_failed: "Неверный логин, пароль или PIN",
+      logout_btn: "Выйти", tab_torrents: "Торренты", tab_stats: "Статистика", stat_ram: "Память процесса",
+      choose_torrent_file: "Выбрать .torrent файл", clear_file: "Очистить",
+      empty_mobile_desc: "Откройте вкладку «Добавить» для Magnet-ссылки или файла .torrent.",
+      stream_btn: "Смотреть", download_btn: "Скачать", no_files: "Метаданные ещё не получены",
+      no_trackers: "Трекеры отсутствуют", no_peers: "Нет подключённых пиров", conn_offline: "ОФФЛАЙН",
+      lifetime_stats_title: "Статистика за всё время", stat_all_dl: "Всего загружено", stat_all_ul: "Всего отдано",
+      stat_all_ratio: "Общий рейтинг", stat_completed: "Завершено", stat_peak_dl: "Пик загрузки",
+      stat_peak_ul: "Пик отдачи", state_checking_pct: "Проверка: {pct}%",
+      state_forced_dl: "Принудительная загрузка", state_forced_up: "Принудительная раздача"
+    },
+    uk: {
+      login_subtitle: "Віддалене керування", login_mode_pass: "Пароль", login_mode_pin: "Швидкий PIN",
+      login_pin_label: "PIN-код доступу", login_btn: "Увійти", login_failed: "Невірний логін, пароль або PIN",
+      logout_btn: "Вийти", tab_torrents: "Торенти", tab_stats: "Статистика", stat_ram: "Пам'ять процесу",
+      choose_torrent_file: "Вибрати .torrent файл", clear_file: "Очистити",
+      empty_mobile_desc: "Відкрийте вкладку Додати для Magnet-посилання або файлу .torrent.",
+      stream_btn: "Дивитись", download_btn: "Завантажити", no_files: "Метадані ще не отримані",
+      no_trackers: "Трекери відсутні", no_peers: "Немає підключених пірів", conn_offline: "ОФЛАЙН",
+      lifetime_stats_title: "Статистика за весь час", stat_all_dl: "Всього завантажено", stat_all_ul: "Всього роздано",
+      stat_all_ratio: "Загальний рейтинг", stat_completed: "Завершено", stat_peak_dl: "Пік завантаження",
+      stat_peak_ul: "Пік віддачі", state_checking_pct: "Перевірка: {pct}%",
+      state_forced_dl: "Примусове завантаження", state_forced_up: "Примусова роздача"
+    },
+    ur: {
+      login_subtitle: "ریموٹ کنٹرول", login_mode_pass: "پاس ورڈ", login_mode_pin: "فوری PIN",
+      login_pin_label: "رسائی PIN", login_btn: "لاگ ان", login_failed: "غلط صارف نام، پاس ورڈ یا PIN",
+      logout_btn: "لاگ آؤٹ", tab_torrents: "ٹورینٹس", tab_stats: "شماریات", stat_ram: "پروسیس RAM",
+      choose_torrent_file: ".torrent فائل منتخب کریں", clear_file: "صاف کریں",
+      empty_mobile_desc: "magnet لنک یا .torrent فائل شامل کرنے کے لیے نیچے شامل کریں دبائیں۔",
+      stream_btn: "چلائیں", download_btn: "ڈاؤن لوڈ", no_files: "میٹا ڈیٹا ابھی دستیاب نہیں",
+      no_trackers: "کوئی ٹریکر نہیں", no_peers: "کوئی پیر منسلک نہیں", conn_offline: "آف لائن",
+      lifetime_stats_title: "مکمل شماریات", stat_all_dl: "کل ڈاؤن لوڈ", stat_all_ul: "کل اپ لوڈ",
+      stat_all_ratio: "مجموعی تناسب", stat_completed: "مکمل", stat_peak_dl: "زیادہ سے زیادہ DL",
+      stat_peak_ul: "زیادہ سے زیادہ UL", state_checking_pct: "جانچ: {pct}%",
+      state_forced_dl: "جبری ڈاؤن لوڈ", state_forced_up: "جبری سیڈنگ"
+    },
+    ar: {
+      login_subtitle: "التحكم عن بعد", login_mode_pass: "كلمة المرور", login_mode_pin: "رمز PIN سريع",
+      login_pin_label: "رمز PIN", login_btn: "تسجيل الدخول", login_failed: "بيانات الدخول غير صحيحة",
+      logout_btn: "تسجيل الخروج", tab_torrents: "التورنت", tab_stats: "الإحصائيات", stat_ram: "ذاكرة العملية",
+      choose_torrent_file: "اختر ملف .torrent", clear_file: "مسح",
+      empty_mobile_desc: "اضغط إضافة أدناه للصق رابط magnet أو رفع ملف .torrent.",
+      stream_btn: "تشغيل", download_btn: "تنزيل", no_files: "لم يتم جلب البيانات الوصفية بعد",
+      no_trackers: "لا توجد متتبعات", no_peers: "لا يوجد نظراء متصلون", conn_offline: "غير متصل",
+      lifetime_stats_title: "إحصائيات شاملة", stat_all_dl: "إجمالي التنزيل", stat_all_ul: "إجمالي الرفع",
+      stat_all_ratio: "النسبة الإجمالية", stat_completed: "المكتملة", stat_peak_dl: "ذروة التنزيل",
+      stat_peak_ul: "ذروة الرفع", state_checking_pct: "الفحص: {pct}%",
+      state_forced_dl: "تنزيل إجباري", state_forced_up: "رفع إجباري"
     },
     hi: {
-      login_subtitle: "रिमोट कंट्रोल एक्सेस",
-      login_mode_pass: "पासवर्ड",
-      login_mode_pin: "त्वरित PIN",
-      login_pin_label: "एक्सेस PIN",
-      login_btn: "साइन इन",
-      login_failed: "अमान्य उपयोगकर्ता नाम, पासवर्ड या PIN",
-      logout_btn: "साइन आउट",
-      tab_torrents: "टोरेंट",
-      tab_stats: "आँकड़े",
-      stat_ram: "प्रोसेस RAM",
-      choose_torrent_file: ".torrent फ़ाइल चुनें",
-      clear_file: "साफ़ करें",
-      empty_mobile_desc: "मैग्नेट लिंक या .torrent फ़ाइल जोड़ने के लिए नीचे जोड़ें पर टैप करें।",
-      stream_btn: "स्ट्रीम",
-      download_btn: "डाउनलोड",
-      no_files: "मेटाडेटा अभी उपलब्ध नहीं है",
-      no_trackers: "कोई ट्रैकर नहीं",
-      no_peers: "कोई पीयर कनेक्ट नहीं है",
-      conn_offline: "ऑफ़लाइन"
+      login_subtitle: "रिमोट कंट्रोल", login_mode_pass: "पासवर्ड", login_mode_pin: "त्वरित PIN",
+      login_pin_label: "पहुँच PIN", login_btn: "साइन इन", login_failed: "अमान्य लॉगिन जानकारी",
+      logout_btn: "साइन आउट", tab_torrents: "टोरेंट", tab_stats: "आँकड़े", stat_ram: "प्रोसेस RAM",
+      choose_torrent_file: ".torrent फ़ाइल चुनें", clear_file: "साफ़ करें",
+      empty_mobile_desc: "Magnet लिंक या .torrent फ़ाइल जोड़ने के लिए नीचे जोड़ें दबाएँ।",
+      stream_btn: "स्ट्रीम", download_btn: "डाउनलोड", no_files: "मेटाडेटा अभी उपलब्ध नहीं है",
+      no_trackers: "कोई ट्रैकर नहीं", no_peers: "कोई पीयर जुड़ा नहीं", conn_offline: "ऑफ़लाइन",
+      lifetime_stats_title: "कुल आँकड़े", stat_all_dl: "कुल डाउनलोड", stat_all_ul: "कुल अपलोड",
+      stat_all_ratio: "कुल अनुपात", stat_completed: "पूर्ण", stat_peak_dl: "शीर्ष DL",
+      stat_peak_ul: "शीर्ष UL", state_checking_pct: "जाँच: {pct}%",
+      state_forced_dl: "अनिवार्य डाउनलोड", state_forced_up: "अनिवार्य सीडिंग"
+    },
+    bn: {
+      login_subtitle: "রিমোট কন্ট্রোল", login_mode_pass: "পাসওয়ার্ড", login_mode_pin: "দ্রুত PIN",
+      login_pin_label: "অ্যাক্সেস PIN", login_btn: "সাইন ইন", login_failed: "ভুল লগইন তথ্য",
+      logout_btn: "সাইন আউট", tab_torrents: "টরেন্ট", tab_stats: "পরিসংখ্যান", stat_ram: "প্রসেস RAM",
+      choose_torrent_file: ".torrent ফাইল নির্বাচন করুন", clear_file: "মুছুন",
+      empty_mobile_desc: "Magnet লিংক বা .torrent ফাইল যোগ করতে নিচে যোগ করুন ট্যাপ করুন।",
+      stream_btn: "স্ট্রিম", download_btn: "ডাউনলোড", no_files: "মেটাডেটা এখনো পাওয়া যায়নি",
+      no_trackers: "কোনো ট্র্যাকার নেই", no_peers: "কোনো পিয়ার সংযুক্ত নেই", conn_offline: "অফলাইন",
+      lifetime_stats_title: "মোট পরিসংখ্যান", stat_all_dl: "মোট ডাউনলোড", stat_all_ul: "মোট আপলোড",
+      stat_all_ratio: "মোট অনুপাত", stat_completed: "সম্পন্ন", stat_peak_dl: "সর্বোচ্চ DL",
+      stat_peak_ul: "সর্বোচ্চ UL", state_checking_pct: "যাচাই: {pct}%",
+      state_forced_dl: "বাধ্যতামূলক ডাউনলোড", state_forced_up: "বাধ্যতামূলক সিডিং"
+    },
+    ja: {
+      login_subtitle: "リモートアクセス", login_mode_pass: "パスワード", login_mode_pin: "クイックPIN",
+      login_pin_label: "アクセスPIN", login_btn: "ログイン", login_failed: "認証情報が無効です",
+      logout_btn: "ログアウト", tab_torrents: "トレント", tab_stats: "統計", stat_ram: "メモリ",
+      choose_torrent_file: ".torrent ファイルを選択", clear_file: "クリア",
+      empty_mobile_desc: "下の「追加」からMagnetリンクや.torrentファイルを追加できます。",
+      stream_btn: "再生", download_btn: "保存", no_files: "メタデータ取得待ち",
+      no_trackers: "トラッカーなし", no_peers: "接続ピアなし", conn_offline: "オフライン",
+      lifetime_stats_title: "累計統計", stat_all_dl: "総ダウンロード", stat_all_ul: "総アップロード",
+      stat_all_ratio: "総比率", stat_completed: "完了", stat_peak_dl: "最大 DL",
+      stat_peak_ul: "最大 UL", state_checking_pct: "チェック中: {pct}%",
+      state_forced_dl: "強制ダウンロード", state_forced_up: "強制シード"
+    },
+    zh: {
+      login_subtitle: "远程控制访问", login_mode_pass: "密码", login_mode_pin: "快捷PIN",
+      login_pin_label: "访问PIN", login_btn: "登录", login_failed: "用户名、密码或PIN错误",
+      logout_btn: "退出登录", tab_torrents: "任务", tab_stats: "统计", stat_ram: "进程内存",
+      choose_torrent_file: "选择 .torrent 文件", clear_file: "清除",
+      empty_mobile_desc: "点击下方“添加”以粘贴磁力链接或上传 .torrent 文件。",
+      stream_btn: "播放", download_btn: "下载", no_files: "尚未获取元数据",
+      no_trackers: "无 Tracker", no_peers: "无已连接节点", conn_offline: "离线",
+      lifetime_stats_title: "历史统计", stat_all_dl: "总下载", stat_all_ul: "总上传",
+      stat_all_ratio: "总分享率", stat_completed: "已完成", stat_peak_dl: "峰值 DL",
+      stat_peak_ul: "峰值 UL", state_checking_pct: "校验中: {pct}%",
+      state_forced_dl: "强制下载", state_forced_up: "强制做种"
     }
   };
 
@@ -287,17 +244,31 @@
 
   const MULTI_SCRIPT_FALLBACK = '"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Nastaliq Urdu", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif';
   const FONT_STACKS = {
-    "Inter": `"Inter", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Plus Jakarta Sans": `"Plus Jakarta Sans", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Geist": `"Geist", "Inter", ${MULTI_SCRIPT_FALLBACK}`,
-    "Manrope": `"Manrope", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Outfit": `"Outfit", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Montserrat": `"Montserrat", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Rubik": `"Rubik", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "Orbitron": `"Orbitron", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
-    "JetBrains Mono": `"JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace`,
-    "Cascadia Code": `"Cascadia Code", "JetBrains Mono", Consolas, "Noto Sans Mono CJK SC", monospace`
+    "Century Gothic": `"Century Gothic", "Trebuchet MS", ${MULTI_SCRIPT_FALLBACK}`,
+    "Inter": `"Inter", "Segoe UI", ${MULTI_SCRIPT_FALLBACK}`,
+    "Plus Jakarta Sans": `"Plus Jakarta Sans", "Bahnschrift", ${MULTI_SCRIPT_FALLBACK}`,
+    "Geist": `"Geist", "Calibri", ${MULTI_SCRIPT_FALLBACK}`,
+    "Manrope": `"Manrope", "Corbel", ${MULTI_SCRIPT_FALLBACK}`,
+    "Outfit": `"Outfit", "Candara", ${MULTI_SCRIPT_FALLBACK}`,
+    "Montserrat": `"Montserrat", "Trebuchet MS", ${MULTI_SCRIPT_FALLBACK}`,
+    "Rubik": `"Rubik", "Verdana", ${MULTI_SCRIPT_FALLBACK}`,
+    "Rajdhani": `"Rajdhani", "Franklin Gothic Medium", ${MULTI_SCRIPT_FALLBACK}`,
+    "JetBrains Mono": `"JetBrains Mono", "Consolas", "Noto Sans Mono CJK SC", monospace`,
+    "Cascadia Code": `"Cascadia Code", "Cascadia Mono", "Courier New", "Noto Sans Mono CJK SC", monospace`
   };
+  function accentForegroundColor(hex) {
+    return String(hex || "").toUpperCase() === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  }
+  function normalizeFontId(raw) {
+    const t = String(raw || "").trim();
+    if (!t) return "Century Gothic";
+    if (t.toLowerCase() === "orbitron") return "Rajdhani";
+    return FONT_STACKS[t] ? t : "Century Gothic";
+  }
+  function detectOsLangFromState() {
+    const osRaw = (state.appState && state.appState.os_language) || (typeof navigator !== "undefined" ? navigator.language : "en") || "en";
+    return normalizeLang(osRaw);
+  }
 
   function normalizeLang(l) {
     if (typeof window.STORM_NORMALIZE_LANG === "function") return window.STORM_NORMALIZE_LANG(l);
@@ -434,6 +405,12 @@
   function showToast(msg, isError = false) {
     const box = $("toast-container");
     if (!box) return;
+    Array.from(box.children).forEach((child) => {
+      if (child.textContent === msg) child.remove();
+    });
+    while (box.children.length >= 2) {
+      box.firstElementChild.remove();
+    }
     const el = document.createElement("div");
     el.className = `toast${isError ? " error" : ""}`;
     el.textContent = msg;
@@ -445,9 +422,10 @@
 
   function applyFont(fontId) {
     const fonts = window.STORM_FONTS || [];
-    const entry = fonts.find((f) => f.id === fontId) || fonts[0];
-    const id = entry ? entry.id : (fontId || "Inter");
-    const fam = FONT_STACKS[id] || (entry && entry.family) || FONT_STACKS.Inter;
+    const norm = normalizeFontId(fontId);
+    const entry = fonts.find((f) => f.id === norm) || fonts[0];
+    const id = entry ? entry.id : norm;
+    const fam = FONT_STACKS[id] || (entry && entry.family) || FONT_STACKS["Century Gothic"];
     document.documentElement.style.setProperty("--font-family", fam);
     renderSettingsPickers();
   }
@@ -461,6 +439,7 @@
     const acc = accent || "#8B5CF6";
     document.documentElement.style.setProperty("--accent", acc);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
+    document.documentElement.style.setProperty("--accent-fg", accentForegroundColor(acc));
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute("content", acc);
 
@@ -476,7 +455,8 @@
   }
 
   function applyLanguage(lang) {
-    const norm = normalizeLang(lang || detectDefaultLang());
+    const raw = lang || "auto";
+    const norm = String(raw).trim().toLowerCase() === "auto" ? detectOsLangFromState() : normalizeLang(raw);
     window.STORM_CURRENT_LANG = norm;
     document.documentElement.lang = norm;
     document.documentElement.dir = (norm === "ar" || norm === "ur") ? "rtl" : "ltr";
@@ -2269,14 +2249,7 @@
     const hTitle = document.createElement("span");
     hTitle.className = "ss-head-title";
     hTitle.textContent = headTitle;
-    const hClose = document.createElement("button");
-    hClose.type = "button";
-    hClose.className = "storm-sq-btn storm-sq-sm storm-sq-close";
-    hClose.setAttribute("aria-label", tr("close_btn", "Close"));
-    hClose.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-    hClose.onclick = (ev) => { ev.stopPropagation(); stormCloseSelectMenu(); };
     head.appendChild(hTitle);
-    head.appendChild(hClose);
     card.appendChild(head);
 
     const listWrap = document.createElement("div");
@@ -2357,13 +2330,20 @@
     });
   }
 
-  function initStaticPickers() {
+  function populateMobileLanguageSelect() {
     const langSel = $("set-language");
-    if (langSel && window.STORM_LANGS) {
-      langSel.innerHTML = window.STORM_LANGS.map(
-        (l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName || l.label)}</option>`
-      ).join("");
-    }
+    if (!langSel || !window.STORM_LANGS) return;
+    const autoBase = tr("lang_auto_os", "Auto (OS)");
+    const osCode = detectOsLangFromState();
+    const osPack = window.STORM_LANGS.find((l) => l.code === osCode);
+    const autoLabel = osPack ? `${autoBase} - ${osPack.nativeName}` : autoBase;
+    langSel.innerHTML = [`<option value="auto">${escapeHtml(autoLabel)}</option>`]
+      .concat(window.STORM_LANGS.map((l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName || l.label)}</option>`))
+      .join("");
+  }
+
+  function initStaticPickers() {
+    populateMobileLanguageSelect();
     stormSyncAllSelects();
     renderSettingsPickers();
   }
@@ -2373,7 +2353,7 @@
     const activeAccent = (
       getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6"
     ).toUpperCase();
-    const activeFont = state.appState?.settings?.font || "Inter";
+    const activeFont = normalizeFontId(state.appState?.settings?.font);
 
     const tGrid = $("theme-grid");
     if (tGrid && window.STORM_THEMES) {
@@ -2411,8 +2391,14 @@
 
   function syncSettingsInputs(s) {
     if (!s) return;
-    $("set-language").value = normalizeLang(s.language || detectDefaultLang());
+    populateMobileLanguageSelect();
+    const rawLang = s.language || "auto";
+    $("set-language").value = String(rawLang).trim().toLowerCase() === "auto" ? "auto" : normalizeLang(rawLang);
     stormSyncAllSelects();
+    if (state.appState && state.appState.version) {
+      const sv = $("settings-version");
+      if (sv) sv.textContent = String(state.appState.version).replace(/^[vV]/, "");
+    }
     $("set-dl-limit").value = s.dl_limit_kib ?? 0;
     $("set-ul-limit").value = s.up_limit_kib ?? 0;
     $("set-alt-dl-limit").value = s.alt_dl_limit_kib ?? 1024;
@@ -2425,7 +2411,7 @@
     }
   }
 
-  async function saveSettingsPatch(patch) {
+  async function saveSettingsPatch(patch, opts = {}) {
     if (!state.appState?.settings) return;
     const merged = { ...state.appState.settings, ...patch };
     try {
@@ -2442,7 +2428,9 @@
       if (data.settings) {
         state.appState.settings = data.settings;
       }
-      state.settingsDirty = false;
+      if (opts.clearDirty) {
+        state.settingsDirty = false;
+      }
       showToast(tr("toast_saved"));
     } catch (e) {
       if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_error"), true);
@@ -2686,7 +2674,6 @@
     $("btn-pc-switch")?.addEventListener("click", () => openPcConnectModal("lan"));
     $("btn-pc-disconnect")?.addEventListener("click", () => activateMode("phone"));
 
-    $("pc-modal-close")?.addEventListener("click", closePcConnectModal);
     $("pc-modal-foot-close")?.addEventListener("click", closePcConnectModal);
     {
       const pcBd = $("pcConnectModal");
@@ -2858,7 +2845,6 @@
     });
 
     // Exit Confirmation Modal
-    $("btn-exit-x")?.addEventListener("click", closeExitConfirmModal);
     $("btn-exit-cancel")?.addEventListener("click", closeExitConfirmModal);
     $("btn-exit-confirm")?.addEventListener("click", () => {
       closeExitConfirmModal();
@@ -2892,12 +2878,38 @@
 
     $("btn-save-settings").addEventListener("click", () => {
       saveSettingsPatch({
-        dl_limit_kib: Math.max(0, Number($("set-dl-limit").value) || 0),
-        up_limit_kib: Math.max(0, Number($("set-ul-limit").value) || 0),
-        alt_dl_limit_kib: Math.max(0, Number($("set-alt-dl-limit").value) || 0),
-        alt_up_limit_kib: Math.max(0, Number($("set-alt-ul-limit").value) || 0),
+        dl_limit_kib: Math.max(0, Math.round(Number($("set-dl-limit").value) || 0)),
+        up_limit_kib: Math.max(0, Math.round(Number($("set-ul-limit").value) || 0)),
+        alt_dl_limit_kib: Math.max(0, Math.round(Number($("set-alt-dl-limit").value) || 0)),
+        alt_up_limit_kib: Math.max(0, Math.round(Number($("set-alt-ul-limit").value) || 0)),
         alt_speed_enabled: $("set-alt-enabled").checked
-      });
+      }, { clearDirty: true });
+    });
+
+    const resetModal = $("mobileResetModal");
+    $("btn-reset-settings")?.addEventListener("click", () => {
+      if (resetModal) resetModal.classList.remove("hidden");
+    });
+    $("btn-reset-cancel")?.addEventListener("click", () => {
+      if (resetModal) resetModal.classList.add("hidden");
+    });
+    $("btn-reset-confirm")?.addEventListener("click", async () => {
+      if (resetModal) resetModal.classList.add("hidden");
+      try {
+        const res = await apiFetch("/api/storm/reset-settings", { method: "POST" });
+        if (!res.ok) { showToast(tr("toast_error"), true); return; }
+        const data = await res.json();
+        if (data.settings && state.appState) {
+          state.appState.settings = data.settings;
+          applyLanguage(data.settings.language);
+          applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font);
+          syncSettingsInputs(data.settings);
+          state.settingsDirty = false;
+        }
+        showToast(tr("reset_settings_done", "Settings reset to defaults"));
+      } catch (e) {
+        if (e.message !== "AUTH_REQUIRED") showToast(tr("toast_error"), true);
+      }
     });
 
     $("btn-minerva-sync").addEventListener("click", async () => {

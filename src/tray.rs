@@ -114,8 +114,9 @@ impl TrayHandle {
     }
 
     pub fn update_language(&self, lang: &str) {
+        let resolved = crate::storage::resolve_effective_language(lang);
         if let Ok(mut s) = self.shared.lock() {
-            s.language = lang.to_string();
+            s.language = resolved;
         }
         if self.hwnd != 0 {
             unsafe {
@@ -179,7 +180,8 @@ fn menu_labels(
     &'static str,
     &'static str,
 ) {
-    match lang {
+    let resolved = crate::storage::resolve_effective_language(lang);
+    match resolved.as_str() {
         "ru" => (
             "Открыть STORM TORRENT",
             "Добавить торрент",
@@ -506,7 +508,7 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
 ) -> TrayHandle {
     let shared = Arc::new(Mutex::new(TraySharedState {
         colors: theme_tray_colors(initial_theme, initial_accent),
-        language: initial_lang.to_string(),
+        language: crate::storage::resolve_effective_language(initial_lang),
         tooltip: "STORM TORRENT".to_string(),
         alt_speed_active: false,
     }));

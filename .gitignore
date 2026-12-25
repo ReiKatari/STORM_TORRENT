@@ -3,6 +3,7 @@ Files/
 installer/bin/
 installer/obj/
 installer/Payload.zip
+installer/Payload/
 WORK/
 *.log
 *.pfx

@@ -11,6 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/icon.png" />
   <link rel="apple-touch-icon" href="/icon.png" />
+  <link rel="stylesheet" href="/fonts.css" />
   <link rel="stylesheet" href="/mobile.css" />
 </head>
 <body class="theme-midnight">
@@ -22,7 +23,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.1</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.2</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -295,7 +296,10 @@
       <!-- TAB 4: SETTINGS -->
       <section id="view-settings" class="tab-view">
         <div class="panel-card">
-          <h2 class="panel-title" data-i18n="stab_appearance">Appearance</h2>
+          <h2 class="panel-title panel-title-ico">
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
+            <span data-i18n="stab_appearance">Appearance</span>
+          </h2>
 
           <label class="field-label">
             <span data-i18n="setting_language">Language</span>
@@ -319,7 +323,10 @@
         </div>
 
         <div class="panel-card">
-          <h2 class="panel-title" data-i18n="stab_speed">Speed Limits</h2>
+          <h2 class="panel-title panel-title-ico">
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="var(--ico-amber)" fill-opacity="0.22"/></svg>
+            <span data-i18n="stab_speed">Speed Limits</span>
+          </h2>
           <div class="form-grid-2">
             <label class="field-label">
               <span data-i18n="setting_dl_limit">DL Limit (KiB/s)</span>
@@ -355,12 +362,23 @@
           <button type="button" id="btn-minerva-sync" class="btn-3d btn-emerald full-width" data-i18n="minerva_sync_now">Sync Now</button>
         </div>
 
-        <button type="button" id="btn-logout" class="btn-3d btn-ghost full-width hidden" data-m="logout_btn">Sign Out</button>
-
-        <div class="mobile-version-foot">
-          <span>STORM TORRENT</span>
-          <span id="settings-version" class="mono">3.0.1</span>
+        <div class="panel-card mobile-about-card">
+          <div class="mobile-about-head">
+            <img src="/icon.png" alt="STORM TORRENT" class="mobile-about-icon" width="48" height="48" />
+            <div>
+              <div class="mobile-about-title"><span class="brand-storm">STORM</span> TORRENT</div>
+              <div class="mobile-about-ver" id="settings-version">3.0.2</div>
+            </div>
+          </div>
+          <p class="mobile-about-desc" data-i18n="about_desc">Ultra-light, fast BitTorrent client for Windows and Android powered by Rust and librqbit.</p>
+          <div class="mobile-about-links">
+            <a class="btn-3d btn-ghost btn-sm" href="https://stormgamesworld.ru" target="_blank" rel="noopener noreferrer">STORM GAMES WORLD</a>
+            <a class="btn-3d btn-ghost btn-sm" href="https://github.com/ReiKatari/STORM_TORRENT" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <button type="button" id="btn-reset-settings" class="btn-3d btn-danger btn-sm" data-i18n="reset_settings_btn">Reset Settings</button>
+          </div>
         </div>
+
+        <button type="button" id="btn-logout" class="btn-3d btn-ghost full-width hidden" data-m="logout_btn">Sign Out</button>
       </section>
     </main>
 
@@ -395,9 +413,6 @@
           <div id="sheet-name" class="sheet-title">Torrent</div>
           <div id="sheet-sub" class="sheet-sub tabular"></div>
         </div>
-        <button type="button" id="sheet-close" class="btn-icon-hdr" data-i18n-aria="close_btn" aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
       </div>
 
       <div class="sheet-actions">
@@ -436,12 +451,12 @@
       <div id="media-player-box" class="media-player-box hidden">
         <div class="media-player-head">
           <span id="media-player-title" class="media-player-title"></span>
-          <button type="button" id="media-player-close" class="storm-sq-btn storm-sq-sm storm-sq-close" data-i18n-aria="close_btn" aria-label="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-          </button>
         </div>
         <video id="media-video" controls playsinline class="media-video hidden"></video>
         <audio id="media-audio" controls class="media-audio hidden"></audio>
+        <div class="media-player-foot">
+          <button type="button" id="media-player-close" class="btn-3d btn-ghost btn-sm" data-i18n="close">Close</button>
+        </div>
       </div>
 
       <div class="sheet-tabs">
@@ -452,6 +467,9 @@
       </div>
 
       <div id="sheet-body" class="sheet-body"></div>
+      <div class="sheet-foot">
+        <button type="button" id="sheet-close" class="btn-3d btn-primary btn-sm" data-i18n="close">Close</button>
+      </div>
     </div>
   </div>
 
@@ -571,9 +589,6 @@
     <div class="pc-modal-card pc-modal-sm">
       <div class="pc-modal-head">
         <h2 id="exit-modal-title" class="pc-modal-title" data-i18n="exit_confirm_title">Выход из STORM TORRENT</h2>
-        <button type="button" id="btn-exit-x" class="storm-sq-btn storm-sq-sm storm-sq-close" data-i18n-aria="close_btn" aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>
       </div>
       <div class="pc-modal-body">
         <p class="exit-confirm-text" data-i18n="exit_confirm_body">Вы действительно хотите закрыть STORM TORRENT? Активные загрузки и раздачи будут остановлены.</p>
@@ -581,6 +596,22 @@
       <div class="pc-modal-foot">
         <button type="button" id="btn-exit-cancel" class="btn-3d btn-ghost btn-sm" data-i18n="cancel_btn">Отмена</button>
         <button type="button" id="btn-exit-confirm" class="btn-3d btn-danger btn-sm" data-i18n="exit_confirm_btn">Выйти</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Settings Confirmation Modal (Laws 51 & 55) -->
+  <div id="mobileResetModal" class="pc-modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="pc-modal-card pc-modal-sm">
+      <div class="pc-modal-head">
+        <h2 class="pc-modal-title" data-i18n="reset_settings_btn">Reset Settings</h2>
+      </div>
+      <div class="pc-modal-body">
+        <p class="exit-confirm-text" data-i18n="reset_settings_confirm">Reset all settings to their default values?</p>
+      </div>
+      <div class="pc-modal-foot">
+        <button type="button" id="btn-reset-cancel" class="btn-3d btn-ghost btn-sm" data-i18n="btn_cancel">Cancel</button>
+        <button type="button" id="btn-reset-confirm" class="btn-3d btn-danger btn-sm" data-i18n="reset_settings_btn">Reset Settings</button>
       </div>
     </div>
   </div>

@@ -424,15 +424,48 @@ pub struct AppSettings {
     pub settings_modal_w: Option<u32>,
     #[serde(default)]
     pub settings_modal_h: Option<u32>,
+    #[serde(default)]
+    pub font_default_v2_migrated: bool,
+    #[serde(default)]
+    pub skipped_update_version: Option<String>,
+}
+
+pub fn normalize_font_name(font: &str) -> String {
+    let trimmed = font.trim();
+    if trimmed.is_empty() {
+        return "Century Gothic".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("orbitron") {
+        return "Rajdhani".to_string();
+    }
+    const CANONICAL: &[&str] = &[
+        "Century Gothic",
+        "Inter",
+        "Plus Jakarta Sans",
+        "Geist",
+        "Manrope",
+        "Outfit",
+        "Montserrat",
+        "Rubik",
+        "Rajdhani",
+        "JetBrains Mono",
+        "Cascadia Code",
+    ];
+    for &c in CANONICAL {
+        if c.eq_ignore_ascii_case(trimmed) {
+            return c.to_string();
+        }
+    }
+    "Century Gothic".to_string()
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            language: crate::storage::detect_os_language(),
+            language: "auto".to_string(),
             theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
-            font: "Inter".to_string(),
+            font: "Century Gothic".to_string(),
             ui_scale: "auto".to_string(),
             view_mode: "cards".to_string(),
             always_on_top: false,
@@ -581,6 +614,8 @@ impl Default for AppSettings {
             auto_task_snapshot_on_exit: default_true(),
             settings_modal_w: None,
             settings_modal_h: None,
+            font_default_v2_migrated: true,
+            skipped_update_version: None,
         }
     }
 }
@@ -1238,6 +1273,12 @@ pub struct FullAppState {
     pub lifetime_stats: LifetimeStats,
     #[serde(default)]
     pub create_torrent_progress: CreateTorrentProgress,
+    #[serde(default)]
+    pub os_language: String,
+    #[serde(default)]
+    pub data_dir: String,
+    #[serde(default)]
+    pub is_portable: bool,
 }
 
 impl Default for FullAppState {
@@ -1281,6 +1322,9 @@ impl Default for FullAppState {
             floating_widget_visible: false,
             lifetime_stats: LifetimeStats::default(),
             create_torrent_progress: CreateTorrentProgress::default(),
+            os_language: String::new(),
+            data_dir: String::new(),
+            is_portable: false,
         }
     }
 }
@@ -1303,15 +1347,15 @@ impl FullAppState {
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
     match theme {
-        "day" => (245, 247, 251, 255),
-        "night" => (15, 19, 29, 255),
-        "dark" => (20, 20, 22, 255),
-        "fantasy" => (27, 18, 36, 255),
-        "cyberpunk" => (14, 10, 26, 255),
-        "warhammer" => (21, 20, 20, 255),
-        "elemental" => (13, 24, 28, 255),
-        "storm" => (15, 22, 41, 255),
-        _ => (20, 16, 38, 255),
+        "day" => (244, 246, 251, 255),
+        "night" => (4, 5, 8, 255),
+        "dark" => (17, 19, 24, 255),
+        "fantasy" => (14, 19, 36, 255),
+        "cyberpunk" => (11, 10, 16, 255),
+        "warhammer" => (12, 10, 8, 255),
+        "elemental" => (9, 19, 24, 255),
+        "storm" => (7, 11, 26, 255),
+        _ => (13, 11, 24, 255),
     }
 }
 
@@ -1328,67 +1372,67 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
     let border = parse_hex_colorref(accent_hex).unwrap_or(0x00F65C8B);
     match theme {
         "day" => TrayThemeColors {
-            bg: 0x00FAF7F5,
+            bg: 0x00FBF6F4,
             border,
-            hover: 0x00F3E8E2,
-            text: 0x002B1E1A,
-            muted: 0x008A736A,
+            hover: 0x00F5E9E3,
+            text: 0x00271811,
+            muted: 0x0065554B,
         },
         "night" => TrayThemeColors {
-            bg: 0x001D130F,
+            bg: 0x00140D0A,
             border,
-            hover: 0x0036241D,
+            hover: 0x003E281E,
             text: 0x00FAF2EE,
-            muted: 0x00A89990,
+            muted: 0x00C2A79A,
         },
         "dark" => TrayThemeColors {
-            bg: 0x00181818,
+            bg: 0x00221C19,
             border,
-            hover: 0x002C2C2C,
-            text: 0x00F5F5F5,
-            muted: 0x00A0A0A0,
+            hover: 0x003C302B,
+            text: 0x00F6F4F4,
+            muted: 0x00B3A7A1,
         },
         "fantasy" => TrayThemeColors {
-            bg: 0x001E1624,
+            bg: 0x0030151A,
             border,
-            hover: 0x00372844,
-            text: 0x00F6EEFF,
-            muted: 0x00B8A5D0,
+            hover: 0x005C2935,
+            text: 0x00C3F9FE,
+            muted: 0x00DEB8CB,
         },
         "cyberpunk" => TrayThemeColors {
-            bg: 0x001A0C12,
+            bg: 0x00261015,
             border,
-            hover: 0x00351626,
-            text: 0x00F9FAFF,
-            muted: 0x009EC5D6,
+            hover: 0x0047182A,
+            text: 0x00FCFAF8,
+            muted: 0x00FCD37D,
         },
         "warhammer" => TrayThemeColors {
-            bg: 0x00141419,
+            bg: 0x00101419,
             border,
-            hover: 0x002B2834,
-            text: 0x00EAE2D4,
-            muted: 0x00A29886,
+            hover: 0x00242C38,
+            text: 0x00C7F3FE,
+            muted: 0x008CA9BD,
         },
         "elemental" => TrayThemeColors {
-            bg: 0x001E170F,
+            bg: 0x00282010,
             border,
-            hover: 0x00382C1D,
-            text: 0x00F2FAFF,
-            muted: 0x009BB8C9,
+            hover: 0x0046381B,
+            text: 0x00FDFAEF,
+            muted: 0x00CFC18F,
         },
         "storm" => TrayThemeColors {
-            bg: 0x00281511,
+            bg: 0x00361910,
             border,
-            hover: 0x00442620,
-            text: 0x00F4F6FF,
-            muted: 0x00A8B3D1,
+            hover: 0x0062311D,
+            text: 0x00FFF5F1,
+            muted: 0x00E4B49E,
         },
         _ => TrayThemeColors {
             bg: 0x00261014,
             border,
             hover: 0x0052262E,
-            text: 0x00FFFFFF,
-            muted: 0x00C4B5A8,
+            text: 0x00FCFAF8,
+            muted: 0x00D8A9B5,
         },
     }
 }

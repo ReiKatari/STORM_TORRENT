@@ -679,6 +679,8 @@ fn build_router(state: Arc<WebState>) -> Router {
     Router::new()
         // Public static assets & PWA
         .route("/", get(serve_index))
+        .route("/fonts.css", get(serve_fonts_css))
+        .route("/fonts/{name}", get(serve_font_file))
         .route("/mobile.css", get(serve_css))
         .route("/mobile.js", get(serve_js))
         .route("/i18n.js", get(serve_i18n))
@@ -805,6 +807,7 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/api/storm/inspect", post(storm_inspect))
         .route("/api/storm/action", post(storm_action))
         .route("/api/storm/settings", post(storm_settings))
+        .route("/api/storm/reset-settings", post(storm_reset_settings))
         .route("/api/storm/disk-space", get(storm_disk_space))
         .route("/api/storm/minerva/sync", post(storm_minerva_sync))
         .route(
@@ -919,6 +922,32 @@ async fn serve_index(
         }
     }
     resp
+}
+
+async fn serve_fonts_css() -> impl IntoResponse {
+    (
+        [
+            (CONTENT_TYPE, "text/css; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        crate::embedded_fonts::UI_FONTS_CSS,
+    )
+}
+
+async fn serve_font_file(AxumPath(name): AxumPath<String>) -> Response {
+    let key = format!("/fonts/{name}");
+    if let Some(bytes) = crate::embedded_fonts::get_font(&key) {
+        (
+            [
+                (CONTENT_TYPE, "font/woff2"),
+                (axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            bytes,
+        )
+            .into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
 }
 
 async fn serve_css() -> impl IntoResponse {
@@ -3165,6 +3194,52 @@ async fn storm_settings(
             if need_restart {
                 state.trigger_restart();
             }
+            let updated_full = state
+                .engine
+                .settings
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(cb) = &state.on_settings_updated {
+                cb(&updated_full);
+            }
+            let updated = updated_full.redacted_for_ui();
+            Json(serde_json::json!({ "ok": true, "settings": updated })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_reset_settings(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    if !peer_ip.ip().is_loopback() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "Remote clients cannot reset all settings" })),
+        )
+            .into_response();
+    }
+    let mut defaults = AppSettings::default();
+    defaults.download_dir = storage::default_download_dir().to_string_lossy().to_string();
+    #[cfg(target_os = "android")]
+    {
+        defaults.write_cache_mib = 16;
+        defaults.max_peers_per_torrent = 64;
+        defaults.encryption_mode = "prefer".to_string();
+    }
+    match state.engine.update_settings(defaults) {
+        Ok(()) => {
             let updated_full = state
                 .engine
                 .settings

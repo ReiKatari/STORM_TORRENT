@@ -4,6 +4,7 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>STORM TORRENT</title>
+  <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
   <!--STORM_CSS-->
   <style>
@@ -1057,7 +1058,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 3.0.1</span>
+        <span class="title-text" id="titleText">STORM TORRENT 3.0.2</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1075,7 +1076,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">3.0.1</span>
+          <span id="updatePillText">3.0.2</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -1839,6 +1840,18 @@
         </section>
       </div>
     </div>
+
+    <!-- Unified 30px 3-Zone Footer Statusbar (STORM Law 60) -->
+    <footer class="statusbar" id="statusBar">
+      <div class="sb-zone sb-left">
+        <span class="sb-dot" id="sbDot"></span>
+        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.2</span>
+        <span class="sb-sep">-</span>
+        <span id="sbStateText" data-i18n="live_status">LIVE</span>
+      </div>
+      <div class="sb-zone sb-center" id="sbSummary"></div>
+      <div class="sb-zone sb-right tabular" id="sbTelemetry"></div>
+    </footer>
   </div>
 
   <!-- Bulk Multi-Selection Floating Bar -->
@@ -2360,93 +2373,204 @@
     </div>
   </div>
 
-  <!-- 7-Tab Settings Modal -->
+  <!-- 9-Tab Settings Modal (Canonical STORM LIMITS Layout, Laws 28, 51, 59, 61, 65) -->
   <div class="modal-backdrop hidden" id="settingsModal">
-    <div class="modal-card modal-xl">
+    <div class="modal-card modal-xl modal-settings">
       <div class="modal-head">
-        <h3 class="modal-title" data-i18n="settings_title">Настройки STORM TORRENT</h3>
+        <h3 class="modal-title modal-title-ico">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.24"/><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.40" stroke="var(--ico-cyan)"/></svg>
+          <span data-i18n="settings_title">Настройки STORM TORRENT</span>
+        </h3>
       </div>
 
-      <div class="settings-tabs" id="settingsTabs">
-        <button class="settings-tab active" data-stab="appearance" data-settings-tab="appearance" type="button" data-i18n="stab_appearance">Оформление</button>
-        <button class="settings-tab" data-stab="downloads" data-settings-tab="downloads" type="button" data-i18n="stab_downloads">Загрузки</button>
-        <button class="settings-tab" data-stab="speed" data-settings-tab="speed" type="button" data-i18n="stab_speed">Скорость и очередь</button>
-        <button class="settings-tab" data-stab="automation" data-settings-tab="automation" type="button" id="tabBtnAutomation">Автоматизация</button>
-        <button class="settings-tab" data-stab="network" data-settings-tab="network" type="button" data-i18n="stab_network">Сеть</button>
-        <button class="settings-tab" data-stab="mobile" data-settings-tab="mobile" type="button" data-i18n="stab_mobile">Мобильный доступ и веб</button>
-        <button class="settings-tab" data-stab="minerva" data-settings-tab="minerva" type="button" data-i18n="stab_minerva">STORM MINERVA</button>
-        <button class="settings-tab" data-stab="system" data-settings-tab="system" type="button" data-i18n="stab_system">Система</button>
+      <div class="settings-tabs modal-tabs" id="settingsTabs">
+        <button class="settings-tab active" data-stab="appearance" data-settings-tab="appearance" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
+          <span data-i18n="stab_appearance">Оформление</span>
+        </button>
+        <button class="settings-tab" data-stab="downloads" data-settings-tab="downloads" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-cyan)"/><polyline points="7 10 12 15 17 10" stroke="var(--ico-emerald)"/><line x1="12" y1="15" x2="12" y2="3" stroke="var(--ico-teal)"/></svg>
+          <span data-i18n="stab_downloads">Загрузки</span>
+        </button>
+        <button class="settings-tab" data-stab="speed" data-settings-tab="speed" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="var(--ico-amber)" fill-opacity="0.22"/></svg>
+          <span data-i18n="stab_speed">Скорость и очередь</span>
+        </button>
+        <button class="settings-tab" data-stab="automation" data-settings-tab="automation" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-lime)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-lime)" fill-opacity="0.16"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-emerald)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-emerald)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-cyan)"/></svg>
+          <span id="tabBtnAutomation">Автоматизация</span>
+        </button>
+        <button class="settings-tab" data-stab="network" data-settings-tab="network" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-indigo)" fill-opacity="0.18"/><path d="M2 12h20" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-cyan)"/></svg>
+          <span data-i18n="stab_network">Сеть</span>
+        </button>
+        <button class="settings-tab" data-stab="mobile" data-settings-tab="mobile" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" fill="var(--ico-orange)" fill-opacity="0.18"/><line x1="12" y1="18" x2="12.01" y2="18" stroke="var(--ico-amber)" stroke-width="2.5"/></svg>
+          <span data-i18n="stab_mobile">Мобильный доступ и веб</span>
+        </button>
+        <button class="settings-tab" data-stab="minerva" data-settings-tab="minerva" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-pink)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-violet)"/></svg>
+          <span data-i18n="stab_minerva">STORM MINERVA</span>
+        </button>
+        <button class="settings-tab" data-stab="system" data-settings-tab="system" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4" stroke="var(--ico-sky)"/><line x1="10" y1="4" x2="3" y2="4" stroke="var(--ico-sky)"/><line x1="14" y1="2" x2="14" y2="6" stroke="var(--ico-sky)"/><line x1="21" y1="12" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="12" x2="3" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="10" x2="8" y2="14" stroke="var(--ico-amber)"/><line x1="21" y1="20" x2="16" y2="20" stroke="var(--ico-emerald)"/><line x1="12" y1="20" x2="3" y2="20" stroke="var(--ico-emerald)"/><line x1="16" y1="18" x2="16" y2="22" stroke="var(--ico-emerald)"/></svg>
+          <span data-i18n="stab_system">Система</span>
+        </button>
+        <button class="settings-tab" data-stab="about" data-settings-tab="about" type="button">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-indigo)" stroke-width="2.4"/><circle cx="12" cy="8" r="1.2" fill="var(--ico-cyan)" stroke="none"/></svg>
+          <span data-i18n="tab_about">О программе</span>
+        </button>
       </div>
 
       <div class="settings-panels-scroll">
         <div class="settings-body">
-          <!-- 1. Appearance -->
+          <!-- 1. Appearance (Canonical 4 STORM LIMITS blocks + App display card) -->
         <div class="settings-panel active" id="stabAppearance">
-          <div class="settings-grid">
-            <div class="form-row">
-              <label class="form-label" data-i18n="setting_language">Язык интерфейса</label>
-              <select class="storm-select" id="setLang"></select>
+          <div class="settings-section-card">
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label settings-pane-label">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6" stroke="var(--ico-sky)"/><path d="m4 14 6-6 2-3" stroke="var(--ico-sky)"/><path d="M2 5h12" stroke="var(--ico-cyan)"/><path d="M7 2h1" stroke="var(--ico-cyan)"/><path d="m22 22-5-10-5 10" stroke="var(--ico-violet)"/><path d="M14 18h6" stroke="var(--ico-pink)"/></svg>
+                  <span data-i18n="setting_language">Язык интерфейса</span>
+                </label>
+                <select class="storm-select" id="setLang"></select>
+              </div>
+              <div class="form-row">
+                <label class="form-label settings-pane-label">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)" stroke-width="2.4"/><line x1="11" y1="8" x2="11" y2="14" stroke="var(--ico-emerald)"/><line x1="8" y1="11" x2="14" y2="11" stroke="var(--ico-emerald)"/></svg>
+                  <span data-i18n="setting_scale">Масштаб интерфейса</span>
+                </label>
+                <select class="storm-select" id="setScale">
+                  <option value="auto" data-i18n="scale_auto">Авто</option>
+                  <option value="75">75%</option>
+                  <option value="85">85%</option>
+                  <option value="100">100%</option>
+                  <option value="115">115%</option>
+                  <option value="125">125%</option>
+                  <option value="150">150%</option>
+                  <option value="175">175%</option>
+                  <option value="200">200%</option>
+                </select>
+              </div>
             </div>
-            <div class="form-row">
-              <label class="form-label" data-i18n="setting_scale">Масштаб интерфейса</label>
-              <select class="storm-select" id="setScale">
-                <option value="auto" data-i18n="scale_auto">Авто</option>
-                <option value="75">75%</option>
-                <option value="85">85%</option>
-                <option value="100">100%</option>
-                <option value="115">115%</option>
-                <option value="125">125%</option>
-                <option value="150">150%</option>
-                <option value="175">175%</option>
-                <option value="200">200%</option>
-              </select>
+          </div>
+
+          <div class="settings-section-card" id="appearancePreviewWrap">
+            <div class="settings-section-head">
+              <span class="settings-section-title">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
+                <span data-i18n="preview_title">Предпросмотр интерфейса</span>
+              </span>
+              <span class="preview-state-badge" id="previewStateBadge">MIDNIGHT - #8B5CF6 - Century Gothic</span>
             </div>
-            <div class="form-row">
-              <label class="form-label" id="lblSetViewMode">Режим списка</label>
-              <select class="storm-select" id="setViewMode">
-                <option value="cards" data-i18n="view_cards">Карточки</option>
-                <option value="table" data-i18n="view_table">Таблица</option>
-              </select>
+            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="midnight">
+              <div class="ap-titlebar">
+                <div class="ap-tb-left">
+                  <span class="ap-logo-dot"></span>
+                  <span>STORM TORRENT</span>
+                  <span class="ap-live-pill" data-i18n="live_status">LIVE</span>
+                </div>
+                <div class="ap-win-dots"><span></span><span></span><span></span></div>
+              </div>
+              <div class="ap-body">
+                <div class="ap-sidebar">
+                  <span class="ap-nav active"><span class="ap-nav-dot"></span><span data-i18n="preview_sample_nav_all">Все</span></span>
+                  <span class="ap-nav"><span class="ap-nav-dot"></span><span data-i18n="preview_sample_nav_dl">Загрузки</span></span>
+                </div>
+                <div class="ap-main">
+                  <div class="ap-main-top">
+                    <div>
+                      <div class="ap-eyebrow" data-i18n="preview_sample_eyebrow">АКТИВНАЯ ЗАГРУЗКА</div>
+                      <div class="ap-timer tabular">68.4% - 42.6 MB/s</div>
+                    </div>
+                    <span class="ap-font-sample" id="previewFontSample">Century Gothic</span>
+                  </div>
+                  <div class="ap-bar-track"><div class="ap-bar-fill"></div></div>
+                  <div class="ap-actions">
+                    <div class="ap-btn-group">
+                      <span class="ap-btn-primary" data-i18n="preview_sample_btn">Применить</span>
+                      <span class="ap-btn-ghost" data-i18n="preview_sample_secondary">Подробнее</span>
+                    </div>
+                    <span class="ap-meta tabular">DHT 248 - 1G1R</span>
+                  </div>
+                </div>
+              </div>
             </div>
+          </div>
+
+          <div class="settings-section-card">
             <div class="form-row">
-              <label class="form-label" data-i18n="ui_density_label">Плотность списка</label>
-              <select class="storm-select" id="setUiDensity">
-                <option value="comfortable" data-i18n="density_comfortable">Комфортная</option>
-                <option value="compact" data-i18n="density_compact">Компактная</option>
-              </select>
-            </div>
-            <div class="form-row" style="justify-content:flex-end;">
-              <label class="toggle-label" style="height:38px;">
-                <input type="checkbox" id="setAlwaysOnTop"/>
-                <span data-i18n="setting_always_on_top">Поверх всех окон</span>
+              <label class="form-label settings-pane-label">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M19 3v4" stroke="var(--ico-violet)"/><path d="M21 5h-4" stroke="var(--ico-sky)"/></svg>
+                <span data-i18n="setting_theme">Тема оформления</span>
               </label>
+              <div class="theme-chips" id="themeChips"></div>
             </div>
           </div>
 
-          <div class="form-row">
-            <label class="form-label" data-i18n="setting_theme">Тема оформления</label>
-            <div class="theme-chips" id="themeChips"></div>
+          <div class="settings-section-card">
+            <div class="form-row">
+              <label class="form-label settings-pane-label">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-pink)" fill-opacity="0.30" stroke="var(--ico-pink)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-cyan)" stroke-width="1.8"/></svg>
+                <span data-i18n="setting_accent">Акцентный цвет</span>
+              </label>
+              <div class="accent-dots" id="accentDots"></div>
+            </div>
+
+            <div class="form-row">
+              <label class="form-label settings-pane-label">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7" stroke="var(--ico-orange)"/><line x1="9" y1="20" x2="15" y2="20" stroke="var(--ico-rose)"/><line x1="12" y1="4" x2="12" y2="20" stroke="var(--ico-amber)"/></svg>
+                <span data-i18n="setting_font">Шрифт</span>
+              </label>
+              <div class="font-pills" id="fontPills"></div>
+            </div>
           </div>
 
-          <div class="form-row">
-            <label class="form-label" data-i18n="setting_accent">Акцентный цвет</label>
-            <div class="accent-dots" id="accentDots"></div>
-          </div>
-
-          <div class="form-row">
-            <label class="form-label" data-i18n="setting_font">Шрифт</label>
-            <div class="font-pills" id="fontPills"></div>
+          <div class="settings-section-card">
+            <div class="settings-grid">
+              <div class="form-row">
+                <label class="form-label" id="lblSetViewMode">Режим списка</label>
+                <select class="storm-select" id="setViewMode">
+                  <option value="cards" data-i18n="view_cards">Карточки</option>
+                  <option value="table" data-i18n="view_table">Таблица</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="ui_density_label">Плотность списка</label>
+                <select class="storm-select" id="setUiDensity">
+                  <option value="comfortable" data-i18n="density_comfortable">Комфортная</option>
+                  <option value="compact" data-i18n="density_compact">Компактная</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- 2. Downloads -->
         <div class="settings-panel" id="stabDownloads">
-          <div class="form-row">
-            <label class="form-label" data-i18n="setting_download_dir">Папка загрузок по умолчанию</label>
-            <div class="folder-picker-row">
-              <input class="storm-input" id="setDownloadDir" type="text"/>
-              <button class="btn-3d btn-ghost btn-sm" id="btnBrowseDownloadDir" type="button" data-i18n="browse">Обзор</button>
+          <div class="settings-section-card">
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_download_dir">Папка загрузок по умолчанию</label>
+              <div class="folder-picker-row">
+                <input class="storm-input" id="setDownloadDir" type="text"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnBrowseDownloadDir" type="button" data-i18n="browse">Обзор</button>
+              </div>
             </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setUseTempDir"/>
+              <span data-i18n="setting_use_temp_dir">Использовать временную папку для незавершенных загрузок</span>
+            </label>
+            <div class="form-row">
+              <label class="form-label" data-i18n="setting_temp_dir">Временная папка загрузок</label>
+              <div class="folder-picker-row">
+                <input class="storm-input" id="setTempDir" type="text"/>
+                <button class="btn-3d btn-ghost btn-sm" id="btnBrowseTempDir" type="button" data-i18n="browse">Обзор</button>
+              </div>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="setPreallocate"/>
+              <span data-i18n="setting_preallocate">Предварительно выделять место на диске</span>
+            </label>
           </div>
 
           <div class="settings-box">
@@ -2808,7 +2932,7 @@
             </label>
             <div class="form-row">
               <input class="storm-input mono" id="setPostCmd" type="text" placeholder="powershell -File C:\scripts\done.ps1 &quot;%N&quot; &quot;%F&quot;"/>
-              <div class="sys-status-desc" id="lblPostCmdHint">Переменные: %N (имя), %F (путь к файлу/папке), %D (папка сохранения), %I (инфо-хеш), %C (категория), %T (теги)</div>
+              <div class="sys-status-desc" id="lblPostCmdHint" data-i18n="post_cmd_hint">Переменные: %N (имя), %F (путь к файлу/папке), %D (папка сохранения), %I (инфо-хеш), %C (категория), %T (теги)</div>
             </div>
           </div>
 
@@ -2964,7 +3088,7 @@
               </div>
               <div class="form-row">
                 <label class="form-label" id="lblProxyPass">Пароль</label>
-                <input class="storm-input" id="setProxyPass" type="password" autocomplete="new-password"/>
+                <div class="secret-input-row"><input class="storm-input" id="setProxyPass" type="password" autocomplete="new-password"/><button class="btn-3d btn-ghost btn-sm" id="btnClearProxyPass" type="button" data-i18n="clear_secret_btn">Очистить</button></div>
               </div>
             </div>
           </div>
@@ -3041,11 +3165,11 @@
             </div>
             <div class="form-row">
               <label class="form-label" data-i18n="setting_webui_pass">Пароль доступа</label>
-              <input class="storm-input" id="setWebPass" type="password" autocomplete="new-password"/>
+              <div class="secret-input-row"><input class="storm-input" id="setWebPass" type="password" autocomplete="new-password"/><button class="btn-3d btn-ghost btn-sm" id="btnClearWebPass" type="button" data-i18n="clear_secret_btn">Очистить</button></div>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblWebPin">Быстрый мобильный PIN-код</label>
-              <input class="storm-input" id="setWebPin" type="password" autocomplete="new-password"/>
+              <div class="secret-input-row"><input class="storm-input" id="setWebPin" type="password" autocomplete="new-password"/><button class="btn-3d btn-ghost btn-sm" id="btnClearWebPin" type="button" data-i18n="clear_secret_btn">Очистить</button></div>
             </div>
           </div>
 
@@ -3175,9 +3299,55 @@
           </div>
         </div>
 
-        <!-- 7. System -->
+        <!-- 8. System (Common STORM block + STORM TORRENT block, Law 61) -->
         <div class="settings-panel" id="stabSystem">
-          <div class="settings-box">
+          <div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/><line x1="9" y1="1" x2="9" y2="4" stroke="var(--ico-cyan)"/><line x1="15" y1="1" x2="15" y2="4" stroke="var(--ico-cyan)"/><line x1="9" y1="20" x2="9" y2="23" stroke="var(--ico-cyan)"/><line x1="15" y1="20" x2="15" y2="23" stroke="var(--ico-cyan)"/><line x1="20" y1="9" x2="23" y2="9" stroke="var(--ico-cyan)"/><line x1="20" y1="14" x2="23" y2="14" stroke="var(--ico-cyan)"/><line x1="1" y1="9" x2="4" y2="9" stroke="var(--ico-cyan)"/><line x1="1" y1="14" x2="4" y2="14" stroke="var(--ico-cyan)"/></svg>
+                <span data-i18n="sys_common_title">Основные параметры системы</span>
+              </span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.2</span>
+            </div>
+            <div class="settings-grid">
+              <label class="toggle-label">
+                <input type="checkbox" id="setCloseToTray"/>
+                <span data-i18n="setting_minimize_to_tray">Сворачивать в системный трей при закрытии</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setCheckUpdates"/>
+                <span id="lblCheckUpdates">Проверять обновления автоматически</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setAlwaysOnTop"/>
+                <span data-i18n="setting_always_on_top">Поверх всех окон</span>
+              </label>
+            </div>
+            <div class="sys-btn-row">
+              <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdates" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                <span data-i18n="check_updates">Проверить обновления</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnOpenDataDir" type="button">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>
+                <span data-i18n="open_data_folder">Открыть папку данных</span>
+              </button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnResetSettings" type="button">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="var(--ico-rose)"/><polyline points="3 3 3 8 8 8" stroke="var(--ico-rose)"/></svg>
+                <span data-i18n="reset_settings_btn">Сбросить настройки</span>
+              </button>
+            </div>
+            <div class="sys-path-line" id="sysDataDirLine"></div>
+            <span class="card-sub" id="lblUpdateStatusText"></span>
+          </div>
+
+          <div class="settings-section-card">
+            <div class="settings-section-head">
+              <span class="settings-section-title">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke="var(--ico-cyan)"/></svg>
+                <span data-i18n="sys_app_title">Параметры STORM TORRENT</span>
+              </span>
+            </div>
             <div class="sys-status-row">
               <div class="sys-status-meta">
                 <span class="sys-status-title" id="lblLongPathsTitle">Длинные пути Windows (MAX_PATH &gt; 260 символов)</span>
@@ -3222,20 +3392,12 @@
               <span data-i18n="setting_start_minimized">Запускать свёрнутым в трей</span>
             </label>
             <label class="toggle-label">
-              <input type="checkbox" id="setCloseToTray"/>
-              <span data-i18n="setting_minimize_to_tray">Сворачивать в системный трей при закрытии</span>
-            </label>
-            <label class="toggle-label">
               <input type="checkbox" id="setConfirmDelete"/>
               <span data-i18n="setting_confirm_delete">Подтверждать удаление торрентов</span>
             </label>
             <label class="toggle-label">
               <input type="checkbox" id="setNotifyComplete"/>
               <span data-i18n="setting_notifications">Показывать уведомления о завершении загрузок</span>
-            </label>
-            <label class="toggle-label">
-              <input type="checkbox" id="setCheckUpdates"/>
-              <span id="lblCheckUpdates">Проверять обновления автоматически</span>
             </label>
             <label class="toggle-label">
               <input type="checkbox" id="setWindowsToasts"/>
@@ -3285,7 +3447,7 @@
             <div class="sys-status-row">
               <div class="sys-status-meta">
                 <span class="sys-status-title" id="lblFullBackupTitle">Полная резервная копия (.zip)</span>
-                <span class="sys-status-desc" id="lblBackupResult">Экспорт и восстановление всех настроек, RSS, метаданных и статистики</span>
+                <span class="sys-status-desc" id="lblBackupResult" data-i18n="backup_full_desc">Экспорт и восстановление всех настроек, RSS, метаданных и статистики</span>
               </div>
               <div class="backup-actions-row">
                 <button class="btn-3d btn-primary btn-sm" id="btnExportFullBackup" type="button">Экспорт бэкапа</button>
@@ -3334,25 +3496,64 @@
             </div>
           </div>
 
-          <div class="sys-status-row settings-box">
-            <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.1</span>
-              <span class="card-sub" id="lblUpdateStatusText"></span>
-            </div>
+          <div class="settings-section-card">
             <div class="toolbar-group" style="flex-wrap:wrap;">
               <button class="btn-3d btn-ghost btn-sm" id="btnSystemPresetCategories" type="button" data-i18n="preset_categories_btn">Создать домашние категории</button>
               <button class="btn-3d btn-ghost btn-sm" id="btnExportSettings" type="button" data-i18n="export_settings_btn">Экспорт настроек</button>
               <button class="btn-3d btn-ghost btn-sm" id="btnImportSettings" type="button" data-i18n="import_settings_btn">Импорт настроек</button>
               <input class="hidden" id="inpImportSettings" type="file" accept=".json,application/json"/>
-              <button class="btn-3d btn-ghost btn-sm" id="btnCheckUpdates" type="button">Проверить обновления</button>
             </div>
+          </div>
+        </div>
+
+        <!-- 9. About (Canonical 3-Block STORM LIMITS Layout, Laws 59 & 61) -->
+        <div class="settings-panel" id="stabAbout">
+          <div class="about-header">
+            <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
+            <div class="about-header-copy">
+              <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
+              <div class="about-version-line" id="aboutVersion">3.0.2</div>
+              <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
+              <div class="about-head-actions">
+                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                  <span data-i18n="check_updates">Проверить обновления</span>
+                </button>
+                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://stormgamesworld.ru" type="button">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>
+                  <span>STORM GAMES WORLD</span>
+                </button>
+                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://github.com/ReiKatari/STORM_TORRENT" type="button">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>
+                  <span>GitHub</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="about-card about-sys-wrap">
+            <div class="about-card-head">
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="2" y="14" width="20" height="8" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><circle cx="6" cy="6" r="1.1" fill="var(--ico-emerald)" stroke="none"/><circle cx="6" cy="18" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>
+              <span data-i18n="about_sys_title">Параметры системы</span>
+            </div>
+            <div class="about-sys-card" id="aboutSysCard"></div>
+          </div>
+
+          <div class="about-card about-ack-card">
+            <strong class="about-ack-title">
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/></svg>
+              <span data-i18n="ack_title">Благодарности и экосистема</span>
+            </strong>
+            <div class="about-ack-line" data-i18n="ack_engine">librqbit, протоколы BitTorrent (DHT, PEX, LSD, uTP, MSE/PE), ClrMamePro / No-Intro / Redump DAT</div>
+            <div class="about-ack-line" data-i18n="ack_rust">Rust, tokio, axum, tao, wry, reqwest, serde, qrcode, sysinfo, Windows DPAPI</div>
+            <div class="about-ack-line" data-i18n="ack_storm">STORM LIMITS, STORM READER, STORM MINERVA - STORM AURORA FLUID</div>
           </div>
         </div>
         </div>
       </div>
 
       <div class="modal-actions modal-foot">
-        <button class="btn-3d btn-primary" data-close-modal="settingsModal" type="button" data-i18n="btn_done">Готово</button>
+        <button class="btn-3d btn-primary" data-close-modal="settingsModal" type="button" data-i18n="close">Закрыть</button>
       </div>
     </div>
   </div>
@@ -3518,7 +3719,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.1"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.2"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -3930,6 +4131,28 @@
       <div class="modal-actions modal-foot">
         <button class="btn-3d btn-ghost" id="btnExitCancel" type="button" data-i18n="cancel_btn">Cancel</button>
         <button class="btn-3d btn-danger" id="btnExitConfirm" type="button" data-i18n="exit_confirm_btn">Exit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Settings Confirmation Modal (Laws 51 & 55) -->
+  <div class="modal-backdrop hidden" id="resetSettingsModal">
+    <div class="modal-card modal-sm storm-upd-modal">
+      <div class="storm-upd-head">
+        <div class="storm-upd-icon-box err">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3 data-i18n="reset_settings_btn">Сбросить настройки</h3>
+          <span class="storm-upd-sub">STORM TORRENT</span>
+        </div>
+      </div>
+      <div class="modal-body storm-upd-body">
+        <p class="modal-text" data-i18n="reset_settings_confirm" style="text-align:center;">Сбросить все настройки к значениям по умолчанию?</p>
+      </div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-ghost" data-close-modal="resetSettingsModal" type="button" data-i18n="btn_cancel">Отмена</button>
+        <button class="btn-3d btn-danger" id="btnResetSettingsConfirm" type="button" data-i18n="reset_settings_btn">Сбросить настройки</button>
       </div>
     </div>
   </div>

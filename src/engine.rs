@@ -3825,6 +3825,26 @@ impl TorrentEngine {
 
     pub fn update_settings(&self, mut new_settings: AppSettings) -> anyhow::Result<()> {
         normalize_add_default_settings(&mut new_settings);
+        new_settings.language = storage::normalize_language_code(&new_settings.language);
+        new_settings.font = crate::models::normalize_font_name(&new_settings.font);
+        if new_settings.listen_port == 0 {
+            new_settings.listen_port = 51413;
+        }
+        if new_settings.web_port < 1024 {
+            new_settings.web_port = 18090;
+        }
+        if new_settings.proxy_port == 0 {
+            new_settings.proxy_port = 1080;
+        }
+        new_settings.schedule_from_hour = new_settings.schedule_from_hour.min(23);
+        new_settings.schedule_to_hour = new_settings.schedule_to_hour.min(23);
+        new_settings.schedule_from_min = new_settings.schedule_from_min.min(59);
+        new_settings.schedule_to_min = new_settings.schedule_to_min.min(59);
+        new_settings.disk_guard_min_gb = new_settings.disk_guard_min_gb.clamp(1, 10000);
+        new_settings.max_peers_per_torrent = new_settings.max_peers_per_torrent.clamp(10, 2000);
+        new_settings.auto_task_snapshot_interval_hours =
+            new_settings.auto_task_snapshot_interval_hours.clamp(1, 720);
+        new_settings.auto_task_snapshot_keep = new_settings.auto_task_snapshot_keep.clamp(1, 200);
         let (prev_autostart, prev_minimized) = {
             let cur = self.settings.read().unwrap_or_else(|e| e.into_inner());
             if new_settings.web_password.is_empty() && new_settings.web_password_set {
@@ -6756,6 +6776,9 @@ impl TorrentEngine {
                 .clone(),
             lifetime_stats,
             create_torrent_progress,
+            os_language: storage::detect_os_language(),
+            data_dir: storage::app_data_dir().to_string_lossy().to_string(),
+            is_portable: storage::is_portable_mode(),
             ..Default::default()
         };
         state.apply_runtime_flags(&runtime_flags);
@@ -7500,7 +7523,7 @@ impl TorrentEngine {
                 );
                 #[cfg(target_os = "windows")]
                 if settings.windows_toast_notifications {
-                    let (title, body) = if settings.language == "ru" {
+                    let (title, body) = if storage::resolve_effective_language(&settings.language) == "ru" {
                         (
                             "VPN Kill Switch активирован",
                             format!("Интерфейс {iface} недоступен - все торренты приостановлены"),
@@ -7759,7 +7782,8 @@ impl TorrentEngine {
                 );
                 #[cfg(target_os = "windows")]
                 if settings.windows_toast_notifications {
-                    let (title, body) = if settings.language == "ru" {
+                    let eff_lang = storage::resolve_effective_language(&settings.language);
+                    let (title, body) = if eff_lang == "ru" {
                         (
                             "Мало места на диске",
                             format!(
@@ -7781,7 +7805,7 @@ impl TorrentEngine {
                         &body,
                         Some(&low_dir.to_string_lossy()),
                         None,
-                        if settings.language == "ru" {
+                        if eff_lang == "ru" {
                             "Открыть папку"
                         } else {
                             "Open Folder"

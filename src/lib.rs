@@ -1,5 +1,6 @@
 pub mod automation;
 pub mod discovery;
+pub mod embedded_fonts;
 pub mod engine;
 pub mod flat_storage;
 pub mod models;

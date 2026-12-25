@@ -28,7 +28,7 @@ use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, LocalFree,
 };
 #[cfg(target_os = "windows")]
-use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::Globalization::{GetSystemDefaultUILanguage, GetUserDefaultUILanguage};
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
@@ -93,6 +93,10 @@ static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 fn io_lock() -> &'static Mutex<()> {
     STORAGE_IO_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+pub fn is_portable_mode() -> bool {
+    portable_data_dir().is_some()
 }
 
 fn portable_data_dir() -> Option<PathBuf> {
@@ -212,6 +216,9 @@ pub fn default_download_dir() -> PathBuf {
 
 pub fn normalize_language_code(s: &str) -> String {
     let lower = s.trim().replace('_', "-").to_ascii_lowercase();
+    if lower == "auto" {
+        return "auto".to_string();
+    }
     if lower.is_empty() {
         return "en".to_string();
     }
@@ -240,39 +247,61 @@ pub fn normalize_language_code(s: &str) -> String {
     .to_string()
 }
 
+pub fn resolve_effective_language(setting: &str) -> String {
+    let norm = normalize_language_code(setting);
+    if norm == "auto" {
+        detect_os_language()
+    } else {
+        norm
+    }
+}
+
+pub fn map_win32_lang_id(lang_id: u16) -> &'static str {
+    let primary = lang_id & 0x03FF;
+    match primary {
+        0x07 => "de",
+        0x0A => "es",
+        0x0C => "fr",
+        0x10 => "it",
+        0x16 => "pt-BR",
+        0x2A => "vi",
+        0x23 => "be",
+        0x19 => "ru",
+        0x22 => "uk",
+        0x20 => "ur",
+        0x01 => "ar",
+        0x39 => "hi",
+        0x45 => "bn",
+        0x11 => "ja",
+        0x04 => "zh",
+        _ => "en",
+    }
+}
+
 pub fn detect_os_language() -> String {
     #[cfg(target_os = "windows")]
     {
-        let lang_id = unsafe { GetUserDefaultUILanguage() };
-        let primary = lang_id & 0x03FF;
-        match primary {
-            0x07 => "de",
-            0x09 => "en",
-            0x0A => "es",
-            0x0C => "fr",
-            0x10 => "it",
-            0x16 => "pt-BR",
-            0x2A => "vi",
-            0x23 => "be",
-            0x19 => "ru",
-            0x22 => "uk",
-            0x20 => "ur",
-            0x01 => "ar",
-            0x39 => "hi",
-            0x45 => "bn",
-            0x11 => "ja",
-            0x04 => "zh",
-            _ => "en",
-        }
-        .to_string()
+        let user_lang = unsafe { GetUserDefaultUILanguage() };
+        let lang_id = if user_lang != 0 {
+            user_lang
+        } else {
+            unsafe { GetSystemDefaultUILanguage() }
+        };
+        map_win32_lang_id(lang_id).to_string()
     }
     #[cfg(not(target_os = "windows"))]
     {
         if let Some(paths) = ANDROID_PATHS.get() {
-            return normalize_language_code(&paths.os_lang);
+            let norm = normalize_language_code(&paths.os_lang);
+            if norm != "auto" {
+                return norm;
+            }
         }
         if let Ok(lang) = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")) {
-            return normalize_language_code(&lang);
+            let norm = normalize_language_code(&lang);
+            if norm != "auto" {
+                return norm;
+            }
         }
         "en".to_string()
     }
@@ -349,6 +378,23 @@ fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, Strin
     Ok(persisted)
 }
 
+fn migrate_loaded_settings(parsed: &mut AppSettings) -> bool {
+    let mut changed = false;
+    if !parsed.font_default_v2_migrated {
+        if parsed.font.trim().is_empty() || parsed.font == "Inter" {
+            parsed.font = "Century Gothic".to_string();
+        }
+        parsed.font_default_v2_migrated = true;
+        changed = true;
+    }
+    let normalized_font = crate::models::normalize_font_name(&parsed.font);
+    if normalized_font != parsed.font {
+        parsed.font = normalized_font;
+        changed = true;
+    }
+    changed
+}
+
 fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
     decrypt_settings_secrets(&mut settings);
     settings.language = normalize_language_code(&settings.language);
@@ -364,8 +410,11 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     let tmp = append_suffix(&path, ".tmp");
     let bak = append_suffix(&path, ".bak");
 
-    if let Ok(parsed) = read_and_parse_json::<AppSettings>(&path) {
-        if !bak.exists() {
+    if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(&path) {
+        if migrate_loaded_settings(&mut parsed) {
+            let _ = write_json_atomic(&path, &parsed);
+            let _ = write_json_atomic(&bak, &parsed);
+        } else if !bak.exists() {
             let _ = write_json_atomic(&bak, &parsed);
         }
         return normalize_loaded_settings(parsed);
@@ -377,14 +426,14 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     }
 
     for candidate in [&tmp, &bak] {
-        if let Ok(parsed) = read_and_parse_json::<AppSettings>(candidate) {
+        if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(candidate) {
+            let _ = migrate_loaded_settings(&mut parsed);
             let _ = write_json_atomic(&path, &parsed);
             return normalize_loaded_settings(parsed);
         }
     }
 
     let mut def = AppSettings::default();
-    def.language = detect_os_language();
     def.download_dir = default_download_dir().to_string_lossy().to_string();
     #[cfg(target_os = "android")]
     {
@@ -2160,9 +2209,79 @@ mod tests {
             ("zh-CN", "zh"),
             ("xx-UNKNOWN", "en"),
             ("", "en"),
+            ("auto", "auto"),
         ];
         for (raw, want) in expected {
             assert_eq!(normalize_language_code(raw), want, "input={raw}");
         }
+    }
+
+    #[test]
+    fn win32_lang_id_maps_all_16_canonical_languages_and_en_fallback() {
+        let cases = [
+            (0x0407u16, "de"),
+            (0x0409u16, "en"),
+            (0x0C0Au16, "es"),
+            (0x040Cu16, "fr"),
+            (0x0410u16, "it"),
+            (0x0416u16, "pt-BR"),
+            (0x0816u16, "pt-BR"),
+            (0x042Au16, "vi"),
+            (0x0423u16, "be"),
+            (0x0419u16, "ru"),
+            (0x0422u16, "uk"),
+            (0x0420u16, "ur"),
+            (0x0401u16, "ar"),
+            (0x0439u16, "hi"),
+            (0x0445u16, "bn"),
+            (0x0411u16, "ja"),
+            (0x0804u16, "zh"),
+            (0x0404u16, "zh"),
+            (0x0412u16, "en"),
+            (0x0000u16, "en"),
+        ];
+        for (lang_id, expected) in cases {
+            assert_eq!(map_win32_lang_id(lang_id), expected, "lang_id=0x{lang_id:04X}");
+        }
+    }
+
+    #[test]
+    fn fresh_load_settings_defaults_to_auto_os_language() {
+        let dir = TempTestDir::new("fresh_auto_lang");
+        let loaded = load_settings_in_dir(&dir.path);
+        assert_eq!(loaded.language, "auto");
+        assert_eq!(loaded.font, "Century Gothic");
+        assert!(loaded.font_default_v2_migrated);
+        assert_eq!(resolve_effective_language(&loaded.language), detect_os_language());
+    }
+
+    #[test]
+    fn font_default_v2_migration_migrates_legacy_inter_and_preserves_custom() {
+        let dir_legacy = TempTestDir::new("font_mig_legacy");
+        fs::write(dir_legacy.path.join("settings.json"), r#"{"font":"Inter","language":"ru"}"#).unwrap();
+        let migrated = load_settings_in_dir(&dir_legacy.path);
+        assert_eq!(migrated.font, "Century Gothic");
+        assert!(migrated.font_default_v2_migrated);
+
+        // User explicitly picks Inter again after migration -> preserved
+        let mut chosen = migrated;
+        chosen.font = "Inter".to_string();
+        save_settings_in_dir(&dir_legacy.path, &chosen).unwrap();
+        let reloaded = load_settings_in_dir(&dir_legacy.path);
+        assert_eq!(reloaded.font, "Inter");
+        assert!(reloaded.font_default_v2_migrated);
+
+        // Legacy custom font choice (e.g. JetBrains Mono) -> preserved
+        let dir_custom = TempTestDir::new("font_mig_custom");
+        fs::write(dir_custom.path.join("settings.json"), r#"{"font":"JetBrains Mono","language":"ru"}"#).unwrap();
+        let custom_loaded = load_settings_in_dir(&dir_custom.path);
+        assert_eq!(custom_loaded.font, "JetBrains Mono");
+        assert!(custom_loaded.font_default_v2_migrated);
+
+        // Legacy Orbitron -> migrated to Rajdhani
+        let dir_orb = TempTestDir::new("font_mig_orb");
+        fs::write(dir_orb.path.join("settings.json"), r#"{"font":"Orbitron","font_default_v2_migrated":true}"#).unwrap();
+        let orb_loaded = load_settings_in_dir(&dir_orb.path);
+        assert_eq!(orb_loaded.font, "Rajdhani");
     }
 }
