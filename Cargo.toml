@@ -1,8 +1,13 @@
 [package]
 name = "storm-torrent"
-version = "2.4.0"
+version = "3.0.0"
 edition = "2021"
-description = "STORM TORRENT - Modern BitTorrent client for Windows"
+description = "STORM TORRENT - Cross-platform BitTorrent client"
+
+[lib]
+name = "storm_torrent_core"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "storm_torrent"
@@ -16,23 +21,16 @@ strip = true
 panic = "abort"
 
 [dependencies]
-librqbit = { version = "9.1", default-features = false, features = ["default-tls", "http-api-client"] }
 tokio = { version = "1.45", features = ["full"] }
 axum = { version = "0.8", features = ["multipart", "ws"] }
 tower-http = { version = "0.7", features = ["cors", "limit"] }
-tao = "0.38"
-wry = "0.58"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
 chrono = { version = "0.4", features = ["serde"] }
 base64 = "0.22"
 rand = "0.9"
 url = "2.5"
-open = "5.3"
-image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
-rfd = "0.15"
 local-ip-address = "0.6"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 anyhow = "1.0"
@@ -42,7 +40,16 @@ futures-util = "0.3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 regex = "1"
 
-[dependencies.windows-sys]
+[target.'cfg(target_os = "windows")'.dependencies]
+librqbit = { version = "9.1", default-features = false, features = ["default-tls", "http-api-client"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
+tao = "0.38"
+wry = "0.58"
+open = "5.3"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+rfd = "0.15"
+
+[target.'cfg(target_os = "windows")'.dependencies.windows-sys]
 version = "0.61"
 features = [
     "Win32_Foundation",
@@ -65,8 +72,19 @@ features = [
     "Win32_Networking_WinSock",
 ]
 
-[build-dependencies]
+[target.'cfg(target_os = "windows")'.build-dependencies]
 winres = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+libc = "0.2"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls", "http-api-client"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[target.'cfg(all(not(target_os = "windows"), not(target_os = "android")))'.dependencies]
+libc = "0.2"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls", "http-api-client"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }

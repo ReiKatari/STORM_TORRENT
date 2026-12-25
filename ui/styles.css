@@ -1232,7 +1232,8 @@ body.theme-day .speed-limit-pill.active {
   flex-direction: column;
   gap: 9px;
   cursor: pointer;
-  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  contain: layout style;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 18px rgba(0, 0, 0, 0.16);
 }
 
@@ -1243,8 +1244,10 @@ body.theme-day .speed-limit-pill.active {
 
 .torrent-card.selected,
 .torrent-card.active {
+  background-color: rgba(var(--accent-rgb), 0.12);
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.45), 0 10px 26px rgba(var(--accent-rgb), 0.22);
+  border-inline-start: 3px solid var(--accent);
+  box-shadow: none;
 }
 
 .torrent-card-top {
@@ -1411,7 +1414,6 @@ body.theme-day .torrent-progress-track {
   background: linear-gradient(90deg, var(--accent), var(--cyan));
   transform-origin: left center;
   transform: scaleX(0);
-  will-change: transform;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
   overflow: hidden;
 }
@@ -1427,14 +1429,6 @@ body.theme-day .torrent-progress-track {
 
 .torrent-progress-fill.error {
   background: linear-gradient(90deg, #f43f5e, #ef4444);
-}
-
-.torrent-progress-fill.downloading::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
-  animation: shimmerSweep 2.4s infinite;
 }
 
 .torrent-pct-label {
@@ -1531,7 +1525,44 @@ body.theme-day .torrent-progress-track {
 .torrent-table tbody tr {
   border-bottom: 1px solid rgba(var(--accent-rgb), 0.12);
   cursor: pointer;
-  transition: background 0.14s ease;
+  contain: layout style;
+  transition: background-color 0.12s ease;
+}
+
+.torrent-table tbody tr:not(.virtual-spacer) {
+  height: 42px;
+  box-sizing: border-box;
+}
+
+body.density-compact .torrent-table tbody tr:not(.virtual-spacer) {
+  height: 34px;
+}
+
+body.density-spacious .torrent-table tbody tr:not(.virtual-spacer) {
+  height: 48px;
+}
+
+.torrent-table tbody tr.virtual-spacer,
+.torrent-table tbody tr.virtual-spacer:hover {
+  background: transparent;
+  border: none;
+  cursor: default;
+  pointer-events: none;
+  contain: strict;
+}
+
+.torrent-table tbody tr.virtual-spacer td {
+  padding: 0 !important;
+  border: none !important;
+  line-height: 0;
+  font-size: 0;
+}
+
+.virtual-card-spacer {
+  flex: 0 0 auto;
+  width: 100%;
+  pointer-events: none;
+  contain: strict;
 }
 
 .torrent-table tbody tr:hover {
@@ -1539,8 +1570,13 @@ body.theme-day .torrent-progress-track {
 }
 
 .torrent-table tbody tr.selected {
-  background: rgba(var(--accent-rgb), 0.18);
-  box-shadow: inset 3px 0 0 var(--accent);
+  background-color: rgba(var(--accent-rgb), 0.18);
+  border-inline-start: 3px solid var(--accent);
+  box-shadow: none;
+}
+
+.torrent-table tbody tr.selected td:first-child {
+  border-inline-start: 3px solid var(--accent);
 }
 
 .torrent-table tbody td {
@@ -3773,14 +3809,20 @@ body.density-compact .file-row {
 /* Multi-Select Torrent Rows & Floating Bulk Badge */
 .torrent-card.multi-selected {
   border-color: var(--cyan);
-  background: rgba(56, 189, 248, 0.10);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 8px 22px rgba(56, 189, 248, 0.16);
+  border-inline-start: 3px solid var(--cyan);
+  background-color: rgba(56, 189, 248, 0.10);
+  box-shadow: none;
 }
 
 .torrent-table tr.multi-selected,
 .torrent-table tbody tr.multi-selected {
-  background: rgba(56, 189, 248, 0.14);
-  box-shadow: inset 3px 0 0 var(--cyan);
+  background-color: rgba(56, 189, 248, 0.14);
+  border-inline-start: 3px solid var(--cyan);
+  box-shadow: none;
+}
+
+.torrent-table tbody tr.multi-selected td:first-child {
+  border-inline-start: 3px solid var(--cyan);
 }
 
 .bulk-selection-bar,
@@ -3795,13 +3837,12 @@ body.density-compact .file-row {
   gap: 10px;
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-solid);
+  border: 1px solid var(--accent);
+  background: var(--surface-solid, #161229);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 700;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
-  backdrop-filter: blur(14px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   animation: fadeSlideIn 0.16s ease-out;
 }
 
@@ -4654,7 +4695,8 @@ body.theme-day .rom-savings-badge {
   padding: 0 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   font-size: 12px;
-  transition: background 0.12s ease, opacity 0.14s ease;
+  contain: layout style;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
 }
 
 body.theme-day .vfile-row {
@@ -5131,22 +5173,7 @@ body .mini-chip {
   overflow: hidden;
   transform-origin: left center;
   transform: scaleX(0);
-  will-change: transform;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
-}
-
-.progress-fill.is-active::after,
-.torrent-progress-fill.is-active::after,
-.torrent-progress-fill.checking::after,
-.table-progress-fill.is-active::after,
-.file-progress-fill.is-active::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
-  transform: translateX(-100%);
-  animation: shimmerSweep 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  pointer-events: none;
 }
 
 .stat-card,
@@ -5631,9 +5658,10 @@ body.theme-day .minerva-error-box.is-err {
 .torrent-card,
 .torrent-table tbody tr,
 .file-row,
-.file-tree-row {
+.file-tree-row,
+.vfile-row {
   contain: layout style;
-  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .modal-backdrop,
@@ -8525,27 +8553,30 @@ body.theme-day .vfile-folder-prio-btn.prio-max {
 }
 
 .vfile-row.is-row-selected {
-  background: rgba(var(--accent-rgb), 0.14);
-  box-shadow: inset 2px 0 0 0 var(--accent);
+  background-color: rgba(var(--accent-rgb), 0.14);
+  border-inline-start: 2px solid var(--accent);
+  box-shadow: none;
 }
 
 .vfile-row.is-row-selected:hover {
-  background: rgba(var(--accent-rgb), 0.21);
+  background-color: rgba(var(--accent-rgb), 0.21);
 }
 
 .vfile-row.unchecked.is-row-selected {
   opacity: 0.72;
-  background: rgba(var(--accent-rgb), 0.10);
-  box-shadow: inset 2px 0 0 0 var(--accent);
+  background-color: rgba(var(--accent-rgb), 0.10);
+  border-inline-start: 2px solid var(--accent);
+  box-shadow: none;
 }
 
 body.theme-day .vfile-row.is-row-selected {
-  background: rgba(var(--accent-rgb), 0.11);
-  box-shadow: inset 2px 0 0 0 var(--accent);
+  background-color: rgba(var(--accent-rgb), 0.11);
+  border-inline-start: 2px solid var(--accent);
+  box-shadow: none;
 }
 
 body.theme-day .vfile-row.is-row-selected:hover {
-  background: rgba(var(--accent-rgb), 0.17);
+  background-color: rgba(var(--accent-rgb), 0.17);
 }
 
 .vfile-row.is-dragging {

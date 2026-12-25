@@ -7,18 +7,19 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as AxumPath, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, OriginalUri, Path as AxumPath, Query, State};
 use axum::http::header::{
-    HeaderName, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE,
-    COOKIE, RANGE, SET_COOKIE,
+    HeaderName, ACCEPT_RANGES, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
+    CONTENT_TYPE, COOKIE, RANGE, SET_COOKIE,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, delete, get, post};
 use axum::{Json, Router};
 use bytes::Bytes;
+use chrono::Utc;
 use futures_util::stream;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -26,8 +27,15 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::watch;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
+use crate::discovery::{
+    self, build_browser_pair_url, build_pairing_uri, ct_eq_str, detect_host_name,
+    detect_tailscale_ips, normalize_http_base_url, parse_pairing_target,
+};
 use crate::engine::TorrentEngine;
-use crate::models::{AddTorrentRequest, AppSettings, CategoryInfo, FullAppState, TorrentView};
+use crate::models::{
+    AddTorrentRequest, AppSettings, CategoryInfo, FullAppState, RemotePcProfile, TorrentView,
+};
+use crate::storage;
 use crate::tasks_snapshot::{
     make_timestamped_snapshot_filename, TaskSnapshotExportOptions, TaskSnapshotRestoreOptions,
 };
@@ -49,11 +57,20 @@ mod embedded_guide {
 const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_SESSIONS: usize = 128;
 const LOGIN_RATE_LIMIT_MAX_FAILURES: u32 = 10;
+const PAIR_RATE_LIMIT_MAX_FAILURES: u32 = 6;
 const LOGIN_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 const LOGIN_RATE_LIMIT_PRUNE_THRESHOLD: usize = 1024;
 const MAX_UPLOAD_BODY_BYTES: usize = 128 * 1024 * 1024;
 const MAX_SNAPSHOT_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
+
+fn build_proxy_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
 
 #[derive(Clone)]
 pub struct WebServerHandle {
@@ -79,6 +96,10 @@ impl WebServerHandle {
             engine: engine.clone(),
             sessions: RwLock::new(HashMap::new()),
             login_failures: RwLock::new(HashMap::new()),
+            pair_failures: RwLock::new(HashMap::new()),
+            local_token: None,
+            proxy_client: build_proxy_http_client(),
+            remote_sessions: RwLock::new(HashMap::new()),
             on_external_arg,
             on_settings_updated,
             restart_tx: restart_tx.clone(),
@@ -199,6 +220,45 @@ impl WebServerHandle {
         let next = self.restart_tx.borrow().wrapping_add(1);
         let _ = self.restart_tx.send(next);
     }
+
+    #[allow(dead_code)]
+    pub fn shutdown(&self) {
+        self.restart();
+    }
+}
+
+#[allow(dead_code)]
+pub async fn start_embedded_android_server(
+    engine: Arc<TorrentEngine>,
+    local_token: String,
+) -> anyhow::Result<(u16, WebServerHandle)> {
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await?;
+    let port = listener.local_addr()?.port();
+    let (restart_tx, mut restart_rx) = watch::channel(0u64);
+    let state = Arc::new(WebState {
+        engine: engine.clone(),
+        sessions: RwLock::new(HashMap::new()),
+        login_failures: RwLock::new(HashMap::new()),
+        pair_failures: RwLock::new(HashMap::new()),
+        local_token: Some(local_token),
+        proxy_client: build_proxy_http_client(),
+        remote_sessions: RwLock::new(HashMap::new()),
+        on_external_arg: None,
+        on_settings_updated: None,
+        restart_tx: restart_tx.clone(),
+    });
+    let app = build_router(state);
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = restart_rx.changed().await;
+        })
+        .await;
+    });
+    Ok((port, WebServerHandle { restart_tx }))
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -361,6 +421,10 @@ struct WebState {
     engine: Arc<TorrentEngine>,
     sessions: RwLock<HashMap<String, Instant>>,
     login_failures: RwLock<HashMap<IpAddr, (u32, Instant)>>,
+    pair_failures: RwLock<HashMap<IpAddr, (u32, Instant)>>,
+    local_token: Option<String>,
+    proxy_client: reqwest::Client,
+    remote_sessions: RwLock<HashMap<String, String>>,
     on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
     on_settings_updated: Option<Arc<dyn Fn(&AppSettings) + Send + Sync>>,
     restart_tx: watch::Sender<u64>,
@@ -373,6 +437,9 @@ impl WebState {
     }
 
     fn auth_required_for(&self, peer_ip: SocketAddr) -> bool {
+        if self.local_token.is_some() {
+            return true;
+        }
         let settings = self.engine.settings.read().unwrap_or_else(|e| e.into_inner());
         if settings.web_bypass_localhost && peer_ip.ip().is_loopback() {
             return false;
@@ -380,12 +447,71 @@ impl WebState {
         !settings.web_password.is_empty() || !settings.web_pin.is_empty()
     }
 
+    fn is_valid_session_sid(&self, sid: &str) -> bool {
+        let now = Instant::now();
+        let mut valid = false;
+        let mut expired = false;
+        if let Ok(map) = self.sessions.read() {
+            for (stored_token, created) in map.iter() {
+                if ct_eq(stored_token.as_bytes(), sid.as_bytes()) {
+                    if now.duration_since(*created) < SESSION_TTL {
+                        valid = true;
+                    } else {
+                        expired = true;
+                    }
+                }
+            }
+        }
+        if expired {
+            if let Ok(mut map) = self.sessions.write() {
+                map.retain(|_, t| now.duration_since(*t) < SESSION_TTL);
+            }
+        }
+        valid
+    }
+
+    fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+        let raw = headers.get(AUTHORIZATION)?.to_str().ok()?.trim();
+        let prefix = "bearer ";
+        if raw.len() > prefix.len() && raw[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            let tok = raw[prefix.len()..].trim();
+            if !tok.is_empty() {
+                return Some(tok);
+            }
+        }
+        None
+    }
+
     fn is_authorized(
         &self,
         peer_ip: SocketAddr,
         headers: &HeaderMap,
-        _query: Option<&HashMap<String, String>>,
+        query: Option<&HashMap<String, String>>,
     ) -> bool {
+        if let Some(ref local_tok) = self.local_token {
+            if let Some(bearer) = Self::extract_bearer_token(headers) {
+                if ct_eq_str(bearer, local_tok) {
+                    return true;
+                }
+            }
+            if let Some(hdr_tok) = headers.get("x-storm-token").and_then(|v| v.to_str().ok()) {
+                if ct_eq_str(hdr_tok.trim(), local_tok) {
+                    return true;
+                }
+            }
+            if let Some(q_tok) = query.and_then(|q| q.get("token")) {
+                if ct_eq_str(q_tok.trim(), local_tok) {
+                    return true;
+                }
+            }
+            if let Some(sid) = extract_cookie(headers, "SID") {
+                if self.is_valid_session_sid(&sid) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         let settings = self.engine.settings.read().unwrap_or_else(|e| e.into_inner());
         if settings.web_bypass_localhost && peer_ip.ip().is_loopback() {
             return true;
@@ -395,26 +521,7 @@ impl WebState {
         }
 
         if let Some(sid) = extract_cookie(headers, "SID") {
-            let now = Instant::now();
-            let mut valid = false;
-            let mut expired = false;
-            if let Ok(map) = self.sessions.read() {
-                for (stored_token, created) in map.iter() {
-                    if ct_eq(stored_token.as_bytes(), sid.as_bytes()) {
-                        if now.duration_since(*created) < SESSION_TTL {
-                            valid = true;
-                        } else {
-                            expired = true;
-                        }
-                    }
-                }
-            }
-            if expired {
-                if let Ok(mut map) = self.sessions.write() {
-                    map.retain(|_, t| now.duration_since(*t) < SESSION_TTL);
-                }
-            }
-            if valid {
+            if self.is_valid_session_sid(&sid) {
                 return true;
             }
         }
@@ -424,6 +531,16 @@ impl WebState {
                 if ct_eq(pin_hdr.as_bytes(), settings.web_pin.as_bytes()) {
                     return true;
                 }
+            }
+        }
+
+        if let Some(bearer) = Self::extract_bearer_token(headers) {
+            if self
+                .engine
+                .pairing
+                .verify_bearer_token(bearer, Utc::now().timestamp())
+            {
+                return true;
             }
         }
 
@@ -466,6 +583,30 @@ impl WebState {
 
     fn reset_login_failures(&self, ip: IpAddr) {
         if let Ok(mut map) = self.login_failures.write() {
+            reset_login_failures_in(&mut map, ip);
+        }
+    }
+
+    fn is_pair_rate_limited(&self, ip: IpAddr, now: Instant) -> bool {
+        self.pair_failures
+            .read()
+            .map(|map| {
+                map.get(&ip).is_some_and(|&(count, ts)| {
+                    now.duration_since(ts) < LOGIN_RATE_LIMIT_WINDOW
+                        && count >= PAIR_RATE_LIMIT_MAX_FAILURES
+                })
+            })
+            .unwrap_or(false)
+    }
+
+    fn record_pair_failure(&self, ip: IpAddr, now: Instant) {
+        if let Ok(mut map) = self.pair_failures.write() {
+            record_login_failure_in(&mut map, ip, now);
+        }
+    }
+
+    fn reset_pair_failures(&self, ip: IpAddr) {
+        if let Ok(mut map) = self.pair_failures.write() {
             reset_login_failures_in(&mut map, ip);
         }
     }
@@ -525,7 +666,13 @@ fn build_router(state: Arc<WebState>) -> Router {
                 .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
             is_allowed_cors_origin(origin_str, minerva_host.as_deref())
         }))
-        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::DELETE,
+            Method::PUT,
+            Method::OPTIONS,
+        ])
         .allow_headers(Any)
         .allow_credentials(false);
 
@@ -691,6 +838,25 @@ fn build_router(state: Arc<WebState>) -> Router {
             "/api/storm/tasks-snapshot/restore",
             post(storm_tasks_snapshot_restore),
         )
+        // PC Pairing & LAN Info
+        .route("/api/storm/pair/generate", post(storm_pair_generate))
+        .route("/api/storm/pair/redeem", post(storm_pair_redeem))
+        .route("/api/storm/lan-info", get(storm_lan_info))
+        .route("/api/storm/pair/devices", delete(storm_pair_revoke_devices))
+        // Remote-PC Hub & Secure Proxy
+        .route(
+            "/api/remote/profiles",
+            get(remote_profiles_list).post(remote_profiles_save),
+        )
+        .route("/api/remote/profiles/{id}", delete(remote_profiles_delete))
+        .route("/api/remote/discover", get(remote_discover))
+        .route("/api/remote/connect", post(remote_connect))
+        .route("/api/remote/proxy/{profile_id}", any(remote_proxy_root))
+        .route(
+            "/api/remote/proxy/{profile_id}/{*rest}",
+            any(remote_proxy_rest),
+        )
+        .route("/api/remote/stream/{profile_id}", get(remote_stream))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BODY_BYTES))
         .layer(cors)
         .layer(middleware::from_fn(security_headers_middleware))
@@ -738,8 +904,21 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 // Public Static & PWA Endpoints
 // ============================================================================
 
-async fn serve_index() -> Html<&'static str> {
-    Html(MOBILE_HTML)
+async fn serve_index(
+    State(state): State<Arc<WebState>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let mut resp = Html(MOBILE_HTML).into_response();
+    if let (Some(ref local_tok), Some(q_tok)) = (&state.local_token, q.get("token")) {
+        if ct_eq_str(q_tok.trim(), local_tok) {
+            let sid = state.create_session();
+            let cookie = format!("SID={sid}; Path=/; HttpOnly; SameSite=Lax");
+            if let Ok(hv) = HeaderValue::from_str(&cookie) {
+                resp.headers_mut().insert(SET_COOKIE, hv);
+            }
+        }
+    }
+    resp
 }
 
 async fn serve_css() -> impl IntoResponse {
@@ -818,13 +997,22 @@ async fn storm_info(
 ) -> impl IntoResponse {
     let auth_required =
         state.auth_required_for(peer_ip) && !state.is_authorized(peer_ip, &headers, None);
+    let (web_port, pairing_enabled) = {
+        let s = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        (s.web_port, s.web_enabled && s.web_allow_lan)
+    };
     Json(serde_json::json!({
         "app": "STORM TORRENT",
         "version": env!("CARGO_PKG_VERSION"),
         "qbit_api": "2.11.2",
         "engine": "librqbit",
         "minerva_compatible": true,
-        "auth_required": auth_required
+        "auth_required": auth_required,
+        "host_name": detect_host_name(),
+        "lan_ip": storage::get_lan_ip().unwrap_or_default(),
+        "web_port": web_port,
+        "instance_id": storage::get_or_create_instance_id(),
+        "pairing_enabled": pairing_enabled
     }))
 }
 
@@ -3626,6 +3814,979 @@ async fn storm_tasks_snapshot_restore(
     }
 }
 
+// ============================================================================
+// PC Pairing & Remote-PC Hub API
+// ============================================================================
+
+pub fn build_pair_generate_json(engine: &TorrentEngine) -> serde_json::Value {
+    let now = Utc::now().timestamp();
+    let (code, expires_at) = engine.pairing.generate_code(now);
+    let host_name = detect_host_name();
+    let lan_ip = storage::get_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    let web_port = engine
+        .settings
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .web_port;
+    let pairing_uri = build_pairing_uri(&lan_ip, web_port, &code, &host_name);
+    let browser_url = build_browser_pair_url(&lan_ip, web_port, &code);
+    let qr_svg = storage::generate_qr_svg(&pairing_uri);
+    serde_json::json!({
+        "ok": true,
+        "code": code,
+        "expires_at": expires_at,
+        "pairing_uri": pairing_uri,
+        "browser_url": browser_url,
+        "qr_svg": qr_svg,
+        "host_name": host_name,
+        "lan_ip": lan_ip,
+        "web_port": web_port
+    })
+}
+
+pub fn build_lan_info_json(
+    engine: &TorrentEngine,
+    include_secret_code: bool,
+) -> serde_json::Value {
+    let now = Utc::now().timestamp();
+    let host_name = detect_host_name();
+    let lan_ip = storage::get_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    let tailscale_ips = detect_tailscale_ips();
+    let (web_enabled, web_port, web_allow_lan) = {
+        let s = engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        (s.web_enabled, s.web_port, s.web_allow_lan)
+    };
+    let paired_devices = engine.pairing.list_devices_info();
+    let instance_id = storage::get_or_create_instance_id();
+
+    let (active_code, expires_at, pairing_uri, browser_url, qr_svg) = if include_secret_code {
+        if let Some((code, exp)) = engine.pairing.active_code(now) {
+            let uri = build_pairing_uri(&lan_ip, web_port, &code, &host_name);
+            let burl = build_browser_pair_url(&lan_ip, web_port, &code);
+            let svg = storage::generate_qr_svg(&uri);
+            (Some(code), Some(exp), Some(uri), Some(burl), Some(svg))
+        } else {
+            (None, None, None, None, None)
+        }
+    } else {
+        (None, None, None, None, None)
+    };
+
+    serde_json::json!({
+        "ok": true,
+        "host_name": host_name,
+        "lan_ip": lan_ip,
+        "tailscale_ips": tailscale_ips,
+        "web_enabled": web_enabled,
+        "web_allow_lan": web_allow_lan,
+        "lan_discovery_enabled": web_enabled && web_allow_lan,
+        "web_port": web_port,
+        "instance_id": instance_id,
+        "active_code": active_code,
+        "code": active_code,
+        "pair_code": active_code,
+        "expires_at": expires_at,
+        "pairing_uri": pairing_uri,
+        "browser_url": browser_url,
+        "qr_svg": qr_svg,
+        "paired_devices": paired_devices,
+        "paired_devices_count": paired_devices.len()
+    })
+}
+
+async fn storm_pair_generate(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
+    if let Err(r) = check_auth(&state, peer_ip, &headers, None) {
+        return r;
+    }
+    Json(build_pair_generate_json(&state.engine)).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PairRedeemPayload {
+    code: String,
+    pin: String,
+    username: String,
+    password: String,
+    device_name: String,
+}
+
+async fn storm_pair_redeem(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    Json(payload): Json<PairRedeemPayload>,
+) -> Response {
+    let now_inst = Instant::now();
+    let client_ip = peer_ip.ip();
+    if state.is_pair_rate_limited(client_ip, now_inst) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "Too many failed pairing attempts. Try again in 60 seconds."
+            })),
+        )
+            .into_response();
+    }
+
+    let now_ts = Utc::now().timestamp();
+    let code_trimmed = payload.code.trim();
+    let authorized = if !code_trimmed.is_empty() {
+        state.engine.pairing.redeem_code(code_trimmed, now_ts)
+    } else {
+        let (has_pw, has_pin) = {
+            let s = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
+            (!s.web_password.is_empty(), !s.web_pin.is_empty())
+        };
+        if !has_pw && !has_pin {
+            true
+        } else if payload.pin.trim().is_empty() && payload.password.is_empty() {
+            false
+        } else {
+            state.verify_login(&payload.username, &payload.password, payload.pin.trim())
+        }
+    };
+
+    if !authorized {
+        state.record_pair_failure(client_ip, now_inst);
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "Invalid or expired pairing code or credentials"
+            })),
+        )
+            .into_response();
+    }
+
+    state.reset_pair_failures(client_ip);
+    let dev_label = if payload.device_name.trim().is_empty() {
+        format!("Remote ({client_ip})")
+    } else {
+        payload.device_name.clone()
+    };
+
+    match state.engine.pairing.issue_device_token(&dev_label, now_ts) {
+        Ok((token, _device)) => {
+            let web_port = state
+                .engine
+                .settings
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .web_port;
+            Json(serde_json::json!({
+                "ok": true,
+                "token": token,
+                "host_name": detect_host_name(),
+                "version": env!("CARGO_PKG_VERSION"),
+                "lan_ip": storage::get_lan_ip().unwrap_or_default(),
+                "web_port": web_port,
+                "instance_id": storage::get_or_create_instance_id()
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_lan_info(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    Json(build_lan_info_json(&state.engine, peer_ip.ip().is_loopback())).into_response()
+}
+
+async fn storm_pair_revoke_devices(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
+    if let Err(r) = check_auth(&state, peer_ip, &headers, None) {
+        return r;
+    }
+    match state.engine.pairing.revoke_all_devices() {
+        Ok(revoked) => Json(serde_json::json!({ "ok": true, "revoked": revoked })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn remote_profiles_list(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let profiles = state.engine.pairing.list_remote_pcs_redacted();
+    Json(serde_json::json!({ "ok": true, "profiles": profiles })).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SaveRemoteProfilePayload {
+    id: String,
+    name: String,
+    base_url: String,
+    host_name: String,
+    lan_ip: String,
+    web_port: u16,
+    instance_id: String,
+    method: String,
+    token: String,
+    pin: String,
+    username: String,
+    password: String,
+}
+
+async fn remote_profiles_save(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(payload): Json<SaveRemoteProfilePayload>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let base_url = match normalize_http_base_url(&payload.base_url) {
+        Ok(u) => u,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": err })),
+            )
+                .into_response();
+        }
+    };
+    let parsed_url = url::Url::parse(&base_url).ok();
+    let now = Utc::now().timestamp();
+    let profile = RemotePcProfile {
+        id: payload.id.trim().to_string(),
+        name: if payload.name.trim().is_empty() {
+            payload.host_name.trim().to_string()
+        } else {
+            payload.name.trim().to_string()
+        },
+        base_url: base_url.clone(),
+        host_name: payload.host_name.trim().to_string(),
+        lan_ip: if payload.lan_ip.trim().is_empty() {
+            parsed_url
+                .as_ref()
+                .and_then(|u| u.host_str())
+                .unwrap_or("")
+                .to_string()
+        } else {
+            payload.lan_ip.trim().to_string()
+        },
+        web_port: if payload.web_port > 0 {
+            payload.web_port
+        } else {
+            parsed_url
+                .as_ref()
+                .and_then(|u| u.port_or_known_default())
+                .unwrap_or(18090)
+        },
+        instance_id: payload.instance_id.trim().to_string(),
+        method: if payload.method.trim().is_empty() {
+            "manual".to_string()
+        } else {
+            payload.method.trim().to_string()
+        },
+        token_enc: payload.token.trim().to_string(),
+        pin_enc: payload.pin.trim().to_string(),
+        username: payload.username.trim().to_string(),
+        password_enc: payload.password,
+        created_at: now,
+        last_connected_at: now,
+        ..Default::default()
+    };
+
+    match state.engine.pairing.upsert_remote_pc(profile) {
+        Ok(saved) => Json(serde_json::json!({ "ok": true, "profile": saved })).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn remote_profiles_delete(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    match state.engine.pairing.delete_remote_pc(&id) {
+        Ok(deleted) => {
+            if let Ok(mut map) = state.remote_sessions.write() {
+                map.remove(id.trim());
+            }
+            Json(serde_json::json!({ "ok": true, "deleted": deleted })).into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn remote_discover(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let pcs = discovery::discover_lan_pcs(1500).await;
+    Json(serde_json::json!({ "ok": true, "pcs": pcs })).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RemoteConnectPayload {
+    method: String,
+    target: String,
+    url: String,
+    code: String,
+    pin: String,
+    username: String,
+    password: String,
+    name: String,
+    device_name: String,
+}
+
+async fn remote_connect(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(payload): Json<RemoteConnectPayload>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+
+    let raw_target = if !payload.target.trim().is_empty() {
+        payload.target.trim()
+    } else {
+        payload.url.trim()
+    };
+    let parsed = match parse_pairing_target(raw_target) {
+        Ok(p) => p,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": err })),
+            )
+                .into_response();
+        }
+    };
+
+    let code = if !payload.code.trim().is_empty() {
+        payload.code.trim().to_string()
+    } else {
+        parsed.code.unwrap_or_default()
+    };
+    let pin = payload.pin.trim().to_string();
+    let username = payload.username.trim().to_string();
+    let password = payload.password.clone();
+    let device_name = if payload.device_name.trim().is_empty() {
+        detect_host_name()
+    } else {
+        payload.device_name.trim().to_string()
+    };
+
+    let mut issued_token = String::new();
+    let mut remote_sid = String::new();
+    let mut redeemed_meta: Option<serde_json::Value> = None;
+
+    if !code.is_empty() || !pin.is_empty() || !password.is_empty() {
+        let redeem_url = format!("{}/api/storm/pair/redeem", parsed.base_url);
+        let redeem_body = serde_json::json!({
+            "code": code,
+            "pin": pin,
+            "username": username,
+            "password": password,
+            "device_name": device_name
+        });
+        match state
+            .proxy_client
+            .post(&redeem_url)
+            .timeout(Duration::from_secs(8))
+            .json(&redeem_body)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                if resp.status().is_success() {
+                    if let Ok(val) = resp.json::<serde_json::Value>().await {
+                        if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                            if let Some(tok) = val.get("token").and_then(|v| v.as_str()) {
+                                issued_token = tok.to_string();
+                            }
+                            redeemed_meta = Some(val);
+                        }
+                    }
+                } else if resp.status() == reqwest::StatusCode::NOT_FOUND
+                    && (!pin.is_empty() || !password.is_empty())
+                {
+                    // Legacy PC fallback via /api/v2/auth/login
+                    let login_url = format!("{}/api/v2/auth/login", parsed.base_url);
+                    if let Ok(login_resp) = state
+                        .proxy_client
+                        .post(&login_url)
+                        .timeout(Duration::from_secs(8))
+                        .json(&serde_json::json!({
+                            "username": username,
+                            "password": password,
+                            "pin": pin
+                        }))
+                        .send()
+                        .await
+                    {
+                        if let Some(sid) = extract_sid_from_reqwest_headers(login_resp.headers()) {
+                            remote_sid = sid;
+                        }
+                    }
+                } else {
+                    let status = resp.status();
+                    let err_txt = resp
+                        .json::<serde_json::Value>()
+                        .await
+                        .ok()
+                        .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+                        .unwrap_or_else(|| format!("Pairing failed with HTTP {status}"));
+                    return (
+                        StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::FORBIDDEN),
+                        Json(serde_json::json!({ "ok": false, "error": err_txt })),
+                    )
+                        .into_response();
+                }
+            }
+            Err(err) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(serde_json::json!({
+                        "ok": false,
+                        "error": format!("Failed to reach remote PC: {err}")
+                    })),
+                )
+                    .into_response();
+            }
+        }
+    }
+
+    // Verify /api/storm/info
+    let info_url = format!("{}/api/storm/info", parsed.base_url);
+    let mut info_req = state
+        .proxy_client
+        .get(&info_url)
+        .timeout(Duration::from_secs(8));
+    if !issued_token.is_empty() {
+        info_req = info_req.header("Authorization", format!("Bearer {issued_token}"));
+    } else if !pin.is_empty() {
+        info_req = info_req.header("x-storm-pin", &pin);
+    } else if !remote_sid.is_empty() {
+        info_req = info_req.header("Cookie", format!("SID={remote_sid}"));
+    }
+
+    let info_val = match info_req.send().await {
+        Ok(resp) if resp.status().is_success() => match resp.json::<serde_json::Value>().await {
+            Ok(v) => v,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(serde_json::json!({
+                        "ok": false,
+                        "error": format!("Invalid /api/storm/info response: {err}")
+                    })),
+                )
+                    .into_response();
+            }
+        },
+        Ok(resp) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": format!("Remote PC returned HTTP {} on /api/storm/info", resp.status())
+                })),
+            )
+                .into_response();
+        }
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": format!("Remote PC unreachable: {err}")
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    if info_val.get("auth_required").and_then(|v| v.as_bool()) == Some(true) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "ok": false,
+                "auth_required": true,
+                "error": "Remote PC requires pairing code, PIN, or password"
+            })),
+        )
+            .into_response();
+    }
+
+    let host_name = redeemed_meta
+        .as_ref()
+        .and_then(|v| v.get("host_name").and_then(|s| s.as_str()))
+        .or_else(|| info_val.get("host_name").and_then(|s| s.as_str()))
+        .or(parsed.name.as_deref())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let lan_ip = redeemed_meta
+        .as_ref()
+        .and_then(|v| v.get("lan_ip").and_then(|s| s.as_str()))
+        .or_else(|| info_val.get("lan_ip").and_then(|s| s.as_str()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let instance_id = redeemed_meta
+        .as_ref()
+        .and_then(|v| v.get("instance_id").and_then(|s| s.as_str()))
+        .or_else(|| info_val.get("instance_id").and_then(|s| s.as_str()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let web_port = redeemed_meta
+        .as_ref()
+        .and_then(|v| v.get("web_port").and_then(|n| n.as_u64()))
+        .or_else(|| info_val.get("web_port").and_then(|n| n.as_u64()))
+        .map(|n| n as u16)
+        .unwrap_or_else(|| {
+            url::Url::parse(&parsed.base_url)
+                .ok()
+                .and_then(|u| u.port_or_known_default())
+                .unwrap_or(18090)
+        });
+
+    let profile_name = if !payload.name.trim().is_empty() {
+        payload.name.trim().to_string()
+    } else if !host_name.is_empty() {
+        host_name.clone()
+    } else {
+        parsed.base_url.clone()
+    };
+
+    let now = Utc::now().timestamp();
+    let profile = RemotePcProfile {
+        name: profile_name,
+        base_url: parsed.base_url.clone(),
+        host_name,
+        lan_ip,
+        web_port,
+        instance_id,
+        method: if payload.method.trim().is_empty() {
+            "manual".to_string()
+        } else {
+            payload.method.trim().to_string()
+        },
+        token_enc: issued_token,
+        pin_enc: if !pin.is_empty() { pin } else { String::new() },
+        username,
+        password_enc: password,
+        created_at: now,
+        last_connected_at: now,
+        ..Default::default()
+    };
+
+    match state.engine.pairing.upsert_remote_pc(profile) {
+        Ok(saved) => {
+            if !remote_sid.is_empty() {
+                if let Ok(mut map) = state.remote_sessions.write() {
+                    map.insert(saved.id.clone(), remote_sid);
+                }
+            }
+            Json(serde_json::json!({
+                "ok": true,
+                "profile": saved,
+                "info": info_val
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+fn extract_sid_from_reqwest_headers(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    for val in headers.get_all(reqwest::header::SET_COOKIE) {
+        let Ok(raw) = val.to_str() else {
+            continue;
+        };
+        if let Some(first) = raw.split(';').next() {
+            if let Some((k, v)) = first.split_once('=') {
+                if k.trim() == "SID" && !v.trim().is_empty() {
+                    return Some(v.trim().to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn build_safe_remote_target_url(
+    base_url_raw: &str,
+    subpath: &str,
+    query: Option<&str>,
+) -> Result<url::Url, &'static str> {
+    let clean_base = normalize_http_base_url(base_url_raw).map_err(|_| "Invalid profile URL")?;
+    let base_url = url::Url::parse(&clean_base).map_err(|_| "Invalid profile URL")?;
+
+    let trimmed = subpath.trim_start_matches('/');
+    if trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.contains('@')
+        || trimmed.contains("://")
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err("Invalid proxy target path");
+    }
+
+    let mut full = if trimmed.is_empty() {
+        clean_base
+    } else {
+        format!("{clean_base}/{trimmed}")
+    };
+    if let Some(q) = query {
+        if !q.is_empty() {
+            full.push('?');
+            full.push_str(q);
+        }
+    }
+
+    let target = url::Url::parse(&full).map_err(|_| "Malformed proxy target URL")?;
+    if target.origin() != base_url.origin() {
+        return Err("Proxy target origin mismatch");
+    }
+    Ok(target)
+}
+
+async fn login_remote_sid(state: &WebState, profile: &RemotePcProfile) -> Option<String> {
+    if profile.password_enc.is_empty() && profile.pin_enc.is_empty() {
+        return None;
+    }
+    let login_url = format!("{}/api/v2/auth/login", profile.base_url);
+    let resp = state
+        .proxy_client
+        .post(&login_url)
+        .timeout(Duration::from_secs(8))
+        .json(&serde_json::json!({
+            "username": profile.username,
+            "password": profile.password_enc,
+            "pin": profile.pin_enc
+        }))
+        .send()
+        .await
+        .ok()?;
+    let sid = extract_sid_from_reqwest_headers(resp.headers())?;
+    if let Ok(mut map) = state.remote_sessions.write() {
+        map.insert(profile.id.clone(), sid.clone());
+    }
+    Some(sid)
+}
+
+async fn attach_remote_auth(
+    state: &WebState,
+    profile: &RemotePcProfile,
+    mut req: reqwest::RequestBuilder,
+) -> reqwest::RequestBuilder {
+    if !profile.token_enc.is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", profile.token_enc));
+    } else if !profile.pin_enc.is_empty() {
+        req = req.header("x-storm-pin", &profile.pin_enc);
+    } else if !profile.password_enc.is_empty() {
+        let cached_sid = state
+            .remote_sessions
+            .read()
+            .ok()
+            .and_then(|m| m.get(&profile.id).cloned());
+        let sid = match cached_sid {
+            Some(s) => s,
+            None => login_remote_sid(state, profile).await.unwrap_or_default(),
+        };
+        if !sid.is_empty() {
+            req = req.header("Cookie", format!("SID={sid}"));
+        }
+    }
+    req
+}
+
+async fn remote_proxy_root(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    AxumPath(profile_id): AxumPath<String>,
+    OriginalUri(orig_uri): OriginalUri,
+    req: axum::extract::Request,
+) -> Response {
+    handle_remote_proxy(state, peer_ip, profile_id, String::new(), orig_uri, req).await
+}
+
+async fn remote_proxy_rest(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    AxumPath((profile_id, rest)): AxumPath<(String, String)>,
+    OriginalUri(orig_uri): OriginalUri,
+    req: axum::extract::Request,
+) -> Response {
+    handle_remote_proxy(state, peer_ip, profile_id, rest, orig_uri, req).await
+}
+
+async fn handle_remote_proxy(
+    state: Arc<WebState>,
+    peer_ip: SocketAddr,
+    profile_id: String,
+    rest: String,
+    orig_uri: axum::http::Uri,
+    req: axum::extract::Request,
+) -> Response {
+    let query_map: HashMap<String, String> = orig_uri
+        .query()
+        .map(|q| {
+            url::form_urlencoded::parse(q.as_bytes())
+                .into_owned()
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if let Err(r) = check_auth(&state, peer_ip, req.headers(), Some(&query_map)) {
+        return r;
+    }
+
+    let Some(profile) = state.engine.pairing.get_remote_pc(&profile_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "ok": false, "error": "Remote PC profile not found" })),
+        )
+            .into_response();
+    };
+
+    let target_url = match build_safe_remote_target_url(&profile.base_url, &rest, orig_uri.query())
+    {
+        Ok(u) => u,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": err })),
+            )
+                .into_response();
+        }
+    };
+
+    let Ok(req_method) = reqwest::Method::from_bytes(req.method().as_str().as_bytes()) else {
+        return (StatusCode::METHOD_NOT_ALLOWED, "Unsupported method").into_response();
+    };
+    let inbound_ct = req
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let inbound_range = req
+        .headers()
+        .get(RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+
+    let body_bytes = match axum::body::to_bytes(req.into_body(), MAX_UPLOAD_BODY_BYTES).await {
+        Ok(b) => b,
+        Err(_) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(serde_json::json!({ "ok": false, "error": "Request body too large" })),
+            )
+                .into_response();
+        }
+    };
+
+    let build_outbound = |sid_override: Option<String>| {
+        let mut builder = state
+            .proxy_client
+            .request(req_method.clone(), target_url.clone());
+        if let Some(ref ct) = inbound_ct {
+            builder = builder.header("Content-Type", ct);
+        }
+        if let Some(ref rng) = inbound_range {
+            builder = builder.header("Range", rng);
+        }
+        if !body_bytes.is_empty() {
+            builder = builder.body(body_bytes.clone());
+        }
+        if let Some(sid) = sid_override {
+            builder = builder.header("Cookie", format!("SID={sid}"));
+        }
+        builder
+    };
+
+    let outbound = attach_remote_auth(&state, &profile, build_outbound(None)).await;
+    let mut upstream_resp = match outbound.send().await {
+        Ok(r) => r,
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": format!("Remote PC request failed: {err}")
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    if upstream_resp.status() == reqwest::StatusCode::FORBIDDEN
+        && profile.token_enc.is_empty()
+        && profile.pin_enc.is_empty()
+        && !profile.password_enc.is_empty()
+    {
+        if let Some(fresh_sid) = login_remote_sid(&state, &profile).await {
+            if let Ok(retried) = build_outbound(Some(fresh_sid)).send().await {
+                upstream_resp = retried;
+            }
+        }
+    }
+
+    let status = StatusCode::from_u16(upstream_resp.status().as_u16())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut resp_builder = Response::builder().status(status);
+    for hdr_name in [
+        "content-type",
+        "content-disposition",
+        "accept-ranges",
+        "content-range",
+        "content-length",
+    ] {
+        if let Some(val) = upstream_resp.headers().get(hdr_name) {
+            if let (Ok(hn), Ok(hv)) = (
+                HeaderName::from_bytes(hdr_name.as_bytes()),
+                HeaderValue::from_bytes(val.as_bytes()),
+            ) {
+                resp_builder = resp_builder.header(hn, hv);
+            }
+        }
+    }
+
+    let stream = reqwest_chunk_stream(upstream_resp);
+    resp_builder
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| (StatusCode::BAD_GATEWAY, "Proxy response error").into_response())
+}
+
+fn reqwest_chunk_stream(
+    resp: reqwest::Response,
+) -> impl futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send {
+    futures_util::stream::unfold(resp, |mut r| async move {
+        match r.chunk().await {
+            Ok(Some(chunk)) => Some((Ok(chunk), r)),
+            Ok(None) => None,
+            Err(err) => Some((Err(std::io::Error::other(err)), r)),
+        }
+    })
+}
+
+async fn remote_stream(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxumPath(profile_id): AxumPath<String>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let Some(profile) = state.engine.pairing.get_remote_pc(&profile_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "ok": false, "error": "Remote PC profile not found" })),
+        )
+            .into_response();
+    };
+    let target_url = match build_safe_remote_target_url(&profile.base_url, "api/storm/stream", None)
+    {
+        Ok(u) => u,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": err })),
+            )
+                .into_response();
+        }
+    };
+
+    let req = state
+        .proxy_client
+        .get(target_url)
+        .timeout(Duration::from_secs(3600));
+    let req = attach_remote_auth(&state, &profile, req).await;
+    let resp = match req.send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            let status = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            return (status, "Remote SSE stream rejected").into_response();
+        }
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                format!("Remote SSE stream unreachable: {err}"),
+            )
+                .into_response();
+        }
+    };
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, "text/event-stream; charset=utf-8")
+        .header("cache-control", "no-cache")
+        .body(Body::from_stream(reqwest_chunk_stream(resp)))
+        .unwrap_or_else(|_| (StatusCode::BAD_GATEWAY, "Stream error").into_response())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3815,5 +4976,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(extracted.as_ref(), br#"{"source":"test"}"#);
+    }
+
+    #[test]
+    fn remote_proxy_url_builder_prevents_traversal_and_origin_escape() {
+        let ok = build_safe_remote_target_url(
+            "http://192.168.1.25:18090",
+            "api/storm/state",
+            Some("filter=all"),
+        )
+        .expect("valid proxy url");
+        assert_eq!(ok.as_str(), "http://192.168.1.25:18090/api/storm/state?filter=all");
+
+        assert!(build_safe_remote_target_url("http://192.168.1.25:18090", "../etc/passwd", None).is_err());
+        assert!(build_safe_remote_target_url("http://192.168.1.25:18090", "api@evil.com/x", None).is_err());
+        assert!(build_safe_remote_target_url("http://192.168.1.25:18090", "http://evil.com/x", None).is_err());
+        assert!(build_safe_remote_target_url("ftp://192.168.1.25:21", "api/storm/state", None).is_err());
+        assert!(build_safe_remote_target_url("http://169.254.169.254", "latest/meta-data", None).is_err());
+    }
+
+    #[test]
+    fn remote_pc_profile_redaction_clears_all_secrets() {
+        let p = RemotePcProfile {
+            id: "pc1".to_string(),
+            name: "Home PC".to_string(),
+            base_url: "http://192.168.1.10:18090".to_string(),
+            token_enc: "tok_secret".to_string(),
+            pin_enc: "4242".to_string(),
+            password_enc: "pw_secret".to_string(),
+            ..Default::default()
+        };
+        let red = p.redacted_for_ui();
+        assert!(red.token_enc.is_empty());
+        assert!(red.pin_enc.is_empty());
+        assert!(red.password_enc.is_empty());
+        assert!(red.has_token);
+        assert!(red.has_pin);
+        assert!(red.has_password);
     }
 }

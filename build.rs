@@ -23,6 +23,7 @@ fn main() {
         .expect("Failed to write embedded_guide.rs fallback");
     }
 
+    #[cfg(target_os = "windows")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let pkg_ver = env!("CARGO_PKG_VERSION");
         let win_ver = format!("{pkg_ver}.0");

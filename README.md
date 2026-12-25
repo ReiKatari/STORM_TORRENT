@@ -11,13 +11,14 @@
   <img src="https://img.shields.io/badge/Axum-Tokio-10b981?style=for-the-badge" alt="Axum Tokio"/>
   <img src="https://img.shields.io/badge/MSE%2FPE-Encryption-f59e0b?style=for-the-badge" alt="MSE/PE Encryption"/>
   <img src="https://img.shields.io/badge/Windows-Desktop-6366f1?style=for-the-badge" alt="Windows"/>
+  <img src="https://img.shields.io/badge/Android-APK-22c55e?style=for-the-badge&logo=android&logoColor=white" alt="Android APK"/>
   <img src="https://img.shields.io/badge/Mobile-PWA-fb7185?style=for-the-badge" alt="Mobile PWA"/>
   <img src="https://img.shields.io/badge/Languages-16-ec4899?style=for-the-badge" alt="16 Languages"/>
 </p>
 
 ## Описание
 
-**STORM TORRENT** - сверхлегкий, быстрый и современный BitTorrent-клиент для Windows, созданный на языке **Rust** в единой дизайн-системе экосистемы **STORM**. Программа сочетает минимальное потребление оперативной памяти и процессора на огромных библиотеках, шифрование протокола **MSE/PE**, интеллектуальную фильтрацию **1G1R / 1GAR / DAT**, двустороннюю интеграцию со **STORM MINERVA**, удаленное управление со смартфона через встроенный **Mobile PWA**, интерактивное руководство на 16 языках и единый установщик Windows.
+**STORM TORRENT** - сверхлегкий, быстрый и современный BitTorrent-клиент для **Windows** и **Android**, созданный на языке **Rust** в единой дизайн-системе экосистемы **STORM**. Программа сочетает мгновенную виртуализированную работу со списками на тысячи раздач, минимальное потребление оперативной памяти и процессора, шифрование протокола **MSE/PE**, интеллектуальную фильтрацию **1G1R / 1GAR / DAT**, двустороннюю интеграцию со **STORM MINERVA**, полностью автономное мобильное приложение **Android APK** с отдельным переключателем **«Телефон / Управление ПК»** (4 способа подключения к компьютеру), встроенный **Mobile PWA**, интерактивное руководство на 16 языках и единый установщик Windows.
 
 <details>
 <summary><strong>Скриншоты интерфейса</strong></summary>
@@ -39,25 +40,30 @@
 </p>
 <p align="center">
   <img src="assets/screenshots/06_mobile.png" alt="Мобильный интерфейс STORM TORRENT" width="320"/>
+  &nbsp;&nbsp;
+  <img src="assets/screenshots/07_mobile_pc_link.png" alt="Управление ПК и 4 способа подключения в мобильной версии STORM TORRENT" width="320"/>
 </p>
 
 </details>
 
 ## Происхождение и форки
 
-**STORM TORRENT** является оригинальной разработкой **STORM TEAM**, созданной с нуля на Rust поверх модифицированного движка **`librqbit`** (с глобальным двухуровневым кэшем записи, разреженным отслеживанием фрагментов, шифрованием протокола MSE/PE, глобальными лимитами подключений и оптимизацией для NTFS Storage Spaces). Архитектура интерфейса, темы оформления, акценты, шрифты, системный трей, окно обновлений и единый установщик строго следуют общим стандартам экосистемы **STORM**.
+**STORM TORRENT** является оригинальной разработкой **STORM TEAM**, созданной с нуля на Rust поверх модифицированного движка **`librqbit`** (с глобальным двухуровневым кэшем записи, разреженным отслеживанием фрагментов, шифрованием протокола MSE/PE, глобальными лимитами подключений и оптимизацией для NTFS Storage Spaces). Архитектура интерфейса, темы оформления, акценты, шрифты, системный трей, окно обновлений, нативное Android-приложение и единый установщик строго следуют общим стандартам экосистемы **STORM**.
 
 ## Описание технологического стека
 
-- **Ядро Rust + `librqbit`**: асинхронный рантайм **Tokio** (автомасштабирование рабочих и блокирующих потоков), глобальный двухуровневый кэш записи (`Ram` и потоковый `StripeBuf`), разреженный `ChunkTracker`, фиксированная таблица блокировок фрагментов, чистая Rust-реализация шифрования **MSE/PE** (768-bit DH + RC4-drop1024), LRU-лимит открытых файлов в `FlatFilesystemStorage` и векторизованная запись на NTFS.
-- **Настольная оболочка Windows**: **`tao`** и **`wry`** (Microsoft Edge WebView2), чистые системные заголовки на панели задач и в трее, динамическое меню системного трея, плавающий Win32 мини-виджет с графиком скорости, прогресс на панели задач, уведомления Windows Toast и сквозной Drag-and-Drop с поддержкой UIPI.
-- **Веб-сервер и удаленный доступ**: встроенный **Axum** с аутентификацией (сравнение в постоянном времени, защита от перебора HTTP 429, ограничение сессий, политика CORS и CSP), REST API (`/api/v2/*` и `/api/storm/*`), SSE-поток событий, локальный HTTP-стриминг медиа и **Mobile PWA** по QR-коду.
-- **Безопасность и надежность**: шифрование локальных секретов средствами Windows DPAPI, проверка HTTPS-хостов, SHA-256 и цифровой подписи Authenticode перед запуском обновлений, отсутствие сторонних CDN-запросов и телеметрии, защита от zip-бомб, симлинков и инъекций команд, а также атомарная запись конфигураций.
-- **Установщик**: единый однофайловый установщик на **.NET Windows Forms** (`STORM INSTALLER`) с поддержкой 16 языков (включая RTL), 9 тем, 13 акцентов, чистых путей установки, UAC, тихой установки (`/S`), снятия ограничения `MAX_PATH`, правил брандмауэра Windows и ассоциаций `.torrent` / `magnet:`.
+- **Кроссплатформенное ядро Rust + `librqbit`**: единая библиотека `storm_torrent_core` (`rlib` + `cdylib` для JNI на Android), асинхронный рантайм **Tokio**, глобальный двухуровневый кэш записи (`Ram` и потоковый `StripeBuf`), разреженный `ChunkTracker`, кэш метаданных файлов, фиксированная таблица блокировок фрагментов, чистая Rust-реализация шифрования **MSE/PE** (768-bit DH + RC4-drop1024), LRU-лимит открытых файлов в `FlatFilesystemStorage` и векторизованная запись на NTFS.
+- **Настольная оболочка Windows**: **`tao`** и **`wry`** (Microsoft Edge WebView2), виртуализированная таблица и список карточек без задержек при массовом выделении тысяч строк, чистые системные заголовки на панели задач и в трее, динамическое меню системного трея, плавающий Win32 мини-виджет с графиком скорости, прогресс на панели задач, уведомления Windows Toast и сквозной Drag-and-Drop с поддержкой UIPI.
+- **Нативное приложение Android**: оболочка на **Kotlin** с встроенным Rust-ядром через JNI (`arm64-v8a` и `armeabi-v7a`, выравнивание ELF `16 KB`), фоновый сервис `dataSync`, полноэкранный режим с защищенным возвратом, перехват `magnet:` и `.torrent`, сканер QR-кодов на **Camera2 + ZXing**, загрузка в `/storage/emulated/0/STORM TORRENT`, работа с `MulticastLock` для автопоиска в локальной сети и поддержка игрового режима (включая **Samsung Game Booster**).
+- **Веб-сервер, автопоиск и сопряжение с ПК**: встроенный **Axum** с Bearer-токенами (SHA-256 + сравнение в постоянном времени, защита от перебора HTTP 429, ограничение сессий, политика CORS и CSP), UDP-автообнаружение в локальной сети (порт `51414`), REST API (`/api/v2/*`, `/api/storm/*`, `/api/remote/*`), SSE-поток событий, локальный HTTP-стриминг медиа и **Mobile PWA**.
+- **Безопасность и надежность**: шифрование локальных секретов средствами Windows DPAPI (и защищенного ключа приложения на Android), проверка HTTPS-хостов, SHA-256 и цифровой подписи Authenticode перед запуском обновлений, отсутствие сторонних CDN-запросов и телеметрии, защита от zip-бомб, симлинков и инъекций команд, а также атомарная запись конфигураций.
+- **Установщик Windows**: единый однофайловый установщик на **.NET Windows Forms** (`STORM INSTALLER`) с поддержкой 16 языков (включая RTL), 9 тем, 13 акцентов, чистых путей установки, UAC, тихой установки (`/S`), снятия ограничения `MAX_PATH`, правил брандмауэра Windows и ассоциаций `.torrent` / `magnet:`.
 
 ## Ключевые возможности
 
-- **Сверхнизкое потребление ОЗУ и высокая скорость**: единый глобальный бюджет кэша записи, выгрузка сырых `.torrent`-метаданных на диск, `spawn_blocking` для записи и SHA-1, ограничение полуоткрытых подключений (`SynSent`) для стабильной работы через VPN и роутеры, а также **Turbo-профиль** для каналов высокой пропускной способности.
+- **Мгновенное выделение 1 500+ строк и виртуализация**: O(1)-синхронизация выделения в таблице и карточках, виртуализация DOM при больших библиотеках, отсутствие тяжелых размытий и анимационных тормозов, асинхронное чтение деталей задачи вне потока UI и мгновенный `Ctrl+A` / `Shift+Click`.
+- **Свободный Android APK + переключатель «Управление ПК»**: на смартфоне приложение работает полностью автономно с собственным движком Rust и не требует включенного компьютера. Переключатель **«Телефон / Управление ПК»** переводит интерфейс в пульт управления домашним ПК с сохранением профилей и 4 способами подключения: **автопоиск LAN (UDP 51414)**, **сканирование QR-кода** (камера Camera2 + ZXing, галерея или вставка URI), **6-значный код сопряжения (PIN)** и **ручной ввод IP / URL / Tailscale / VPN / HTTPS**.
+- **Сверхнизкое потребление ОЗУ и высокая скорость**: единый глобальный бюджет кэша записи (и щадящий мобильный профиль на Android), выгрузка сырых `.torrent`-метаданных на диск, `spawn_blocking` для записи и SHA-1, ограничение полуоткрытых подключений (`SynSent`) для стабильной работы через VPN и роутеры, а также **Turbo-профиль** для каналов высокой пропускной способности.
 - **Полный контроль протокола**: поддержка **DHT**, **PEX**, **LSD**, **uTP**, **UPnP**, **MSE/PE** (`prefer` / `allow` / `require` / `disable`), **Web Seeds**, автоподписки на списки трекеров, **Fast-Resume** без повторных проверок, **VPN Kill Switch** с привязкой к интерфейсу, прокси **SOCKS5 / HTTP** и **IP-блоклист**.
 - **Мастер добавления и 1G1R / 1GAR / DAT**: двухколоночное окно добавления `.torrent` и magnet-ссылок с деревом каталогов, переименованием файлов и папок двойным кликом, созданием папок, множественным перетаскиванием файлов и 7-флаговой фильтрацией (`Beta`, `Proto`, `Demo`, `Sample`, `Unlicensed`, `Pirate`, `BIOS`) со сверкой по DAT и локальным папкам.
 - **Снимки задач (`.stormtasks`) и резервное копирование**: полное сохранение и живое восстановление всех задач, категорий, тегов, `.torrent`-файлов и битовых карт `.bitv` с переназначением дисков (например, после переустановки Windows), плюс экспорт и импорт настроек в `.zip`.
@@ -66,17 +72,18 @@
 
 ## Поддерживаемые платформы и форматы
 
-- **Операционная система**: Windows (64-bit, Microsoft Edge WebView2 Runtime).
-- **Мобильный клиент**: любой современный браузер (iOS / Android) через встроенный Mobile PWA в локальной сети.
-- **Форматы и протоколы**: `.torrent`, `magnet:`, `.stormtasks`, `.zip` / `.7z` (автораспаковка), `DAT` (XML / ClrMamePro), `RSS` / `Atom`, `DHT`, `PEX`, `LSD`, `uTP`, `MSE/PE`, `UPnP`, `SOCKS5` / `HTTP`, `IP-блоклисты`, WebUI REST API.
+- **Операционные системы**: Windows (64-bit, Microsoft Edge WebView2 Runtime) и Android (`arm64-v8a` / `armeabi-v7a`, совместимость со страницами памяти `16 KB`).
+- **Мобильный веб-клиент**: любой современный браузер (iOS / Android) через встроенный Mobile PWA в локальной сети.
+- **Форматы и протоколы**: `.torrent`, `magnet:`, `.stormtasks`, `.zip` / `.7z` (автораспаковка), `DAT` (XML / ClrMamePro), `RSS` / `Atom`, `DHT`, `PEX`, `LSD`, `uTP`, `MSE/PE`, `UPnP`, `SOCKS5` / `HTTP`, `IP-блоклисты`, `UDP Discovery (51414)`, WebUI REST API и Bearer-токены сопряжения.
 - **Локализация**: 16 языков в алфавитном порядке на родном языке (автовыбор языка ОС, RTL для арабского и урду).
 
 ## Установка и запуск
 
 - **Стандартная установка (Windows)**: скачайте файл `Setup.exe` со страницы релизов GitHub или STORM GAMES WORLD и запустите мастер установки. Путь по умолчанию: `C:\Program Files\STORM TORRENT` (при обновлении поверх предыдущие настройки, категории, теги и задачи сохраняются автоматически). Тихая установка поддерживается ключом `/S`.
-- **Портативная версия**: скачайте архив `Portable.zip`, распакуйте в любую папку и запустите `STORM TORRENT.exe`. При наличии файла-маркера `.portable` все данные хранятся локально в каталоге `data/` без записей в реестр Windows.
-- **Опции установщика**: ярлыки на рабочем столе и в меню «Пуск», ассоциации `.torrent` и `magnet:`, правила брандмауэра Windows, снятие ограничения длины пути Windows `MAX_PATH` и регистрация сертификата `STORM SERTIFICATE`.
-- **Горячие клавиши**:
+- **Портативная версия (Windows)**: скачайте архив `Portable.zip`, распакуйте в любую папку и запустите `STORM TORRENT.exe`. При наличии файла-маркера `.portable` все данные хранятся локально в каталоге `data/` без записей в реестр Windows.
+- **Установка на Android (APK)**: скачайте подписанный файл `APK` со страницы релизов GitHub или STORM GAMES WORLD и установите на смартфон или планшет (разрешив установку из выбранного источника). Приложение полностью автономно, сохраняет загрузки в `/storage/emulated/0/STORM TORRENT`, перехватывает ссылки `magnet:` и файлы `.torrent`, а при необходимости подключается к ПК через переключатель **«Управление ПК»**.
+- **Опции установщика Windows**: ярлыки на рабочем столе и в меню «Пуск», ассоциации `.torrent` и `magnet:`, правила брандмауэра Windows, снятие ограничения длины пути Windows `MAX_PATH` и регистрация сертификата `STORM SERTIFICATE`.
+- **Горячие клавиши (Windows)**:
   - `F1` - открыть интерактивное руководство
   - `Ctrl+O` - добавить `.torrent`-файл
   - `Ctrl+V` - вставить `magnet:`-ссылку
@@ -88,15 +95,23 @@
 ## Сборка из исходного кода
 
 ```powershell
+# Windows
 $env:CARGO_BUILD_JOBS = "4"
 cargo build --release -j 4
+
+# Android (arm64-v8a / armeabi-v7a, 16 KB page alignment)
+$env:RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384"
+cargo build --lib --release --target aarch64-linux-android -j 4
+cargo build --lib --release --target armv7-linux-androideabi -j 4
+cd android
+.\gradlew.bat :app:assembleRelease
 ```
 
 ## Благодарности
 
 - **Программы и идеи**: классические открытые торрент-клиенты и спецификация WebUI REST API - за вдохновение для привычных сценариев управления загрузками.
 - **Протоколы и форматы**: BitTorrent (BEP-3, BEP-5, BEP-9, BEP-10, BEP-11, BEP-14, BEP-19, BEP-29), MSE/PE, ClrMamePro / No-Intro / Redump DAT и RSS / Atom.
-- **Технологии и библиотеки**: **`librqbit`**, Rust, `tokio`, `axum`, `tower-http`, `tao`, `wry`, `reqwest`, `serde`, `qrcode`, `sysinfo`, `zip`, `regex`, .NET Windows Forms и Microsoft Edge WebView2.
+- **Технологии и библиотеки**: **`librqbit`**, Rust, `tokio`, `axum`, `tower-http`, `tao`, `wry`, `reqwest`, `serde`, `qrcode`, `sysinfo`, `zip`, `regex`, `jni`, Android Camera2, **ZXing**, .NET Windows Forms и Microsoft Edge WebView2.
 - **Интеграции и сервисы**: **STORM MINERVA** - за двустороннюю синхронизацию и верификацию коллекций.
 - **Дизайн-система и стандарты**: **STORM LIMITS**, **STORM READER** и единый стандарт оформления экосистемы **STORM**.
 
@@ -107,14 +122,14 @@ cargo build --release -j 4
 
 <div>
 
-**Ultraschneller, ressourcensparender BitTorrent-Client in Rust für Windows**
+**Ultraschneller BitTorrent-Client in Rust für Windows und Android**
 
-- Geringer RAM-Verbrauch durch globalen zweistufigen Schreibcache, dünnbesetztes Piece-Tracking und LRU-Dateilimit
-- MSE/PE-Protokollverschlüsselung, globale Verbindungslimits, VPN Kill Switch, SOCKS5/HTTP-Proxy und IP-Blockliste
-- 1G1R/1GAR/DAT-Filter, `.torrent`-Ersteller, RSS-Auto-Download, Zeitplan 7x24, Spielmodus und `.stormtasks`-Snapshots
-- 9 Themen, 13 Akzente, 10 Schriftarten, 16 Sprachen (inkl. RTL), interaktive Anleitung (`F1`) und Mobile PWA
+- Verzögerungsfreie Mehrfachauswahl und Virtualisierung für 1.500+ Einträge bei minimalem RAM-Verbrauch
+- Eigenständige Android-APK mit Rust-Engine (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, 16-KB-Alignment)
+- Umschalter „Telefon / PC-Steuerung“ mit 4 Verbindungswegen: LAN-Autosuchedienst (UDP 51414), QR-Code, 6-stelliger PIN und IP/URL/Tailscale/VPN
+- MSE/PE-Verschlüsselung, 1G1R/1GAR/DAT-Filter, `.torrent`-Ersteller, RSS, Zeitplan 7x24, Spielmodus, `.stormtasks`-Snapshots, 16 Sprachen (inkl. RTL)
 
-Starten Sie `Setup.exe` (`C:\Program Files\STORM TORRENT`) oder entpacken Sie `Portable.zip` (`.portable` und `data/`).
+Installieren Sie `Setup.exe` (Windows), entpacken Sie `Portable.zip` oder installieren Sie die signierte Android-`APK`.
 
 </div>
 
@@ -125,14 +140,14 @@ Starten Sie `Setup.exe` (`C:\Program Files\STORM TORRENT`) oder entpacken Sie `P
 
 <div>
 
-**Ultra-lightweight, high-throughput Rust BitTorrent client for Windows**
+**Ultra-lightweight Rust BitTorrent client for Windows and Android**
 
-- Minimal RAM and handle usage via shared dual-tier write cache, sparse chunk tracking, and LRU file handles
-- Pure-Rust MSE/PE protocol encryption, global peer/half-open caps, VPN Kill Switch, SOCKS5/HTTP proxy, and IP blocklist
-- 1G1R/1GAR/DAT filtering, parallel `.torrent` creator, RSS rules, 7x24 schedule, Game Mode, and `.stormtasks` snapshots
-- 9 themes, 13 accents, 10 offline font stacks, 16 languages (with RTL), interactive guide (`F1`), and Mobile PWA
+- Zero-lag virtualized multi-row selection for 1,500+ torrents with minimal RAM and CPU footprint
+- Standalone native Android APK with embedded Rust engine (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, 16 KB aligned)
+- Dedicated "Phone / PC Control" toggle with 4 link methods: LAN UDP 51414 discovery, QR scanner, 6-digit pairing code, and manual IP/URL/Tailscale/VPN
+- MSE/PE encryption, 1G1R/1GAR/DAT filters, `.torrent` creator, RSS rules, 7x24 schedule, Game Mode, `.stormtasks` snapshots, 16 languages (with RTL)
 
-Run `Setup.exe` (default `C:\Program Files\STORM TORRENT`) or extract `Portable.zip` with `.portable` and local `data/`.
+Run `Setup.exe` on Windows, extract `Portable.zip`, or install the signed Android `APK`.
 
 </div>
 
@@ -143,14 +158,14 @@ Run `Setup.exe` (default `C:\Program Files\STORM TORRENT`) or extract `Portable.
 
 <div>
 
-**Cliente BitTorrent ultraligero y veloz en Rust para Windows**
+**Cliente BitTorrent ultraligero en Rust para Windows y Android**
 
-- Bajo consumo de RAM mediante caché global de escritura, seguimiento disperso de fragmentos y límite LRU de archivos
-- Cifrado MSE/PE, límites globales de conexión, VPN Kill Switch, proxy SOCKS5/HTTP y lista de bloqueo IP
-- Filtros 1G1R/1GAR/DAT, creador de `.torrent`, RSS automático, horario 7x24, modo juego e instantáneas `.stormtasks`
-- 9 temas, 13 acentos, 10 fuentes, 16 idiomas (con RTL), guía interactiva (`F1`) y Mobile PWA
+- Selección múltiple instantánea y virtualización para más de 1.500 tareas con mínimo consumo de RAM
+- APK nativa independiente de Android con motor Rust integrado (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, alineación de 16 KB)
+- Interruptor «Teléfono / Control del PC» con 4 métodos: detección LAN UDP 51414, escáner QR, código PIN de 6 dígitos e IP/URL/Tailscale/VPN
+- Cifrado MSE/PE, filtros 1G1R/1GAR/DAT, creador de `.torrent`, RSS, horario 7x24, modo juego, instantáneas `.stormtasks` y 16 idiomas (con RTL)
 
-Ejecute `Setup.exe` (`C:\Program Files\STORM TORRENT`) o extraiga `Portable.zip` (`.portable` y `data/`).
+Ejecute `Setup.exe` en Windows, extraiga `Portable.zip` o instale la `APK` firmada de Android.
 
 </div>
 
@@ -161,14 +176,14 @@ Ejecute `Setup.exe` (`C:\Program Files\STORM TORRENT`) o extraiga `Portable.zip`
 
 <div>
 
-**Client BitTorrent ultra-léger et rapide en Rust pour Windows**
+**Client BitTorrent ultra-léger en Rust pour Windows et Android**
 
-- Faible consommation mémoire grâce au cache global à deux niveaux, au suivi clairsemé et à la limite LRU de fichiers
-- Chiffrement MSE/PE, limites globales de connexions, VPN Kill Switch, proxy SOCKS5/HTTP et liste de blocage IP
-- Filtres 1G1R/1GAR/DAT, créateur `.torrent`, règles RSS, planning 7x24, mode jeu et instantanés `.stormtasks`
-- 9 thèmes, 13 accents, 10 polices, 16 langues (dont RTL), guide interactif (`F1`) et Mobile PWA
+- Sélection multiple fluide et virtualisation pour plus de 1 500 torrents avec une empreinte RAM minimale
+- APK Android native autonome avec moteur Rust intégré (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, alignement 16 Ko)
+- Sélecteur « Téléphone / Contrôle PC » avec 4 méthodes : découverte LAN UDP 51414, scan QR, code PIN à 6 chiffres et IP/URL/Tailscale/VPN
+- Chiffrement MSE/PE, filtres 1G1R/1GAR/DAT, créateur `.torrent`, RSS, planning 7x24, mode jeu, instantanés `.stormtasks` et 16 langues (dont RTL)
 
-Lancez `Setup.exe` (`C:\Program Files\STORM TORRENT`) ou extrayez `Portable.zip` (`.portable` et `data/`).
+Lancez `Setup.exe` sous Windows, extrayez `Portable.zip` ou installez l'`APK` Android signée.
 
 </div>
 
@@ -179,14 +194,14 @@ Lancez `Setup.exe` (`C:\Program Files\STORM TORRENT`) ou extrayez `Portable.zip`
 
 <div>
 
-**Client BitTorrent ultraleggero e veloce in Rust per Windows**
+**Client BitTorrent ultraleggero in Rust per Windows e Android**
 
-- Consumo minimo di RAM grazie alla cache globale a due livelli, tracciamento sparso e limite LRU dei file
-- Crittografia MSE/PE, limiti globali di connessione, VPN Kill Switch, proxy SOCKS5/HTTP e blocco IP
-- Filtri 1G1R/1GAR/DAT, creatore `.torrent`, RSS automatico, pianificazione 7x24, modalità gioco e snapshot `.stormtasks`
-- 9 temi, 13 accenti, 10 font, 16 lingue (con RTL), guida interattiva (`F1`) e Mobile PWA
+- Selezione multipla istantanea e virtualizzazione per oltre 1.500 torrent con consumo minimo di RAM
+- APK Android nativa autonoma con motore Rust integrato (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, allineamento 16 KB)
+- Selettore «Telefono / Controllo PC» con 4 metodi: ricerca LAN UDP 51414, scanner QR, codice PIN a 6 cifre e IP/URL/Tailscale/VPN
+- Crittografia MSE/PE, filtri 1G1R/1GAR/DAT, creatore `.torrent`, RSS, pianificazione 7x24, modalità gioco, snapshot `.stormtasks` e 16 lingue (con RTL)
 
-Avvia `Setup.exe` (`C:\Program Files\STORM TORRENT`) oppure estrai `Portable.zip` (`.portable` e `data/`).
+Avvia `Setup.exe` su Windows, estrai `Portable.zip` oppure installa l'`APK` Android firmata.
 
 </div>
 
@@ -197,14 +212,14 @@ Avvia `Setup.exe` (`C:\Program Files\STORM TORRENT`) oppure estrai `Portable.zip
 
 <div>
 
-**Cliente BitTorrent ultraleve e rápido em Rust para Windows**
+**Cliente BitTorrent ultraleve em Rust para Windows e Android**
 
-- Baixo uso de RAM com cache global de escrita em dois níveis, rastreamento esparso e limite LRU de arquivos
-- Criptografia MSE/PE, limites globais de conexão, VPN Kill Switch, proxy SOCKS5/HTTP e bloqueio de IP
-- Filtros 1G1R/1GAR/DAT, criador de `.torrent`, RSS automático, agenda 7x24, modo jogo e snapshots `.stormtasks`
-- 9 temas, 13 destaques, 10 fontes, 16 idiomas (com RTL), guia interativo (`F1`) e Mobile PWA
+- Seleção múltipla instantânea e virtualização para mais de 1.500 tarefas com consumo mínimo de RAM
+- APK Android nativa independente com motor Rust integrado (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, alinhamento de 16 KB)
+- Alternador «Telefone / Controle do PC» com 4 métodos: descoberta LAN UDP 51414, leitor QR, código PIN de 6 dígitos e IP/URL/Tailscale/VPN
+- Criptografia MSE/PE, filtros 1G1R/1GAR/DAT, criador `.torrent`, RSS, agenda 7x24, modo jogo, snapshots `.stormtasks` e 16 idiomas (com RTL)
 
-Execute `Setup.exe` (`C:\Program Files\STORM TORRENT`) ou extraia `Portable.zip` (`.portable` e `data/`).
+Execute `Setup.exe` no Windows, extraia `Portable.zip` ou instale a `APK` Android assinada.
 
 </div>
 
@@ -215,14 +230,14 @@ Execute `Setup.exe` (`C:\Program Files\STORM TORRENT`) ou extraia `Portable.zip`
 
 <div>
 
-**Ứng dụng BitTorrent siêu nhẹ và tốc độ cao viết bằng Rust cho Windows**
+**Ứng dụng BitTorrent siêu nhẹ bằng Rust cho Windows và Android**
 
-- Tiết kiệm RAM tối đa nhờ bộ đệm ghi toàn cục hai tầng, theo dõi phân mảnh thưa và giới hạn tệp LRU
-- Mã hóa giao thức MSE/PE, giới hạn kết nối toàn cục, VPN Kill Switch, proxy SOCKS5/HTTP và chặn IP
-- Bộ lọc 1G1R/1GAR/DAT, trình tạo `.torrent`, RSS tự động, lịch 7x24, chế độ chơi game và bản chụp `.stormtasks`
-- 9 giao diện, 13 màu nhấn, 10 phông chữ, 16 ngôn ngữ (hỗ trợ RTL), hướng dẫn tương tác (`F1`) và Mobile PWA
+- Chọn nhiều dòng tức thì và ảo hóa danh sách hơn 1.500 torrent với mức dùng RAM tối thiểu
+- APK Android độc lập có nhân Rust tích hợp (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, căn chỉnh 16 KB)
+- Công tắc «Điện thoại / Điều khiển PC» với 4 cách kết nối: dò LAN UDP 51414, quét QR, mã ghép đôi 6 số và IP/URL/Tailscale/VPN
+- Mã hóa MSE/PE, bộ lọc 1G1R/1GAR/DAT, trình tạo `.torrent`, RSS, lịch 7x24, chế độ chơi game, `.stormtasks` và 16 ngôn ngữ (có RTL)
 
-Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portable.zip` (`.portable` và `data/`).
+Chạy `Setup.exe` trên Windows, giải nén `Portable.zip` hoặc cài đặt `APK` Android đã ký.
 
 </div>
 
@@ -233,14 +248,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**Звышлёгкі і хуткі BitTorrent-кліент на Rust для Windows**
+**Звышлёгкі BitTorrent-кліент на Rust для Windows і Android**
 
-- Мінімальнае спажыванне АЗП дзякуючы глабальнаму двухузроўневаму кэшу запісу, разрэджанаму ўліку фрагментаў і LRU-ліміту файлаў
-- Шыфраванне пратакола MSE/PE, глабальныя ліміты злучэнняў, VPN Kill Switch, проксі SOCKS5/HTTP і IP-блокліст
-- Фільтры 1G1R/1GAR/DAT, стваральнік `.torrent`, RSS-аўтазагрузка, расклад 7x24, гульнявы рэжым і здымкі `.stormtasks`
-- 9 тэм, 13 акцэнтаў, 10 шрыфтоў, 16 моў (укл. RTL), інтэрактыўная інструкцыя (`F1`) і Mobile PWA
+- Імгненнае множнае вылучэнне і віртуалізацыя для 1 500+ раздач пры мінімальным спажыванні АЗП
+- Аўтаномны APK для Android з убудаваным рухавіком Rust (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, выраўноўванне 16 КБ)
+- Перамыкач «Тэлефон / Кіраванне ПК» з 4 спосабамі сувязі: аўтапошук LAN UDP 51414, QR-сканер, 6-значны PIN-код і IP/URL/Tailscale/VPN
+- Шыфраванне MSE/PE, фільтры 1G1R/1GAR/DAT, стваральнік `.torrent`, RSS, расклад 7x24, гульнявы рэжым, `.stormtasks` і 16 моў (укл. RTL)
 
-Запусціце `Setup.exe` (`C:\Program Files\STORM TORRENT`) або распакуйце `Portable.zip` (`.portable` і `data/`).
+Запусціце `Setup.exe` на Windows, распакуйце `Portable.zip` або ўсталюйце падпісаны Android `APK`.
 
 </div>
 
@@ -251,14 +266,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**Сверхлегкий и быстрый BitTorrent-клиент на Rust для Windows**
+**Сверхлегкий BitTorrent-клиент на Rust для Windows и Android**
 
-- Минимальное потребление ОЗУ благодаря глобальному двухуровневому кэшу записи, разреженному отслеживанию фрагментов и LRU-лимиту файлов
-- Шифрование протокола MSE/PE, глобальные лимиты соединений, VPN Kill Switch, прокси SOCKS5/HTTP и IP-блоклист
-- Фильтры 1G1R/1GAR/DAT, создатель `.torrent`, RSS-автозагрузка, расписание 7x24, игровой режим и снимки `.stormtasks`
-- 9 тем, 13 акцентов, 10 шрифтов, 16 языков (вкл. RTL), интерактивная инструкция (`F1`) и Mobile PWA
+- Мгновенное множественное выделение и виртуализация для 1 500+ раздач при минимальном потреблении ОЗУ
+- Автономный APK для Android со встроенным движком Rust (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, выравнивание 16 КБ)
+- Переключатель «Телефон / Управление ПК» с 4 способами связи: автопоиск LAN UDP 51414, QR-сканер, 6-значный PIN-код и IP/URL/Tailscale/VPN
+- Шифрование MSE/PE, фильтры 1G1R/1GAR/DAT, создатель `.torrent`, RSS, расписание 7x24, игровой режим, `.stormtasks` и 16 языков (вкл. RTL)
 
-Запустите `Setup.exe` (`C:\Program Files\STORM TORRENT`) или распакуйте `Portable.zip` (`.portable` и `data/`).
+Запустите `Setup.exe` на Windows, распакуйте `Portable.zip` или установите подписанный Android `APK`.
 
 </div>
 
@@ -269,14 +284,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**Надлегкий і швидкий BitTorrent-клієнт на Rust для Windows**
+**Надлегкий BitTorrent-клієнт на Rust для Windows та Android**
 
-- Мінімальне споживання ОЗП завдяки глобальному дворівневому кешу запису, розрідженому відстеженню фрагментів і LRU-ліміту файлів
-- Шифрування протоколу MSE/PE, глобальні ліміти з'єднань, VPN Kill Switch, проксі SOCKS5/HTTP та IP-блокліст
-- Фільтри 1G1R/1GAR/DAT, створення `.torrent`, RSS-автозавантаження, розклад 7x24, ігровий режим і знімки `.stormtasks`
-- 9 тем, 13 акцентів, 10 шрифтів, 16 мов (укл. RTL), інтерактивна інструкція (`F1`) і Mobile PWA
+- Миттєве множинне виділення та віртуалізація для 1 500+ роздач із мінімальним споживанням ОЗП
+- Автономний APK для Android із вбудованим рушієм Rust (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, вирівнювання 16 КБ)
+- Перемикач «Телефон / Керування ПК» з 4 способами зв'язку: автопошук LAN UDP 51414, QR-сканер, 6-значний PIN-код та IP/URL/Tailscale/VPN
+- Шифрування MSE/PE, фільтри 1G1R/1GAR/DAT, створення `.torrent`, RSS, розклад 7x24, ігровий режим, `.stormtasks` та 16 мов (укл. RTL)
 
-Запустіть `Setup.exe` (`C:\Program Files\STORM TORRENT`) або розпакуйте `Portable.zip` (`.portable` і `data/`).
+Запустіть `Setup.exe` на Windows, розпакуйце `Portable.zip` або встановіть підписаний Android `APK`.
 
 </div>
 
@@ -287,14 +302,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**ونڈوز کے لیے Rust میں تیار کردہ نہایت ہلکا اور تیز BitTorrent کلائنٹ**
+**ونڈوز اور اینڈرائیڈ کے لیے Rust میں تیار کردہ نہایت ہلکا BitTorrent کلائنٹ**
 
-- عالمی دو سطحی رائیٹ کیش، sparse چنک ٹریکنگ اور LRU فائل ہینڈل حد کی بدولت کم ترین RAM استعمال
-- MSE/PE انکرپشن، عالمی کنکشن حدود، VPN Kill Switch، SOCKS5/HTTP پراکسی اور IP بلاک لسٹ
-- 1G1R/1GAR/DAT فلٹرز، `.torrent` تخلیق کار، RSS قوانین، 7x24 شیڈول، گیم موڈ اور `.stormtasks` سنیپ شاٹس
-- 9 تھیمز، 13 رنگ، 10 فونٹس، 16 زبانیں (RTL سمیت)، انٹرایکٹو گائیڈ (`F1`) اور Mobile PWA
+- کم ترین RAM استعمال کے ساتھ 1,500+ ٹورینٹس کا فوری ملٹی سلیکشن اور ورچوئلائزیشن
+- بلٹ ان Rust انجن والی آزاد Android APK (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, 16 KB الائنمنٹ)
+- 4 کنکشن طریقوں والا «فون / پی سی کنٹرول» سوئچ: LAN UDP 51414 تلاش، QR اسکینر، 6 ہندسوں کا PIN اور IP/URL/Tailscale/VPN
+- MSE/PE انکرپشن، 1G1R/1GAR/DAT فلٹرز، `.torrent` تخلیق کار، RSS، 7x24 شیڈول، گیم موڈ، `.stormtasks` اور 16 زبانیں (RTL سمیت)
 
-`Setup.exe` (`C:\Program Files\STORM TORRENT`) چلائیں یا `Portable.zip` نکال کر `.portable` اور `data/` کے ساتھ استعمال کریں۔
+ونڈوز پر `Setup.exe` چلائیں، `Portable.zip` نکالیں یا دستخط شدہ Android `APK` انسٹال کریں۔
 
 </div>
 
@@ -305,14 +320,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**عميل BitTorrent فائق الخفة والسرعة بلغة Rust لنظام Windows**
+**عميل BitTorrent فائق الخفة بلغة Rust لنظامي Windows وAndroid**
 
-- استهلاك منخفض جدا للذاكرة عبر ذاكرة كتابة مؤقتة عالمية من مستويين وتتبع متناثر للأجزاء وحد LRU للملفات
-- تشفير MSE/PE وحدود اتصال عالمية وVPN Kill Switch ووكيل SOCKS5/HTTP وقائمة حظر IP
-- مرشحات 1G1R/1GAR/DAT ومنشئ `.torrent` وقواعد RSS وجدول 7x24 ووضع الألعاب ولقطات `.stormtasks`
-- 9 سمات و13 لونا مميزا و10 خطوط و16 لغة (مع RTL) ودليل تفاعلي (`F1`) وMobile PWA
+- تحديد متعدد فوري وإدارة افتراضية لأكثر من 1,500 ملف تورنت بأقل استهلاك للذاكرة
+- تطبيق Android APK مستقل بمحرك Rust مدمج (`/storage/emulated/0/STORM TORRENT` و`magnet:`/`.torrent` ومحاذاة 16 KB)
+- مفتاح «الهاتف / التحكم بالكمبيوتر» بـ4 طرق اتصال: اكتشاف LAN عبر UDP 51414، ماسح QR، رمز إقران من 6 أرقام وIP/URL/Tailscale/VPN
+- تشفير MSE/PE ومرشحات 1G1R/1GAR/DAT ومنشئ `.torrent` وقواعد RSS وجدول 7x24 ووضع الألعاب ولقطات `.stormtasks` و16 لغة (مع RTL)
 
-شغل `Setup.exe` (`C:\Program Files\STORM TORRENT`) أو فك ضغط `Portable.zip` مع `.portable` و`data/`.
+شغل `Setup.exe` على Windows أو فك ضغط `Portable.zip` أو ثبت ملف `APK` الموقع لنظام Android.
 
 </div>
 
@@ -323,14 +338,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**Windows के लिए Rust में निर्मित अति-हल्का और तेज़ BitTorrent क्लाइंट**
+**Windows और Android के लिए Rust में बना अति-हल्का BitTorrent क्लाइंट**
 
-- ग्लोबल टू-टियर राइट कैश, स्पार्स चंक ट्रैकिंग और LRU फ़ाइल लिमिट के साथ न्यूनतम RAM उपयोग
-- MSE/PE एन्क्रिप्शन, ग्लोबल कनेक्शन सीमाएँ, VPN Kill Switch, SOCKS5/HTTP प्रॉक्सी और IP ब्लॉकलिस्ट
-- 1G1R/1GAR/DAT फ़िल्टर, `.torrent` निर्माता, RSS नियम, 7x24 शेड्यूल, गेम मोड और `.stormtasks` स्नैपशॉट
-- 9 थीम, 13 एक्सेंट, 10 फ़ॉन्ट, 16 भाषाएँ (RTL सहित), इंटरैक्टिव गाइड (`F1`) और Mobile PWA
+- न्यूनतम RAM उपयोग के साथ 1,500+ टोरेंट के लिए तुरंत मल्टी-सेलेक्शन और वर्चुअलाइज़ेशन
+- एम्बेडेड Rust इंजन के साथ स्वतंत्र Android APK (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, 16 KB अलाइनमेंट)
+- 4 कनेक्शन तरीकों वाला «फ़ोन / पीसी नियंत्रण» स्विच: LAN UDP 51414 खोज, QR स्कैनर, 6 अंकों का PIN और IP/URL/Tailscale/VPN
+- MSE/PE एन्क्रिप्शन, 1G1R/1GAR/DAT फ़िल्टर, `.torrent` निर्माता, RSS, 7x24 शेड्यूल, गेम मोड, `.stormtasks` और 16 भाषाएँ (RTL सहित)
 
-`Setup.exe` (`C:\Program Files\STORM TORRENT`) चलाएँ या `Portable.zip` को `.portable` और `data/` के साथ एक्सट्रैक्ट करें।
+Windows पर `Setup.exe` चलाएँ, `Portable.zip` एक्सट्रैक्ट करें या हस्ताक्षरित Android `APK` इंस्टॉल करें।
 
 </div>
 
@@ -341,14 +356,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**Windows-এর জন্য Rust-এ তৈরি অত্যন্ত হালকা ও দ্রুত BitTorrent ক্লায়েন্ট**
+**Windows ও Android-এর জন্য Rust-এ তৈরি অত্যন্ত হালকা BitTorrent ক্লায়েন্ট**
 
-- গ্লোবাল দুই-স্তরের রাইট ক্যাশ, স্পার্স চাঙ্ক ট্র্যাকিং এবং LRU ফাইল সীমার মাধ্যমে সর্বনিম্ন RAM ব্যবহার
-- MSE/PE এনক্রিপশন, গ্লোবাল সংযোগ সীমা, VPN Kill Switch, SOCKS5/HTTP প্রক্সি ও IP ব্লকলিস্ট
-- 1G1R/1GAR/DAT ফিল্টার, `.torrent` নির্মাতা, RSS নিয়ম, 7x24 সময়সূচি, গেম মোড ও `.stormtasks` স্ন্যাপশট
-- 9টি থিম, 13টি অ্যাকসেন্ট, 10টি ফন্ট, 16টি ভাষা (RTL সহ), ইন্টারেক্টিভ গাইড (`F1`) ও Mobile PWA
+- সর্বনিম্ন RAM ব্যবহারে ১,৫০০+ টরেন্টে তাৎক্ষণিক মাল্টি-সিলেকশন ও ভার্চুয়ালাইজেশন
+- এম্বেডেড Rust ইঞ্জিনসহ স্বয়ংসম্পূর্ণ Android APK (`/storage/emulated/0/STORM TORRENT`, `magnet:`/`.torrent`, 16 KB অ্যালাইনমেন্ট)
+- ৪টি সংযোগ পদ্ধতির «ফোন / পিসি নিয়ন্ত্রণ» সুইচ: LAN UDP 51414 আবিষ্কার, QR স্ক্যানার, ৬ সংখ্যার PIN ও IP/URL/Tailscale/VPN
+- MSE/PE এনক্রিপশন, 1G1R/1GAR/DAT ফিল্টার, `.torrent` নির্মাতা, RSS, 7x24 সময়সূচি, গেম মোড, `.stormtasks` ও ১৬টি ভাষা (RTL সহ)
 
-`Setup.exe` (`C:\Program Files\STORM TORRENT`) চালান অথবা `.portable` ও `data/` সহ `Portable.zip` এক্সট্র্যাক্ট করুন।
+Windows-এ `Setup.exe` চালান, `Portable.zip` এক্সট্র্যাক্ট করুন অথবা স্বাক্ষরিত Android `APK` ইনস্টল করুন।
 
 </div>
 
@@ -359,14 +374,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**Windows 向けの超軽量・高速な Rust 製 BitTorrent クライアント**
+**Windows と Android 向けの超軽量 Rust 製 BitTorrent クライアント**
 
-- グローバル二層ライトキャッシュ、スパースチャンク管理、LRU ファイル制限による省メモリ設計
-- MSE/PE プロトコル暗号化、グローバル接続上限、VPN Kill Switch、SOCKS5/HTTP プロキシ、IP ブロックリスト
-- 1G1R/1GAR/DAT フィルタ、`.torrent` 作成、RSS 自動ダウンロード、7x24 スケジュール、ゲームモード、`.stormtasks` スナップショット
-- 9 テーマ、13 アクセント、10 フォント、16 言語 (RTL 対応)、対話型ガイド (`F1`)、Mobile PWA
+- 最小限の RAM 使用量で 1,500 件以上のトレントを遅延なく複数選択・仮想スクロール
+- Rust エンジン内蔵の独立 Android APK (`/storage/emulated/0/STORM TORRENT`、`magnet:`/`.torrent`、16 KB ページ対応)
+- 4 方式の「電話 / PC 操作」切替スイッチ: LAN UDP 51414 自動検出、QR スキャン、6 桁 PIN、IP/URL/Tailscale/VPN 手動入力
+- MSE/PE 暗号化、1G1R/1GAR/DAT フィルタ、`.torrent` 作成、RSS、7x24 スケジュール、ゲームモード、`.stormtasks`、16 言語 (RTL 対応)
 
-`Setup.exe` (`C:\Program Files\STORM TORRENT`) を実行するか、`.portable` と `data/` を含む `Portable.zip` を展開してください。
+Windows では `Setup.exe` または `Portable.zip` を使用し、Android では署名済み `APK` をインストールしてください。
 
 </div>
 
@@ -377,14 +392,14 @@ Chạy `Setup.exe` (`C:\Program Files\STORM TORRENT`) hoặc giải nén `Portab
 
 <div>
 
-**专为 Windows 打造的超轻量、高速 Rust BitTorrent 客户端**
+**专为 Windows 与 Android 打造的超轻量 Rust BitTorrent 客户端**
 
-- 全局双层写入缓存、稀疏分片跟踪与 LRU 文件句柄上限，大幅降低内存占用
-- 纯 Rust MSE/PE 协议加密、全局连接上限、VPN Kill Switch、SOCKS5/HTTP 代理与 IP 拦截列表
-- 1G1R/1GAR/DAT 过滤、`.torrent` 创建器、RSS 自动规则、7x24 计划任务、游戏模式与 `.stormtasks` 快照
-- 9 套主题、13 种强调色、10 种字体、16 种语言（支持 RTL）、交互式指南 (`F1`) 与 Mobile PWA
+- 极低内存占用，支持 1,500+ 任务的零卡顿虚拟化列表与极速多选
+- 内置 Rust 引擎的独立 Android APK（`/storage/emulated/0/STORM TORRENT`、`magnet:`/`.torrent`、16 KB 页面对齐）
+- 「手机 / 控制电脑」独立切换开关，支持 4 种连接方式：局域网 UDP 51414 自动发现、QR 扫码、6 位配对码以及 IP/URL/Tailscale/VPN
+- MSE/PE 加密、1G1R/1GAR/DAT 过滤、`.torrent` 创建器、RSS 规则、7x24 计划任务、游戏模式、`.stormtasks` 快照与 16 种语言（支持 RTL）
 
-运行 `Setup.exe`（默认 `C:\Program Files\STORM TORRENT`）或解压带有 `.portable` 与 `data/` 的 `Portable.zip`。
+Windows 请运行 `Setup.exe` 或解压 `Portable.zip`；Android 请安装已签名的 `APK`。
 
 </div>
 

@@ -22,7 +22,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">2.4.0</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.0</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -90,6 +90,33 @@
         </button>
       </div>
     </header>
+
+    <!-- Mode Toggle Switch Bar (Phone Local / PC Remote) -->
+    <div id="mode-switch-bar" class="mode-switch-bar">
+      <div class="mode-switch-track" role="tablist" aria-label="Connection Mode">
+        <span id="mode-switch-thumb" class="mode-switch-thumb" aria-hidden="true"></span>
+        <button type="button" id="btn-mode-phone" class="mode-pill active" data-mode="phone" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span data-i18n="mode_phone_local">Телефон</span>
+        </button>
+        <button type="button" id="btn-mode-pc" class="mode-pill" data-mode="pc" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span data-i18n="mode_pc_remote">Управление ПК</span>
+        </button>
+      </div>
+      <div id="mode-local-hint" class="mode-local-hint" data-i18n="mode_local_free_hint">Автономный режим на телефоне</div>
+      <div id="pc-active-banner" class="pc-active-banner hidden">
+        <div class="pc-active-info">
+          <span class="pulse-dot"></span>
+          <span class="pc-active-prefix" data-i18n="mode_pc_connected_prefix">ПК:</span>
+          <span id="pc-active-name" class="pc-active-name">-</span>
+        </div>
+        <div class="pc-active-btns">
+          <button type="button" id="btn-pc-switch" class="pc-mini-btn" data-i18n="pc_switch_btn">Сменить ПК</button>
+          <button type="button" id="btn-pc-disconnect" class="pc-mini-btn danger" data-i18n="pc_disconnect_btn">Отключиться</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Main Scrollable Tab Views -->
     <main class="main-content">
@@ -329,6 +356,11 @@
         </div>
 
         <button type="button" id="btn-logout" class="btn-3d btn-ghost full-width hidden" data-m="logout_btn">Sign Out</button>
+
+        <div class="mobile-version-foot">
+          <span>STORM TORRENT</span>
+          <span id="settings-version" class="mono">3.0.0</span>
+        </div>
       </section>
     </main>
 
@@ -420,6 +452,136 @@
       </div>
 
       <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- PC Connect Modal (4-Method Hub + Saved PC Profiles) -->
+  <div id="pcConnectModal" class="pc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pc-modal-title">
+    <div class="pc-modal-card">
+      <div class="pc-modal-head">
+        <h2 id="pc-modal-title" class="pc-modal-title" data-i18n="pc_connect_title">Подключение к ПК</h2>
+      </div>
+
+      <div class="pc-tabs" id="pc-tabs" role="tablist">
+        <button type="button" class="pc-tab active" data-pctab="lan" role="tab" aria-selected="true" data-i18n="pc_tab_lan">Автопоиск LAN</button>
+        <button type="button" class="pc-tab" data-pctab="qr" role="tab" aria-selected="false" data-i18n="pc_tab_qr">QR-код</button>
+        <button type="button" class="pc-tab" data-pctab="code" role="tab" aria-selected="false" data-i18n="pc_tab_code">Код сопряжения</button>
+        <button type="button" class="pc-tab" data-pctab="manual" role="tab" aria-selected="false" data-i18n="pc_tab_manual">IP / URL / VPN</button>
+      </div>
+
+      <div class="pc-modal-body">
+        <div id="pc-connect-error" class="login-error hidden"></div>
+
+        <!-- Tab 1: LAN Auto-Discovery -->
+        <div id="pc-pane-lan" class="pc-pane active">
+          <button type="button" id="btn-pc-scan-lan" class="btn-3d btn-primary btn-sm full-width" data-i18n="pc_scan_lan_btn">Найти ПК в сети</button>
+          <div id="pc-lan-status" class="muted-note hidden"></div>
+          <div id="pc-lan-list" class="pc-list"></div>
+        </div>
+
+        <!-- Tab 2: QR Code -->
+        <div id="pc-pane-qr" class="pc-pane">
+          <div class="pc-qr-actions">
+            <button type="button" id="btn-pc-qr-camera" class="btn-3d btn-primary btn-sm" data-i18n="pc_qr_scan_btn">Сканировать камерой</button>
+            <button type="button" id="btn-pc-qr-gallery" class="btn-3d btn-ghost btn-sm" data-i18n="pc_qr_gallery_btn">Выбрать из галереи</button>
+            <input type="file" id="pc-qr-file-input" accept="image/*" class="hidden" />
+          </div>
+          <div id="pc-qr-cam-box" class="pc-qr-cam-box hidden">
+            <video id="pc-qr-video" playsinline muted class="pc-qr-video"></video>
+            <button type="button" id="btn-pc-qr-cam-stop" class="btn-3d btn-ghost btn-sm" data-i18n="close_btn">Закрыть</button>
+          </div>
+          <label class="field-label">
+            <span data-i18n="pc_tab_qr">QR-код</span>
+            <input type="text" id="pc-qr-paste" class="storm-input mono" data-i18n-placeholder="pc_qr_paste_placeholder" placeholder="stormtorrent://pair?..." />
+          </label>
+          <button type="button" id="btn-pc-qr-connect" class="btn-3d btn-emerald btn-sm full-width" data-i18n="pc_connect_btn">Подключить</button>
+        </div>
+
+        <!-- Tab 3: 6-digit Pairing Code -->
+        <div id="pc-pane-code" class="pc-pane">
+          <label class="field-label">
+            <span data-i18n="pc_manual_url_label">Адрес ПК (LAN / Tailscale / VPN / HTTPS)</span>
+            <input type="text" id="pc-code-url" class="storm-input mono" data-i18n-placeholder="pc_manual_url_hint" placeholder="http://192.168.1.10:18090" />
+          </label>
+          <label class="field-label">
+            <span data-i18n="pc_code_label">6-значный код сопряжения или PIN</span>
+            <input type="text" id="pc-code-pin" inputmode="numeric" maxlength="12" class="storm-input pin-input" placeholder="000000" />
+          </label>
+          <div class="muted-note" data-i18n="pc_code_hint">Откройте Настройки -> Мобильный доступ на ПК</div>
+          <label class="field-label">
+            <span data-i18n="pc_manual_name_label">Название профиля ПК</span>
+            <input type="text" id="pc-code-name" class="storm-input" placeholder="Home PC" />
+          </label>
+          <button type="button" id="btn-pc-code-connect" class="btn-3d btn-primary btn-sm full-width" data-i18n="pc_connect_btn">Подключить</button>
+        </div>
+
+        <!-- Tab 4: Manual URL / Tailscale / VPN -->
+        <div id="pc-pane-manual" class="pc-pane">
+          <label class="field-label">
+            <span data-i18n="pc_manual_url_label">Адрес ПК (LAN / Tailscale / VPN / HTTPS)</span>
+            <input type="text" id="pc-manual-url" class="storm-input mono" data-i18n-placeholder="pc_manual_url_hint" placeholder="http://192.168.1.10:18090" />
+          </label>
+          <label class="field-label">
+            <span data-i18n="pc_manual_name_label">Название профиля ПК</span>
+            <input type="text" id="pc-manual-name" class="storm-input" placeholder="Home PC" />
+          </label>
+          <label class="field-label">
+            <span data-i18n="pc_auth_mode_label">Способ входа</span>
+            <select id="pc-manual-auth" class="storm-select">
+              <option value="none" data-i18n="pc_auth_none">Без пароля</option>
+              <option value="code" data-i18n="pc_auth_code">Код / PIN</option>
+              <option value="password" data-i18n="pc_auth_pass">Логин и пароль</option>
+            </select>
+          </label>
+          <div id="pc-manual-code-wrap" class="hidden">
+            <label class="field-label">
+              <span data-i18n="pc_auth_code">Код / PIN</span>
+              <input type="password" id="pc-manual-code" class="storm-input mono" />
+            </label>
+          </div>
+          <div id="pc-manual-pass-wrap" class="pc-manual-pass-wrap hidden">
+            <label class="field-label">
+              <span data-i18n="setting_webui_user">Имя пользователя</span>
+              <input type="text" id="pc-manual-user" class="storm-input" value="admin" autocomplete="username" />
+            </label>
+            <label class="field-label">
+              <span data-i18n="setting_webui_pass">Пароль доступа</span>
+              <input type="password" id="pc-manual-pass" class="storm-input" autocomplete="current-password" />
+            </label>
+          </div>
+          <button type="button" id="btn-pc-manual-connect" class="btn-3d btn-primary btn-sm full-width" data-i18n="pc_connect_btn">Подключить</button>
+        </div>
+
+        <!-- Saved PC Profiles -->
+        <div class="pc-saved-section">
+          <div class="pc-section-head" data-i18n="pc_saved_profiles">Сохраненные ПК</div>
+          <div id="pc-saved-empty" class="muted-note" data-i18n="pc_no_profiles">Нет сохраненных ПК</div>
+          <div id="pc-saved-list" class="pc-list"></div>
+        </div>
+      </div>
+
+      <div class="pc-modal-foot">
+        <button type="button" id="pc-modal-foot-close" class="btn-3d btn-ghost btn-sm" data-i18n="close_btn">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Exit Confirmation Modal -->
+  <div id="exitConfirmModal" class="pc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exit-modal-title">
+    <div class="pc-modal-card pc-modal-sm">
+      <div class="pc-modal-head">
+        <h2 id="exit-modal-title" class="pc-modal-title" data-i18n="exit_confirm_title">Выход из STORM TORRENT</h2>
+        <button type="button" id="btn-exit-x" class="storm-sq-btn storm-sq-sm storm-sq-close" data-i18n-aria="close_btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="pc-modal-body">
+        <p class="exit-confirm-text" data-i18n="exit_confirm_body">Вы действительно хотите закрыть STORM TORRENT? Активные загрузки и раздачи будут остановлены.</p>
+      </div>
+      <div class="pc-modal-foot">
+        <button type="button" id="btn-exit-cancel" class="btn-3d btn-ghost btn-sm" data-i18n="cancel_btn">Отмена</button>
+        <button type="button" id="btn-exit-confirm" class="btn-3d btn-danger btn-sm" data-i18n="exit_confirm_btn">Выйти</button>
+      </div>
     </div>
   </div>
 

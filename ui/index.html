@@ -1057,7 +1057,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 2.4.0</span>
+        <span class="title-text" id="titleText">STORM TORRENT 3.0.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1075,7 +1075,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">2.4.0</span>
+          <span id="updatePillText">3.0.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -3079,6 +3079,44 @@
               </div>
             </div>
           </div>
+
+          <div class="qr-card" id="pcPairingCard" style="flex-direction:column;align-items:stretch;gap:14px;">
+            <div class="minerva-head" style="flex-wrap:wrap;gap:10px;">
+              <div>
+                <div class="card-title" data-i18n="pc_pair_code_title">Код быстрого сопряжения (6 цифр)</div>
+                <div class="card-sub" id="pcPairExpiryRow" style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+                  <span data-i18n="pc_pair_code_expires">Действует до:</span>
+                  <span class="tabular" id="pcPairCodeCountdown" style="font-family:var(--mono-family);font-weight:700;">--:--</span>
+                </div>
+              </div>
+              <span class="security-status-badge is-safe" id="pcLanDiscoveryBadge">
+                <span data-i18n="pc_lan_discovery_label">Автопоиск в LAN (UDP 51414)</span>
+              </span>
+            </div>
+
+            <div class="url-copy-row" style="flex-wrap:wrap;gap:8px;">
+              <input class="storm-input" id="pcPairCodeValue" type="text" readonly value="------" style="font-family:var(--mono-family);font-size:18px;font-weight:800;letter-spacing:0.28em;text-align:center;max-width:190px;"/>
+              <button class="btn-3d btn-primary btn-sm" id="btnGeneratePairCode" type="button" data-i18n="pc_pair_code_gen">Создать код</button>
+              <button class="btn-3d btn-ghost btn-sm" id="btnCopyPairCode" type="button" aria-label="Copy">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>
+
+            <div class="form-row">
+              <span class="form-label" data-i18n="pc_tailscale_label">Адреса Tailscale / VPN</span>
+              <div id="pcTailscaleUrls" class="toolbar-group" style="flex-wrap:wrap;gap:6px;">
+                <span class="pill-tag">-</span>
+              </div>
+            </div>
+
+            <div class="throughput-preset-row" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div class="toolbar-group" style="gap:8px;">
+                <span class="form-label" style="margin:0;" data-i18n="pc_paired_devices">Подключенные устройства</span>
+                <span class="pill-tag tabular" id="pcPairedDevicesCount">0</span>
+              </div>
+              <button class="btn-3d btn-danger btn-sm" id="btnRevokePairDevices" type="button" data-i18n="pc_revoke_devices">Отозвать все</button>
+            </div>
+          </div>
         </div>
 
         <!-- 6. STORM MINERVA -->
@@ -3298,7 +3336,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.4.0</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -3480,7 +3518,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.4.0"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.0"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -3902,6 +3940,7 @@
   <script src="/one-g-one-r.js"></script>
   <script src="/guide.js"></script>
   <script src="/app.js"></script>
+  <script src="/pc_pair.js"></script>
   <!--STORM_JS-->
 </body>
 </html>

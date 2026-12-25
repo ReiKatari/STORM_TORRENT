@@ -1,19 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod automation;
-mod engine;
-mod flat_storage;
-mod models;
-mod network_guard;
-mod stats;
-mod storage;
-mod taskbar;
-mod tasks_snapshot;
-mod torrent_creator;
-mod tray;
-mod updater;
-mod web;
-mod win_features;
+use storm_torrent_core::{
+    discovery, engine, flat_storage, models, network_guard, storage, taskbar, tasks_snapshot,
+    tray, updater, web, win_features,
+};
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -142,6 +132,8 @@ struct AppController {
     web: Arc<WebServerHandle>,
     ui_ready: Arc<AtomicBool>,
     resize_save_gen: Arc<AtomicU64>,
+    detail_req_gen: Arc<AtomicU64>,
+    state_push_in_flight: Arc<AtomicBool>,
 }
 
 struct SingleInstanceGuard {
@@ -1301,13 +1293,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let urls = parse_string_vec(msg.payload.get("urls"));
             if !hash.is_empty() && !urls.is_empty() {
                 ctrl.engine.add_trackers(&hash, &urls);
-                if let Some(detail) = ctrl.engine.get_torrent_detail(&hash) {
-                    if let Ok(json_detail) = serde_json::to_string(&detail) {
-                        ctrl.eval_js(format!(
-                            "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                        ));
-                    }
-                }
+                spawn_async_detail_push(ctrl, hash);
                 ctrl.push_state();
             }
         }
@@ -1377,12 +1363,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.rt.spawn(async move {
                 if let Err(err) = c.engine.set_file_priorities(&hash, &ids, priority).await {
                     c.send_toast("error", format!("{err:#}"));
-                } else if let Some(detail) = c.engine.get_torrent_detail(&hash) {
-                    if let Ok(json_detail) = serde_json::to_string(&detail) {
-                        c.eval_js(format!(
-                            "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                        ));
-                    }
+                } else {
+                    spawn_async_detail_push(&c, hash);
                 }
                 c.push_state();
             });
@@ -1567,13 +1549,37 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "get_torrent_detail" => {
             if let Some(hash) = msg.payload.get("hash").and_then(|v| v.as_str()) {
-                if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                    if let Ok(json_detail) = serde_json::to_string(&detail) {
-                        ctrl.eval_js(format!(
-                            "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                        ));
-                    }
+                let clean = hash.trim().to_string();
+                if !clean.is_empty() {
+                    spawn_async_detail_push(ctrl, clean);
                 }
+            }
+        }
+        "pair_generate" => {
+            let res = web::build_pair_generate_json(&ctrl.engine);
+            ctrl.eval_js(format!(
+                "window.__stormPairGenerated && window.__stormPairGenerated({res});"
+            ));
+        }
+        "pair_info" => {
+            let res = web::build_lan_info_json(&ctrl.engine, true);
+            ctrl.eval_js(format!(
+                "window.__stormPairInfo && window.__stormPairInfo({res});"
+            ));
+        }
+        "pair_revoke" => {
+            match ctrl.engine.pairing.revoke_all_devices() {
+                Ok(revoked) => {
+                    let res = json!({ "ok": true, "revoked": revoked });
+                    ctrl.eval_js(format!(
+                        "window.__stormPairRevoked && window.__stormPairRevoked({res});"
+                    ));
+                    let info = web::build_lan_info_json(&ctrl.engine, true);
+                    ctrl.eval_js(format!(
+                        "window.__stormPairInfo && window.__stormPairInfo({info});"
+                    ));
+                }
+                Err(err) => ctrl.send_toast("error", err),
             }
         }
         "clear_logs" | "clear_log" => {
@@ -2325,13 +2331,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !hash.is_empty() && !old_url.is_empty() && !new_url.is_empty() {
                 match ctrl.engine.edit_tracker(hash, old_url, new_url) {
                     Ok(()) => {
-                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                            if let Ok(json_detail) = serde_json::to_string(&detail) {
-                                ctrl.eval_js(format!(
-                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                                ));
-                            }
-                        }
+                        spawn_async_detail_push(ctrl, hash.to_string());
                         ctrl.push_state();
                     }
                     Err(err) => ctrl.send_toast("error", format!("{err:#}")),
@@ -2352,13 +2352,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !hash.is_empty() && !url.is_empty() {
                 match ctrl.engine.remove_tracker(hash, url) {
                     Ok(()) => {
-                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                            if let Ok(json_detail) = serde_json::to_string(&detail) {
-                                ctrl.eval_js(format!(
-                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                                ));
-                            }
-                        }
+                        spawn_async_detail_push(ctrl, hash.to_string());
                         ctrl.push_state();
                     }
                     Err(err) => ctrl.send_toast("error", format!("{err:#}")),
@@ -2379,13 +2373,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !hash.is_empty() && !url.is_empty() {
                 match ctrl.engine.add_web_seed(hash, url) {
                     Ok(()) => {
-                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                            if let Ok(json_detail) = serde_json::to_string(&detail) {
-                                ctrl.eval_js(format!(
-                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                                ));
-                            }
-                        }
+                        spawn_async_detail_push(ctrl, hash.to_string());
                         ctrl.push_state();
                     }
                     Err(err) => ctrl.send_toast("error", format!("{err:#}")),
@@ -2406,13 +2394,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !hash.is_empty() && !url.is_empty() {
                 match ctrl.engine.remove_web_seed(hash, url) {
                     Ok(()) => {
-                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                            if let Ok(json_detail) = serde_json::to_string(&detail) {
-                                ctrl.eval_js(format!(
-                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                                ));
-                            }
-                        }
+                        spawn_async_detail_push(ctrl, hash.to_string());
                         ctrl.push_state();
                     }
                     Err(err) => ctrl.send_toast("error", format!("{err:#}")),
@@ -2484,13 +2466,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 };
                 match res {
                     Ok(()) => {
-                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                            if let Ok(json_detail) = serde_json::to_string(&detail) {
-                                ctrl.eval_js(format!(
-                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                                ));
-                            }
-                        }
+                        spawn_async_detail_push(ctrl, hash.to_string());
                         ctrl.push_state();
                     }
                     Err(err) => ctrl.send_toast("error", format!("{err:#}")),
@@ -2516,13 +2492,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if !hash.is_empty() && !old_path.trim().is_empty() && !new_path.trim().is_empty() {
                 match ctrl.engine.rename_folder(hash, old_path, new_path) {
                     Ok(()) => {
-                        if let Some(detail) = ctrl.engine.get_torrent_detail(hash) {
-                            if let Ok(json_detail) = serde_json::to_string(&detail) {
-                                ctrl.eval_js(format!(
-                                    "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-                                ));
-                            }
-                        }
+                        spawn_async_detail_push(ctrl, hash.to_string());
                         ctrl.push_state();
                     }
                     Err(err) => ctrl.send_toast("error", format!("{err:#}")),
@@ -3200,15 +3170,69 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
     }
 }
 
-fn push_detail_to_webview(webview: &WebView, engine: &TorrentEngine, hash: &str) {
-    if let Some(detail) = engine.get_torrent_detail(hash) {
-        if let Ok(json_detail) = serde_json::to_string(&detail) {
-            let script = format!(
-                "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
-            );
-            let _ = webview.evaluate_script(&script);
+fn spawn_async_detail_push(ctrl: &AppController, hash: String) {
+    let req_gen = ctrl.detail_req_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let current_gen = Arc::clone(&ctrl.detail_req_gen);
+    let engine = Arc::clone(&ctrl.engine);
+    let proxy = ctrl.proxy.clone();
+    ctrl.rt.spawn(async move {
+        let detail_opt = tokio::task::spawn_blocking(move || engine.get_torrent_detail(&hash))
+            .await
+            .ok()
+            .flatten();
+        if req_gen != current_gen.load(Ordering::SeqCst) {
+            return;
         }
+        if let Some(detail) = detail_opt {
+            if let Ok(json_detail) = serde_json::to_string(&detail) {
+                if req_gen == current_gen.load(Ordering::SeqCst) {
+                    let _ = proxy.send_event(UserEvent::EvalJs(format!(
+                        "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                    )));
+                }
+            }
+        }
+    });
+}
+
+fn spawn_async_state_push(ctrl: &AppController, selected_hash: Option<String>) {
+    if ctrl
+        .state_push_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
     }
+    let detail_gen = ctrl.detail_req_gen.load(Ordering::SeqCst);
+    let current_detail_gen = Arc::clone(&ctrl.detail_req_gen);
+    let in_flight = Arc::clone(&ctrl.state_push_in_flight);
+    let engine = Arc::clone(&ctrl.engine);
+    let proxy = ctrl.proxy.clone();
+    ctrl.rt.spawn(async move {
+        let res = tokio::task::spawn_blocking(move || {
+            engine.build_state_and_detail(selected_hash.as_deref())
+        })
+        .await;
+        in_flight.store(false, Ordering::SeqCst);
+        let Ok((state, detail_opt)) = res else {
+            return;
+        };
+        if let Ok(json_state) = serde_json::to_string(&state) {
+            let mut script = format!(
+                "window.__stormReceiveState && window.__stormReceiveState({json_state});"
+            );
+            if detail_gen == current_detail_gen.load(Ordering::SeqCst) {
+                if let Some(detail) = detail_opt {
+                    if let Ok(json_detail) = serde_json::to_string(&detail) {
+                        script.push_str(&format!(
+                            "window.__stormReceiveDetail && window.__stormReceiveDetail({json_detail});"
+                        ));
+                    }
+                }
+            }
+            let _ = proxy.send_event(UserEvent::EvalJs(script));
+        }
+    });
 }
 
 fn push_state_and_selected_detail(
@@ -3487,6 +3511,7 @@ fn main() {
         Some(on_external_arg),
         Some(on_settings_updated),
     ));
+    discovery::spawn_lan_discovery_responder(Arc::clone(&engine));
 
     let shutdown_flushed = Arc::new(AtomicBool::new(false));
     let tray_proxy = proxy.clone();
@@ -3580,6 +3605,8 @@ fn main() {
     let taskbar = taskbar::TaskbarProgress::new(win_hwnd);
     let ui_ready = Arc::new(AtomicBool::new(false));
     let resize_save_gen = Arc::new(AtomicU64::new(0));
+    let detail_req_gen = Arc::new(AtomicU64::new(0));
+    let state_push_in_flight = Arc::new(AtomicBool::new(false));
     let ctrl = AppController {
         engine: Arc::clone(&engine),
         rt: Arc::clone(&rt),
@@ -3589,6 +3616,8 @@ fn main() {
         web: Arc::clone(&web),
         ui_ready: Arc::clone(&ui_ready),
         resize_save_gen: Arc::clone(&resize_save_gen),
+        detail_req_gen,
+        state_push_in_flight,
     };
 
     let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
@@ -3674,6 +3703,7 @@ fn main() {
     let mut last_offered_magnet: Option<String> = None;
     let selected_detail_hash: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let last_push = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
+    let last_detail_push = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(10)));
 
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
@@ -3964,12 +3994,22 @@ fn main() {
                         }
                     };
                     if should_push {
-                        let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                        push_state_and_selected_detail(
-                            &webview,
-                            &ctrl.engine,
-                            sel_hash.as_deref(),
-                        );
+                        let include_detail = {
+                            let mut dguard =
+                                last_detail_push.lock().unwrap_or_else(|e| e.into_inner());
+                            if dguard.elapsed() >= Duration::from_millis(1000) {
+                                *dguard = Instant::now();
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        let sel_hash = if include_detail {
+                            snapshot_selected_hash(&selected_detail_hash)
+                        } else {
+                            None
+                        };
+                        spawn_async_state_push(&ctrl, sel_hash);
                     }
                 }
                 UserEvent::PushStateNow => {
@@ -3978,11 +4018,7 @@ fn main() {
                     }
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                    push_state_and_selected_detail(
-                        &webview,
-                        &ctrl.engine,
-                        sel_hash.as_deref(),
-                    );
+                    spawn_async_state_push(&ctrl, sel_hash);
                 }
                 UserEvent::ForcePushState => {
                     if window.is_visible() {
@@ -3990,18 +4026,17 @@ fn main() {
                     }
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                    push_state_and_selected_detail(
-                        &webview,
-                        &ctrl.engine,
-                        sel_hash.as_deref(),
-                    );
+                    spawn_async_state_push(&ctrl, sel_hash);
                 }
                 UserEvent::SetSelectedTorrent(hash_opt) => {
                     if let Ok(mut guard) = selected_detail_hash.try_borrow_mut() {
                         *guard = hash_opt.clone();
                     }
                     if let Some(h) = hash_opt {
-                        push_detail_to_webview(&webview, &ctrl.engine, &h);
+                        *last_detail_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                        spawn_async_detail_push(&ctrl, h);
+                    } else {
+                        ctrl.detail_req_gen.fetch_add(1, Ordering::SeqCst);
                     }
                 }
                 UserEvent::EvalJs(script) => {

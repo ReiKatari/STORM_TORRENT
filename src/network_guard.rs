@@ -1,9 +1,13 @@
 use std::collections::HashSet;
+#[cfg(target_os = "windows")]
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+#[cfg(target_os = "windows")]
+use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::ptr;
 use std::time::Duration;
 
@@ -11,16 +15,20 @@ use chrono::Utc;
 use serde::Deserialize;
 use tokio::net::TcpStream;
 use url::Url;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GAA_FLAG_INCLUDE_PREFIX, IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_UNICAST_ADDRESS_LH,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6, SOCKET_ADDRESS,
 };
 
 use crate::models::{AppSettings, NetworkInterfaceInfo, PortCheckResult};
 
+#[cfg(target_os = "windows")]
 const IF_OPER_STATUS_UP_VAL: i32 = 1;
 const MAX_TRACKERS_PER_LIST: usize = 200;
 const MAX_TRACKER_LIST_BYTES: usize = 5 * 1024 * 1024;
@@ -48,6 +56,7 @@ const VPN_KEYWORDS: &[&str] = &[
     "nekobox",
 ];
 
+#[cfg(target_os = "windows")]
 #[repr(C)]
 #[derive(Clone, Copy)]
 union AdapterAddressesHeader {
@@ -55,6 +64,7 @@ union AdapterAddressesHeader {
     _fields: AdapterLengthIndex,
 }
 
+#[cfg(target_os = "windows")]
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct AdapterLengthIndex {
@@ -62,6 +72,7 @@ struct AdapterLengthIndex {
     if_index: u32,
 }
 
+#[cfg(target_os = "windows")]
 #[repr(C)]
 struct IpAdapterAddressesLhPrefix {
     header: AdapterAddressesHeader,
@@ -82,6 +93,7 @@ struct IpAdapterAddressesLhPrefix {
     oper_status: i32,
 }
 
+#[cfg(target_os = "windows")]
 #[link(name = "iphlpapi")]
 extern "system" {
     fn GetAdaptersAddresses(
@@ -98,6 +110,7 @@ extern "system" {
 /// # Safety
 /// `ptr` must either be null or point to a valid null-terminated UTF-16 buffer
 /// whose lifetime covers this call.
+#[cfg(target_os = "windows")]
 unsafe fn pwstr_to_string(ptr: *const u16) -> String {
     if ptr.is_null() {
         return String::new();
@@ -116,6 +129,7 @@ unsafe fn pwstr_to_string(ptr: *const u16) -> String {
 /// # Safety
 /// `addr.lpSockaddr` must either be null or point to valid socket address memory
 /// of at least `addr.iSockaddrLength` bytes.
+#[cfg(target_os = "windows")]
 unsafe fn parse_socket_address(addr: &SOCKET_ADDRESS) -> Option<IpAddr> {
     if addr.lpSockaddr.is_null() || addr.iSockaddrLength <= 0 {
         return None;
@@ -149,6 +163,7 @@ fn is_vpn_adapter(name: &str, description: &str) -> bool {
 /// Enumerates non-loopback Windows network adapters via `GetAdaptersAddresses`.
 ///
 /// Sorted with VPN interfaces first, then Up interfaces, then alphabetically.
+#[cfg(target_os = "windows")]
 pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
     let mut buf_bytes: u32 = 16 * 1024;
     let mut aligned_buf: Vec<u64> = Vec::new();
@@ -249,6 +264,62 @@ pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
             .then_with(|| a.description.to_lowercase().cmp(&b.description.to_lowercase()))
     });
 
+    interfaces
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
+    use std::collections::BTreeMap;
+    let Ok(ifas) = local_ip_address::list_afinet_netifas() else {
+        return Vec::new();
+    };
+    let mut grouped: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    for (name, ip) in ifas {
+        if ip.is_loopback() {
+            continue;
+        }
+        let entry = grouped.entry(name).or_default();
+        match ip {
+            IpAddr::V4(v4) => {
+                let s = v4.to_string();
+                if !entry.0.contains(&s) {
+                    entry.0.push(s);
+                }
+            }
+            IpAddr::V6(v6) => {
+                let s = v6.to_string();
+                if !entry.1.contains(&s) {
+                    entry.1.push(s);
+                }
+            }
+        }
+    }
+    let mut interfaces: Vec<NetworkInterfaceInfo> = grouped
+        .into_iter()
+        .map(|(name, (ipv4, ipv6))| {
+            let is_vpn = is_vpn_adapter(&name, &name);
+            let is_up = !ipv4.is_empty() || !ipv6.is_empty();
+            NetworkInterfaceInfo {
+                description: name.clone(),
+                name,
+                ipv4,
+                ipv6,
+                is_up,
+                is_vpn,
+            }
+        })
+        .collect();
+    interfaces.sort_by(|a, b| {
+        b.is_vpn
+            .cmp(&a.is_vpn)
+            .then_with(|| b.is_up.cmp(&a.is_up))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| {
+                a.description
+                    .to_lowercase()
+                    .cmp(&b.description.to_lowercase())
+            })
+    });
     interfaces
 }
 

@@ -619,7 +619,7 @@
   const detailFolderInitDone = new Set();
   const detailFolderLimits = new Map();
   let detailFlatListLimit = 300;
-  let detailTreeCache = { key: "", root: null };
+  let detailTreeCache = { key: "", root: null, tree: null, folderByPath: null };
   const webSeedTestResults = new Map();
   let lastDetailWebSeedsKey = "";
 
@@ -631,7 +631,7 @@
   let rssRecommendations = [];
   let rssRefreshing = false;
   let statsPeriodDays = 30;
-  let activeInlineRenameHash = null;
+  let inlineRenamingHash = null;
   let inlineCatPopoverEl = null;
   let colPickerPortaled = false;
   let lastCompactMode = null;
@@ -666,6 +666,7 @@
   let addModalSourcePath = "";
   let addFileFilterQuery = "";
   let addFilesState = [];
+  let addFilesByIndex = new Map();
   let addFilteredFiles = [];
   let renamedFilesMap = new Map();
   let addVirtualFolders = new Set();
@@ -677,6 +678,7 @@
   let rootRenameOriginalVal = "";
   let inlineRenameNeedsFocus = false;
   let addVisibleTreeRows = [];
+  let addVisibleFileRowPosByIdx = new Map();
   let addDragPayload = null;
   let vfileScrollRaf = null;
   let magnetInspectTimer = null;
@@ -746,9 +748,32 @@
   let snapPathRemaps = [];
   let snapTaskFilter = "";
 
-  // Cached DOM refs for cards/rows
+  // Cached DOM refs & Track 1 virtualization / O(1) selection state
   const cardRefsMap = new WeakMap();
   const rowRefsMap = new WeakMap();
+  const VIRTUAL_THRESHOLD = 80;
+  const VIRTUAL_OVERSCAN = 12;
+  let lastFilteredTorrents = [];
+  let lastFilteredIndexByHash = new Map();
+  let rowDomByHash = new Map();
+  let prevSelectedSnapshot = new Set();
+  let torrentByHash = new Map();
+  let cachedAllForceStart = false;
+  let cachedThemeVars = { accent: "#8b5cf6", isLight: false, fontFamily: "Segoe UI, sans-serif" };
+  let cachedUiScale = 1;
+  let cachedTableSortableThs = [];
+  let cachedDetailsTabBtns = null;
+  let cachedDetailsPaneEls = null;
+  let detailInfoValEls = new Map();
+  let cachedDetailFilesUi = null;
+  let mainListScrollRaf = null;
+  let lastVirtualSliceKey = "";
+  let measuredCardHeight = 148;
+  let measuredCardGap = 10;
+  let virtualTableTopSpacerEl = null;
+  let virtualTableBottomSpacerEl = null;
+  let virtualCardTopSpacerEl = null;
+  let virtualCardBottomSpacerEl = null;
 
   function progressRatio(pct) {
     return Math.max(0, Math.min(1, (Number(pct) || 0) / 100)).toFixed(4);
@@ -933,10 +958,13 @@
 
   function selectTorrentHash(hash) {
     selectedHash = hash || null;
+    if (selectedHashes.size > 1) {
+      currentDetail = null;
+      sendIpc("set_selected_torrent", { hash: null });
+      return;
+    }
     sendIpc("set_selected_torrent", { hash: selectedHash });
-    if (selectedHash) {
-      sendIpc("get_torrent_detail", { hash: selectedHash });
-    } else {
+    if (!selectedHash) {
       currentDetail = null;
     }
   }
@@ -2425,13 +2453,13 @@
     const plotW = Math.max(20, cw - padLeft - padRight);
     const plotH = Math.max(20, ch - padTop - padBottom);
 
-    const isLight = document.body.classList.contains("theme-day");
+    const isLight = cachedThemeVars.isLight;
     const gridColor = isLight ? "rgba(15, 23, 42, 0.09)" : "rgba(255, 255, 255, 0.08)";
     const baseColor = isLight ? "rgba(15, 23, 42, 0.16)" : "rgba(255, 255, 255, 0.15)";
     const labelColor = isLight ? "#5a647a" : "#9cb0db";
 
     ctx.lineWidth = 1;
-    const uiChartFont = getComputedStyle(document.documentElement).getPropertyValue("--font-family").trim() || "Segoe UI, sans-serif";
+    const uiChartFont = cachedThemeVars.fontFamily || "Segoe UI, sans-serif";
     ctx.font = `600 10px ${uiChartFont}`;
     ctx.fillStyle = labelColor;
     ctx.textAlign = "right";
@@ -2632,8 +2660,8 @@
       return;
     }
 
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8b5cf6";
-    const isLight = document.body.classList.contains("theme-day");
+    const accent = cachedThemeVars.accent || "#8b5cf6";
+    const isLight = cachedThemeVars.isLight;
     const emptyColor = isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.09)";
     const activeColor = cleanMode === "checking" ? "#f59e0b" : "#38bdf8";
 
@@ -2784,10 +2812,12 @@
     if (!settings) return;
     const theme = settings.theme || "midnight";
     const compact = !!settings.compact_mode;
-    const dense = settings.ui_density === "compact";
+    const density = settings.ui_density || "comfortable";
+    const dense = density === "compact";
+    const spacious = density === "spacious";
     const sbCollapsed = !!settings.sidebar_collapsed;
     const isMax = document.body.classList.contains("is-maximized");
-    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${isMax ? " is-maximized" : ""}`;
+    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${isMax ? " is-maximized" : ""}`;
 
     const ribbon = document.getElementById("compactRibbon");
     if (ribbon) ribbon.classList.toggle("hidden", !compact);
@@ -2806,13 +2836,23 @@
     document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
 
     const fontEntry = FONTS.find((f) => f.id === settings.font) || FONTS[0];
+    const resolvedFont = fontEntry ? (FONT_STACKS[fontEntry.id] || fontEntry.family) : "Segoe UI, sans-serif";
     if (fontEntry) {
-      document.documentElement.style.setProperty("--font-family", FONT_STACKS[fontEntry.id] || fontEntry.family);
+      document.documentElement.style.setProperty("--font-family", resolvedFont);
     }
+
+    cachedThemeVars = {
+      accent,
+      isLight: theme === "day",
+      fontFamily: resolvedFont
+    };
 
     const rawScale = settings.ui_scale || "auto";
     const scaleVal = rawScale === "auto" ? 1 : (parseInt(rawScale, 10) || 100) / 100;
+    cachedUiScale = scaleVal;
     document.documentElement.style.setProperty("--ui-scale", String(scaleVal));
+    measuredCardGap = compact ? 6 : (dense ? 7 : 10);
+    measuredCardHeight = 0;
 
     if (!sidebarDragging && settings.sidebar_width) {
       const sw = Math.max(190, Math.min(440, Number(settings.sidebar_width) || 266));
@@ -3500,7 +3540,7 @@
     const t = ((appState && appState.torrents) || []).find((x) => x.hash === hash);
     if (!t || !hostEl) return;
     if (hostEl.querySelector(".inline-rename-input")) return;
-    activeInlineRenameHash = hash;
+    inlineRenamingHash = hash;
     const origName = String(t.name || "");
     const inp = document.createElement("input");
     inp.type = "text";
@@ -3511,7 +3551,7 @@
     const cleanup = (commit) => {
       if (finished) return;
       finished = true;
-      activeInlineRenameHash = null;
+      inlineRenamingHash = null;
       const nextVal = inp.value.trim();
       hostEl.textContent = (commit && nextVal) ? nextVal : origName;
       hostEl.title = (commit && nextVal) ? nextVal : origName;
@@ -3656,63 +3696,119 @@
       : tr("minerva_status_offline");
   }
 
+  let cachedBulkBarEl = null;
+  let cachedBulkTextEl = null;
+  let cachedToolbarEls = null;
+
   function renderBulkSelectionBar() {
-    const bar = document.getElementById("bulkSelectionBar");
-    if (!bar) return;
+    if (!cachedBulkBarEl) {
+      cachedBulkBarEl = document.getElementById("bulkSelectionBar");
+      cachedBulkTextEl = document.getElementById("bulkSelectedText");
+    }
+    if (!cachedBulkBarEl) return;
     if (selectedHashes.size > 1) {
-      bar.classList.remove("hidden");
-      document.getElementById("bulkSelectedText").textContent = `${tr("multi_selected_count")}: ${selectedHashes.size}`;
+      cachedBulkBarEl.classList.remove("hidden");
+      if (cachedBulkTextEl) {
+        const nextTxt = `${tr("multi_selected_count")}: ${formatNumber(selectedHashes.size)}`;
+        if (cachedBulkTextEl.textContent !== nextTxt) cachedBulkTextEl.textContent = nextTxt;
+      }
     } else {
-      bar.classList.add("hidden");
+      cachedBulkBarEl.classList.add("hidden");
     }
   }
 
   function renderToolbarState() {
     const s = (appState && appState.settings) || {};
-    const sortSel = document.getElementById("sortSelect");
+    if (!cachedToolbarEls) {
+      cachedToolbarEls = {
+        sortSel: document.getElementById("sortSelect"),
+        sortDirSvg: document.getElementById("sortDirIcon"),
+        btnViewCards: document.getElementById("btnViewCards"),
+        btnViewTable: document.getElementById("btnViewTable"),
+        colWrap: document.getElementById("tableColumnsWrap"),
+        btnStart: document.getElementById("btnToolbarStart"),
+        btnPause: document.getElementById("btnToolbarPause"),
+        btnForceStart: document.getElementById("btnToolbarForceStart"),
+        btnRecheck: document.getElementById("btnToolbarRecheck"),
+        btnDelete: document.getElementById("btnToolbarDelete")
+      };
+    }
+    const els = cachedToolbarEls;
+    const sortSel = els.sortSel;
     if (sortSel && sortSel.value !== (s.sort_by || "added")) {
       sortSel.value = s.sort_by || "added";
+      const sortCtrl = dropdownRegistry.get(sortSel);
+      if (sortCtrl) sortCtrl.sync();
     }
-    const sortCtrl = dropdownRegistry.get(sortSel);
-    if (sortCtrl) sortCtrl.sync();
-    const sortDirSvg = document.getElementById("sortDirIcon");
-    if (sortDirSvg) {
-      sortDirSvg.style.transform = s.sort_desc === false ? "rotate(180deg)" : "rotate(0deg)";
+    if (els.sortDirSvg) {
+      const nextTransform = s.sort_desc === false ? "rotate(180deg)" : "rotate(0deg)";
+      if (els.sortDirSvg.style.transform !== nextTransform) els.sortDirSvg.style.transform = nextTransform;
     }
 
     const activeSortBy = s.sort_by || "added";
     const activeSortDesc = s.sort_desc !== false;
-    document.querySelectorAll("#torrentTableHead th.sortable").forEach((th) => {
+    for (let i = 0; i < cachedTableSortableThs.length; i += 1) {
+      const th = cachedTableSortableThs[i];
       const col = th.getAttribute("data-sort") || th.getAttribute("data-col-sort") || "";
-      const isSorted = col === activeSortBy;
+      const isSorted = col === activeSortBy || (col === "added" && activeSortBy === "added_on") || (col === "up_speed" && activeSortBy === "ul_speed");
       th.classList.toggle("is-sorted", isSorted);
-      const arrow = th.querySelector(".sort-arrow");
+      const arrow = th._sortArrowEl || th.querySelector(".sort-arrow");
       if (arrow) {
-        arrow.textContent = isSorted ? (activeSortDesc ? " ↓" : " ↑") : "";
+        th._sortArrowEl = arrow;
+        const nextArrow = isSorted ? (activeSortDesc ? " ↓" : " ↑") : "";
+        if (arrow.textContent !== nextArrow) arrow.textContent = nextArrow;
+      }
+    }
+
+    const mode = s.view_mode || "cards";
+    if (els.btnViewCards) els.btnViewCards.classList.toggle("active", mode === "cards");
+    if (els.btnViewTable) els.btnViewTable.classList.toggle("active", mode === "table");
+    if (els.colWrap) els.colWrap.classList.toggle("hidden", mode !== "table");
+
+    const hasAny = ((appState && Array.isArray(appState.torrents)) ? appState.torrents.length : lastFilteredTorrents.length) > 0;
+    const hasSel = selectedHashes.size > 0;
+    if (els.btnStart) els.btnStart.disabled = !hasAny;
+    if (els.btnPause) els.btnPause.disabled = !hasAny;
+    if (els.btnForceStart) {
+      els.btnForceStart.disabled = !hasAny;
+      els.btnForceStart.classList.toggle("active", hasAny && cachedAllForceStart);
+    }
+    if (els.btnRecheck) els.btnRecheck.disabled = !hasAny;
+    if (els.btnDelete) els.btnDelete.disabled = !hasSel;
+    renderBulkSelectionBar();
+  }
+
+  function syncSelectionUiFast() {
+    const prevMulti = prevSelectedSnapshot.size > 1;
+    const nextMulti = selectedHashes.size > 1;
+
+    prevSelectedSnapshot.forEach((h) => {
+      if (!selectedHashes.has(h)) {
+        const el = rowDomByHash.get(h);
+        if (el) el.classList.remove("selected", "multi-selected");
       }
     });
 
-    const mode = s.view_mode || "cards";
-    document.getElementById("btnViewCards").classList.toggle("active", mode === "cards");
-    document.getElementById("btnViewTable").classList.toggle("active", mode === "table");
-    const colWrap = document.getElementById("tableColumnsWrap");
-    if (colWrap) colWrap.classList.toggle("hidden", mode !== "table");
+    selectedHashes.forEach((h) => {
+      if (!prevSelectedSnapshot.has(h)) {
+        const el = rowDomByHash.get(h);
+        if (el) {
+          el.classList.add("selected");
+          if (nextMulti) el.classList.add("multi-selected");
+        }
+      }
+    });
 
-    const allTorrents = (appState && Array.isArray(appState.torrents)) ? appState.torrents : [];
-    const hasAny = allTorrents.length > 0;
-    const hasSel = selectedHashes.size > 0;
-    document.getElementById("btnToolbarStart").disabled = !hasAny;
-    document.getElementById("btnToolbarPause").disabled = !hasAny;
-    const fsBtn = document.getElementById("btnToolbarForceStart");
-    fsBtn.disabled = !hasAny;
-    if (hasAny) {
-      fsBtn.classList.toggle("active", allTorrents.every((x) => !!x.force_start));
-    } else {
-      fsBtn.classList.remove("active");
+    if (prevMulti !== nextMulti) {
+      rowDomByHash.forEach((el, h) => {
+        if (selectedHashes.has(h)) {
+          el.classList.toggle("multi-selected", nextMulti);
+        }
+      });
     }
-    document.getElementById("btnToolbarRecheck").disabled = !hasAny;
-    document.getElementById("btnToolbarDelete").disabled = !hasSel;
-    renderBulkSelectionBar();
+
+    prevSelectedSnapshot = new Set(selectedHashes);
+    renderToolbarState();
   }
 
   const ICON_PLAY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
@@ -3793,17 +3889,21 @@
         })
         .join("");
       thead.innerHTML = `<tr>${thHtml}<th style="width:78px;min-width:78px;">${escapeHtml(tr("col_actions", "Действия"))}</th></tr>`;
+      cachedTableSortableThs = Array.from(thead.querySelectorAll("th.sortable"));
     }
 
-    thead.querySelectorAll("th.sortable").forEach((th) => {
+    for (let i = 0; i < cachedTableSortableThs.length; i += 1) {
+      const th = cachedTableSortableThs[i];
       const col = th.getAttribute("data-sort") || th.getAttribute("data-col-sort") || "";
       const isSorted = col === activeSortBy || (col === "added" && activeSortBy === "added_on") || (col === "up_speed" && activeSortBy === "ul_speed");
       th.classList.toggle("is-sorted", isSorted);
-      const arrow = th.querySelector(".sort-arrow");
+      const arrow = th._sortArrowEl || th.querySelector(".sort-arrow");
       if (arrow) {
-        arrow.textContent = isSorted ? (activeSortDesc ? " ↓" : " ↑") : "";
+        th._sortArrowEl = arrow;
+        const nextArrow = isSorted ? (activeSortDesc ? " ↓" : " ↑") : "";
+        if (arrow.textContent !== nextArrow) arrow.textContent = nextArrow;
       }
-    });
+    }
   }
 
   function formatTableSizeCell(t) {
@@ -3947,9 +4047,11 @@
     const paused = isTorrentPaused(t);
     const activeProg = isActiveProgressState(t);
 
-    const nameStr = String(t.name || "");
-    setTextIfChanged(refs.name, nameStr);
-    if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
+    if (inlineRenamingHash !== t.hash) {
+      const nameStr = String(t.name || "");
+      setTextIfChanged(refs.name, nameStr);
+      if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
+    }
 
     setTextIfChanged(refs.size, `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`);
 
@@ -4049,7 +4151,7 @@
     const paused = isTorrentPaused(t);
     const activeProg = isActiveProgressState(t);
 
-    if (activeInlineRenameHash !== t.hash && !rowEl.querySelector(".inline-rename-input")) {
+    if (inlineRenamingHash !== t.hash) {
       const nameStr = String(t.name || "");
       setTextIfChanged(refs.name, nameStr);
       if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
@@ -4096,8 +4198,253 @@
     }
   }
 
+  function getTableRowHeight() {
+    const d = (appState && appState.settings && appState.settings.ui_density) || "comfortable";
+    if (d === "compact") return 34;
+    if (d === "spacious") return 48;
+    return 42;
+  }
+
+  function computeVirtualRange(listLen, container, rowPitch) {
+    if (listLen <= VIRTUAL_THRESHOLD) {
+      return { startIdx: 0, endIdx: listLen, isVirtualized: false };
+    }
+    const scrollEl = document.getElementById("mainScroll");
+    const scale = cachedUiScale || 1;
+    const viewH = (scrollEl && scrollEl.clientHeight) ? scrollEl.clientHeight : (window.innerHeight || 720);
+    const scrollTop = scrollEl ? scrollEl.scrollTop : 0;
+    let listOffsetInScroll = 0;
+    if (scrollEl && container) {
+      const sRect = scrollEl.getBoundingClientRect();
+      const lRect = container.getBoundingClientRect();
+      listOffsetInScroll = ((lRect.top - sRect.top) / scale) + scrollTop;
+    }
+    const relTop = Math.max(0, scrollTop - listOffsetInScroll);
+    const relBottom = Math.max(0, scrollTop + viewH - listOffsetInScroll);
+    const maxIdx = Math.max(0, listLen - 1);
+    const firstVis = Math.min(maxIdx, Math.floor(relTop / rowPitch));
+    const lastVis = Math.min(listLen, Math.ceil(relBottom / rowPitch));
+    const startIdx = Math.max(0, firstVis - VIRTUAL_OVERSCAN);
+    const endIdx = Math.min(listLen, Math.max(startIdx + 1, lastVis + VIRTUAL_OVERSCAN));
+    return { startIdx, endIdx, isVirtualized: true };
+  }
+
+  function ensureTableSpacerEl(existingEl, colCount, heightPx) {
+    let tr = existingEl;
+    if (!tr) {
+      tr = document.createElement("tr");
+      tr.className = "virtual-spacer";
+      tr.setAttribute("aria-hidden", "true");
+      const td = document.createElement("td");
+      tr.appendChild(td);
+    }
+    const td = tr.firstElementChild;
+    if (td) {
+      if (td.colSpan !== colCount) td.colSpan = colCount;
+      const hStr = `${Math.round(heightPx)}px`;
+      if (td.style.height !== hStr) td.style.height = hStr;
+    }
+    const trH = `${Math.round(heightPx)}px`;
+    if (tr.style.height !== trH) tr.style.height = trH;
+    return tr;
+  }
+
+  function ensureCardSpacerEl(existingEl, heightPx) {
+    let div = existingEl;
+    if (!div) {
+      div = document.createElement("div");
+      div.className = "virtual-card-spacer";
+      div.setAttribute("aria-hidden", "true");
+    }
+    const hStr = `${Math.round(heightPx)}px`;
+    if (div.style.height !== hStr) div.style.height = hStr;
+    return div;
+  }
+
+  function mountTorrentSlice(list, viewMode, visibleCols, forcePatch, needStructuralRebuild) {
+    const cardsEl = document.getElementById("torrentCardsList");
+    const tableBodyEl = document.getElementById("torrentTableBody");
+    const container = viewMode === "table" ? tableBodyEl : cardsEl;
+    if (!container) return;
+
+    if (needStructuralRebuild) {
+      container.innerHTML = "";
+      rowDomByHash.clear();
+      lastVirtualSliceKey = "";
+      if (viewMode === "table") {
+        virtualTableTopSpacerEl = null;
+        virtualTableBottomSpacerEl = null;
+      } else {
+        virtualCardTopSpacerEl = null;
+        virtualCardBottomSpacerEl = null;
+      }
+    }
+
+    const gap = viewMode === "table" ? 0 : (measuredCardGap || 10);
+    const estCardH = measuredCardHeight > 40 ? measuredCardHeight : 148;
+    const rowPitch = viewMode === "table" ? getTableRowHeight() : (estCardH + gap);
+    const colCount = visibleCols ? (visibleCols.length + 1) : 1;
+
+    const { startIdx, endIdx, isVirtualized } = computeVirtualRange(list.length, container, rowPitch);
+    const sliceKey = `${viewMode}:${startIdx}:${endIdx}:${list.length}:${rowPitch}`;
+    if (!forcePatch && !needStructuralRebuild && sliceKey === lastVirtualSliceKey) {
+      return;
+    }
+    lastVirtualSliceKey = sliceKey;
+
+    rowDomByHash.forEach((el, h) => {
+      const idx = lastFilteredIndexByHash.get(h);
+      if (idx === undefined || idx < startIdx || idx >= endIdx) {
+        el.remove();
+        rowDomByHash.delete(h);
+      }
+    });
+
+    let cursor = null;
+    const topPx = (isVirtualized && startIdx > 0) ? Math.max(0, startIdx * rowPitch - gap) : 0;
+    if (viewMode === "table") {
+      if (topPx > 0) {
+        virtualTableTopSpacerEl = ensureTableSpacerEl(virtualTableTopSpacerEl, colCount, topPx);
+        if (container.firstChild !== virtualTableTopSpacerEl) {
+          container.insertBefore(virtualTableTopSpacerEl, container.firstChild);
+        }
+        cursor = virtualTableTopSpacerEl;
+      } else if (virtualTableTopSpacerEl && virtualTableTopSpacerEl.parentNode === container) {
+        virtualTableTopSpacerEl.remove();
+      }
+    } else {
+      if (topPx > 0) {
+        virtualCardTopSpacerEl = ensureCardSpacerEl(virtualCardTopSpacerEl, topPx);
+        if (container.firstChild !== virtualCardTopSpacerEl) {
+          container.insertBefore(virtualCardTopSpacerEl, container.firstChild);
+        }
+        cursor = virtualCardTopSpacerEl;
+      } else if (virtualCardTopSpacerEl && virtualCardTopSpacerEl.parentNode === container) {
+        virtualCardTopSpacerEl.remove();
+      }
+    }
+
+    const isMulti = selectedHashes.size > 1;
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const t = list[i];
+      const isSel = selectedHashes.has(t.hash);
+      let el = rowDomByHash.get(t.hash);
+      if (!el) {
+        if (viewMode === "table") {
+          el = document.createElement("tr");
+          el.setAttribute("data-hash", t.hash);
+          el.className = isSel ? (isMulti ? "selected multi-selected" : "selected") : "";
+          el.innerHTML = tableRowInnerHtml(t, visibleCols);
+        } else {
+          el = document.createElement("article");
+          el.setAttribute("data-hash", t.hash);
+          el.className = isSel ? (isMulti ? "torrent-card selected multi-selected" : "torrent-card selected") : "torrent-card";
+          el.innerHTML = cardInnerHtml(t);
+        }
+        rowDomByHash.set(t.hash, el);
+      } else {
+        el.classList.toggle("selected", isSel);
+        el.classList.toggle("multi-selected", isMulti && isSel);
+        if (forcePatch) {
+          if (viewMode === "table") patchTorrentTableRow(el, t);
+          else patchTorrentCard(el, t);
+        }
+      }
+      const expectedNext = cursor ? cursor.nextSibling : container.firstChild;
+      if (expectedNext !== el) {
+        container.insertBefore(el, expectedNext);
+      }
+      cursor = el;
+    }
+
+    if (viewMode === "cards" && measuredCardHeight === 0 && startIdx < endIdx) {
+      const firstCard = rowDomByHash.get(list[startIdx].hash);
+      if (firstCard && firstCard.offsetHeight > 40) {
+        measuredCardHeight = firstCard.offsetHeight;
+      }
+    }
+
+    const remCount = isVirtualized ? Math.max(0, list.length - endIdx) : 0;
+    const actualCardH = measuredCardHeight > 40 ? measuredCardHeight : estCardH;
+    const actualPitch = viewMode === "table" ? rowPitch : (actualCardH + gap);
+    const botPx = remCount > 0 ? Math.max(0, remCount * actualPitch - gap) : 0;
+
+    if (viewMode === "table") {
+      if (botPx > 0) {
+        virtualTableBottomSpacerEl = ensureTableSpacerEl(virtualTableBottomSpacerEl, colCount, botPx);
+        const afterCursor = cursor ? cursor.nextSibling : container.firstChild;
+        if (afterCursor !== virtualTableBottomSpacerEl) {
+          container.insertBefore(virtualTableBottomSpacerEl, afterCursor);
+        }
+      } else if (virtualTableBottomSpacerEl && virtualTableBottomSpacerEl.parentNode === container) {
+        virtualTableBottomSpacerEl.remove();
+      }
+    } else {
+      if (botPx > 0) {
+        virtualCardBottomSpacerEl = ensureCardSpacerEl(virtualCardBottomSpacerEl, botPx);
+        const afterCursor = cursor ? cursor.nextSibling : container.firstChild;
+        if (afterCursor !== virtualCardBottomSpacerEl) {
+          container.insertBefore(virtualCardBottomSpacerEl, afterCursor);
+        }
+      } else if (virtualCardBottomSpacerEl && virtualCardBottomSpacerEl.parentNode === container) {
+        virtualCardBottomSpacerEl.remove();
+      }
+    }
+  }
+
+  function renderVirtualizedSliceOnly() {
+    if (lastFilteredTorrents.length <= VIRTUAL_THRESHOLD) return;
+    const viewMode = (appState && appState.settings && appState.settings.view_mode) || "cards";
+    const visibleCols = viewMode === "table" ? getEffectiveTableColumns().filter((c) => c.visible) : null;
+    mountTorrentSlice(lastFilteredTorrents, viewMode, visibleCols, false, false);
+  }
+
+  function ensureTorrentIndexVisible(idx, hash) {
+    if (idx < 0 || idx >= lastFilteredTorrents.length) return;
+    const rowEl = rowDomByHash.get(hash);
+    const scrollEl = document.getElementById("mainScroll");
+    if (!scrollEl) return;
+    if (rowEl && lastFilteredTorrents.length <= VIRTUAL_THRESHOLD) {
+      if (typeof rowEl.scrollIntoView === "function") {
+        rowEl.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    const viewMode = (appState && appState.settings && appState.settings.view_mode) || "cards";
+    const gap = viewMode === "table" ? 0 : (measuredCardGap || 10);
+    const rowH = viewMode === "table" ? getTableRowHeight() : (measuredCardHeight > 40 ? measuredCardHeight : 148);
+    const pitch = rowH + gap;
+    const container = viewMode === "table" ? document.getElementById("torrentTableBody") : document.getElementById("torrentCardsList");
+    const scale = cachedUiScale || 1;
+    let listOffsetInScroll = 0;
+    if (container) {
+      const sRect = scrollEl.getBoundingClientRect();
+      const lRect = container.getBoundingClientRect();
+      listOffsetInScroll = ((lRect.top - sRect.top) / scale) + scrollEl.scrollTop;
+    }
+    const itemTop = listOffsetInScroll + idx * pitch;
+    const itemBottom = itemTop + rowH;
+    const viewTop = scrollEl.scrollTop + (viewMode === "table" ? 42 : 0);
+    const viewBottom = scrollEl.scrollTop + scrollEl.clientHeight;
+    if (itemTop < viewTop) {
+      scrollEl.scrollTop = Math.max(0, itemTop - (viewMode === "table" ? 42 : 8));
+      renderVirtualizedSliceOnly();
+    } else if (itemBottom > viewBottom) {
+      scrollEl.scrollTop = Math.max(0, itemBottom - scrollEl.clientHeight + 8);
+      renderVirtualizedSliceOnly();
+    } else if (!rowEl) {
+      renderVirtualizedSliceOnly();
+    }
+  }
+
   function renderTorrentsList() {
     const list = getFilteredTorrents();
+    lastFilteredTorrents = list;
+    lastFilteredIndexByHash.clear();
+    for (let i = 0; i < list.length; i += 1) {
+      lastFilteredIndexByHash.set(list[i].hash, i);
+    }
+
     const totalCount = ((appState && appState.torrents) || []).length;
     const viewMode = (appState && appState.settings && appState.settings.view_mode) || "cards";
     const lang = currentLang();
@@ -4119,16 +4466,20 @@
       if (quickEl) quickEl.classList.toggle("hidden", !isHome);
       const shortEl = document.getElementById("homeShortcuts");
       if (shortEl) shortEl.classList.toggle("hidden", !isHome);
+      rowDomByHash.clear();
+      tableBodyEl.innerHTML = "";
+      cardsEl.innerHTML = "";
+      virtualTableTopSpacerEl = null;
+      virtualTableBottomSpacerEl = null;
+      virtualCardTopSpacerEl = null;
+      virtualCardBottomSpacerEl = null;
+      lastVirtualSliceKey = "";
       lastRenderedOrderKey = "";
+      prevSelectedSnapshot = new Set(selectedHashes);
       return;
     }
 
     emptyEl.classList.add("hidden");
-    const orderKey = list.map((t) => t.hash).join("|");
-    const isMulti = selectedHashes.size > 1;
-    const rowClass = (h) => `${selectedHashes.has(h) ? "selected" : ""}${isMulti && selectedHashes.has(h) ? " multi-selected" : ""}`.trim();
-
-    const desiredHashes = new Set(list.map((t) => t.hash));
 
     if (viewMode === "table") {
       cardsEl.classList.add("hidden");
@@ -4138,105 +4489,15 @@
       renderTableHeaderIfNeeded(visibleCols);
       const needStructuralRebuild = lastRenderedViewMode !== viewMode || lastRenderedLang !== lang || lastTableVisibleColsKey !== visColsKey;
       lastTableVisibleColsKey = visColsKey;
-      if (needStructuralRebuild) {
-        tableBodyEl.innerHTML = list
-          .map((t) => `<tr data-hash="${escapeHtml(t.hash)}" class="${rowClass(t.hash)}">${tableRowInnerHtml(t, visibleCols)}</tr>`)
-          .join("");
-      } else if (lastRenderedOrderKey !== orderKey) {
-        const existingByHash = new Map();
-        const children = Array.from(tableBodyEl.children);
-        for (let i = 0; i < children.length; i += 1) {
-          const child = children[i];
-          const h = child.getAttribute("data-hash");
-          if (h && desiredHashes.has(h)) {
-            existingByHash.set(h, child);
-          } else {
-            child.remove();
-          }
-        }
-        for (let i = 0; i < list.length; i += 1) {
-          const t = list[i];
-          let row = existingByHash.get(t.hash);
-          if (!row) {
-            row = document.createElement("tr");
-            row.setAttribute("data-hash", t.hash);
-            row.className = rowClass(t.hash);
-            row.innerHTML = tableRowInnerHtml(t, visibleCols);
-          } else {
-            row.classList.toggle("selected", selectedHashes.has(t.hash));
-            row.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
-            patchTorrentTableRow(row, t);
-          }
-          const curAtI = tableBodyEl.children[i];
-          if (curAtI !== row) {
-            tableBodyEl.insertBefore(row, curAtI || null);
-          }
-        }
-      } else {
-        const rows = tableBodyEl.children;
-        for (let i = 0; i < list.length; i += 1) {
-          const row = rows[i];
-          const t = list[i];
-          if (row) {
-            row.classList.toggle("selected", selectedHashes.has(t.hash));
-            row.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
-            patchTorrentTableRow(row, t);
-          }
-        }
-      }
+      mountTorrentSlice(list, viewMode, visibleCols, true, needStructuralRebuild);
     } else {
       tableWrapEl.classList.add("hidden");
       cardsEl.classList.remove("hidden");
       const needStructuralRebuild = lastRenderedViewMode !== viewMode || lastRenderedLang !== lang;
-      if (needStructuralRebuild) {
-        cardsEl.innerHTML = list
-          .map((t) => `<article class="torrent-card ${rowClass(t.hash)}" data-hash="${escapeHtml(t.hash)}">${cardInnerHtml(t)}</article>`)
-          .join("");
-      } else if (lastRenderedOrderKey !== orderKey) {
-        const existingByHash = new Map();
-        const children = Array.from(cardsEl.children);
-        for (let i = 0; i < children.length; i += 1) {
-          const child = children[i];
-          const h = child.getAttribute("data-hash");
-          if (h && desiredHashes.has(h)) {
-            existingByHash.set(h, child);
-          } else {
-            child.remove();
-          }
-        }
-        for (let i = 0; i < list.length; i += 1) {
-          const t = list[i];
-          let card = existingByHash.get(t.hash);
-          if (!card) {
-            card = document.createElement("article");
-            card.className = `torrent-card ${rowClass(t.hash)}`.trim();
-            card.setAttribute("data-hash", t.hash);
-            card.innerHTML = cardInnerHtml(t);
-          } else {
-            card.classList.toggle("selected", selectedHashes.has(t.hash));
-            card.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
-            patchTorrentCard(card, t);
-          }
-          const curAtI = cardsEl.children[i];
-          if (curAtI !== card) {
-            cardsEl.insertBefore(card, curAtI || null);
-          }
-        }
-      } else {
-        const cards = cardsEl.children;
-        for (let i = 0; i < list.length; i += 1) {
-          const card = cards[i];
-          const t = list[i];
-          if (card) {
-            card.classList.toggle("selected", selectedHashes.has(t.hash));
-            card.classList.toggle("multi-selected", isMulti && selectedHashes.has(t.hash));
-            patchTorrentCard(card, t);
-          }
-        }
-      }
+      mountTorrentSlice(list, viewMode, null, true, needStructuralRebuild);
     }
 
-    lastRenderedOrderKey = orderKey;
+    prevSelectedSnapshot = new Set(selectedHashes);
     lastRenderedViewMode = viewMode;
     lastRenderedLang = lang;
   }
@@ -4289,14 +4550,53 @@
     const genContent = document.getElementById("detailGeneralContent");
     const titlePill = document.getElementById("detailSelectedTitle");
 
-    const liveT = selectedHash
-      ? ((appState && appState.torrents) || []).find((x) => x.hash === selectedHash)
-      : null;
+    if (selectedHashes.size > 1) {
+      let totalSize = 0;
+      let totalDownloaded = 0;
+      selectedHashes.forEach((h) => {
+        const item = torrentByHash.get(h);
+        if (item) {
+          totalSize += Number(item.size_bytes) || 0;
+          totalDownloaded += Number(item.downloaded_bytes) || 0;
+        }
+      });
+      const summary = `${tr("multi_selected_count")}: ${formatNumber(selectedHashes.size)} - ${formatBytes(totalDownloaded)} / ${formatBytes(totalSize)}`;
+      if (emptyMsg) {
+        if (emptyMsg.textContent !== summary) emptyMsg.textContent = summary;
+        emptyMsg.classList.remove("hidden");
+      }
+      if (genContent) genContent.classList.add("hidden");
+      if (titlePill) {
+        const pillStr = `${tr("multi_selected_count")}: ${formatNumber(selectedHashes.size)}`;
+        if (titlePill.textContent !== pillStr) titlePill.textContent = pillStr;
+        titlePill.classList.remove("hidden");
+      }
+      if (lastDetailInfoHash !== "__multi__") {
+        lastDetailInfoHash = "__multi__";
+        lastDetailFilesKey = "";
+        lastDetailFilesStructureKey = "";
+        lastDetailTrackersKey = "";
+        lastDetailWebSeedsKey = "";
+        lastDetailPeersKey = "";
+        detailInfoValEls.clear();
+        document.getElementById("detailFilesList").innerHTML = "";
+        document.getElementById("detailTrackersBody").innerHTML = "";
+        const wsList = document.getElementById("detailWebSeedsList");
+        if (wsList) wsList.innerHTML = "";
+        document.getElementById("detailPeersBody").innerHTML = "";
+      }
+      if (activeDetailTab === "log") renderLogsTab();
+      return;
+    }
+
+    const liveT = selectedHash ? (torrentByHash.get(selectedHash) || null) : null;
     const detail = currentDetail && currentDetail.torrent && currentDetail.torrent.hash === selectedHash
       ? currentDetail
       : null;
 
     if (!liveT && !detail) {
+      const noSelTxt = tr("detail_no_selection");
+      if (emptyMsg.textContent !== noSelTxt) emptyMsg.textContent = noSelTxt;
       emptyMsg.classList.remove("hidden");
       genContent.classList.add("hidden");
       titlePill.classList.add("hidden");
@@ -4306,6 +4606,7 @@
       lastDetailTrackersKey = "";
       lastDetailWebSeedsKey = "";
       lastDetailPeersKey = "";
+      detailInfoValEls.clear();
       document.getElementById("detailFilesList").innerHTML = "";
       document.getElementById("detailTrackersBody").innerHTML = "";
       const wsList = document.getElementById("detailWebSeedsList");
@@ -4395,16 +4696,21 @@
         ["comment", tr("detail_comment"), (detail && detail.comment) || "-"]
       ];
       const infoGrid = document.getElementById("detailInfoGrid");
-      if (lastDetailInfoHash !== t.hash || lastDetailInfoLang !== lang || !infoGrid.querySelector("[data-info-key]")) {
+      if (lastDetailInfoHash !== t.hash || lastDetailInfoLang !== lang || detailInfoValEls.size === 0) {
         lastDetailInfoHash = t.hash;
         lastDetailInfoLang = lang;
         infoGrid.innerHTML = kvItems
           .map(([k, lbl, v]) => `<div class="detail-kv"><span class="detail-k">${escapeHtml(lbl)}</span><span class="detail-v" data-info-key="${escapeHtml(k)}">${escapeHtml(v)}</span></div>`)
           .join("");
+        detailInfoValEls.clear();
+        const spans = infoGrid.querySelectorAll("[data-info-key]");
+        for (let i = 0; i < spans.length; i += 1) {
+          detailInfoValEls.set(spans[i].getAttribute("data-info-key"), spans[i]);
+        }
       } else {
         for (let i = 0; i < kvItems.length; i += 1) {
           const [k, , v] = kvItems[i];
-          const vEl = infoGrid.querySelector(`[data-info-key="${k}"]`);
+          const vEl = detailInfoValEls.get(k);
           const vStr = String(v == null ? "-" : v);
           if (vEl && vEl.textContent !== vStr) vEl.textContent = vStr;
         }
@@ -4509,7 +4815,15 @@
   }
 
   function buildDetailFileTree(hash, files) {
-    const cacheKey = `${hash}|${files.length}|${files.length > 0 ? (files[0].relative_path || "") + "|" + (files[files.length - 1].relative_path || "") : ""}`;
+    let filesSig = 0;
+    for (let i = 0; i < files.length; i += 1) {
+      const f = files[i];
+      filesSig += Math.round((f.progress || 0) * 1000) + (f.priority || 0) * 7 + (f.included ? 1 : 0);
+    }
+    const cacheKey = `${hash}|${files.length}|${files.length > 0 ? (files[0].relative_path || "") + "|" + (files[files.length - 1].relative_path || "") : ""}|${filesSig}`;
+    if (detailTreeCache.key === cacheKey && detailTreeCache.tree) {
+      return detailTreeCache;
+    }
     const root = {
       path: "",
       name: "",
@@ -4583,7 +4897,7 @@
       }
     };
     aggregate(root);
-    detailTreeCache = { key: cacheKey, root, folderByPath };
+    detailTreeCache = { key: cacheKey, root, tree: root, folderByPath };
     return detailTreeCache;
   }
 
@@ -4656,11 +4970,18 @@
   }
 
   function renderDetailFilesSection(t, files, lang) {
-    const filesEl = document.getElementById("detailFilesList");
+    if (!cachedDetailFilesUi) {
+      cachedDetailFilesUi = {
+        filesEl: document.getElementById("detailFilesList"),
+        btnTree: document.getElementById("btnDetailFilesTree"),
+        btnList: document.getElementById("btnDetailFilesList"),
+        expBtn: document.getElementById("btnDetailFilesExpandAll"),
+        colBtn: document.getElementById("btnDetailFilesCollapseAll")
+      };
+    }
+    const { filesEl, btnTree, btnList, expBtn, colBtn } = cachedDetailFilesUi;
     if (!filesEl) return;
 
-    const btnTree = document.getElementById("btnDetailFilesTree");
-    const btnList = document.getElementById("btnDetailFilesList");
     if (btnTree) {
       btnTree.classList.toggle("active", detailFilesViewMode === "tree");
       btnTree.classList.toggle("is-active", detailFilesViewMode === "tree");
@@ -4669,8 +4990,6 @@
       btnList.classList.toggle("active", detailFilesViewMode === "list");
       btnList.classList.toggle("is-active", detailFilesViewMode === "list");
     }
-    const expBtn = document.getElementById("btnDetailFilesExpandAll");
-    const colBtn = document.getElementById("btnDetailFilesCollapseAll");
     if (expBtn) expBtn.classList.toggle("hidden", detailFilesViewMode !== "tree");
     if (colBtn) colBtn.classList.toggle("hidden", detailFilesViewMode !== "tree");
 
@@ -6166,6 +6485,7 @@
       const fileDepth = node.depth + 1;
       for (let i = 0; i < node.childFiles.length; i += 1) {
         const item = node.childFiles[i];
+        addVisibleFileRowPosByIdx.set(item.file.index, rows.length);
         rows.push({
           kind: "file",
           file: item.file,
@@ -6177,6 +6497,7 @@
       }
     };
 
+    addVisibleFileRowPosByIdx.clear();
     emitNode("");
     addVisibleTreeRows = rows;
   }
@@ -6408,7 +6729,7 @@
   }
 
   function commitInlineFileRename(fileIdx, newVal) {
-    const f = addFilesState.find((x) => x.index === fileIdx);
+    const f = addFilesByIndex.get(fileIdx);
     editingFileIndex = null;
     inlineRenameNeedsFocus = false;
     if (f) {
@@ -6552,7 +6873,7 @@
       }
 
       for (let i = 0; i < indices.length; i += 1) {
-        const f = addFilesState.find((x) => x.index === indices[i]);
+        const f = addFilesByIndex.get(indices[i]);
         if (!f) continue;
         const { dir, base } = splitRelDirAndName(f.customName || f.origPath);
         if (dir.toLowerCase() === dest.toLowerCase()) continue;
@@ -6724,6 +7045,7 @@
     pendingTorrentBase64 = null;
     pendingInspectPreview = null;
     addFilesState = [];
+    addFilesByIndex.clear();
     addFilteredFiles = [];
     renamedFilesMap.clear();
     resetAddTreeState();
@@ -6741,6 +7063,7 @@
     addModalSourcePath = sourcePath || "";
     addFileFilterQuery = "";
     addFilesState = [];
+    addFilesByIndex.clear();
     addFilteredFiles = [];
     renamedFilesMap.clear();
     resetAddTreeState();
@@ -6864,9 +7187,10 @@
     renamedFilesMap.clear();
     resetAddTreeState();
     const files = (preview && Array.isArray(preview.files)) ? preview.files : [];
+    addFilesByIndex.clear();
     addFilesState = files.map((f, idx) => {
       const origPath = f.relative_path || f.name || `file_${idx}`;
-      return {
+      const entry = {
         index: typeof f.index === "number" ? f.index : idx,
         origPath,
         name: f.name || origPath,
@@ -6875,6 +7199,8 @@
         priority: 1,
         customName: null
       };
+      addFilesByIndex.set(entry.index, entry);
+      return entry;
     });
 
     // Auto-collapse folders for large packs (> 200 files) so 11,170-file collections stay 60 FPS
@@ -8061,11 +8387,15 @@
     hasReceivedInitialState = true;
     appState = state;
 
-    // Track per-torrent speed samples for selected torrent graph fallback
+    // Track per-torrent speed samples for selected torrent graph fallback & O(1) lookup map
     const torrents = (state && state.torrents) || [];
     const nowSec = Math.floor(Date.now() / 1000);
+    torrentByHash.clear();
+    let allForced = torrents.length > 0;
     for (let i = 0; i < torrents.length; i += 1) {
       const t = torrents[i];
+      torrentByHash.set(t.hash, t);
+      if (allForced && !t.force_start) allForced = false;
       let arr = torrentSpeedHistory.get(t.hash);
       if (!arr) {
         arr = [];
@@ -8074,6 +8404,7 @@
       arr.push({ timestamp: nowSec, dl_bps: t.dl_speed_bps || 0, up_bps: t.up_speed_bps || 0 });
       if (arr.length > 90) arr.shift();
     }
+    cachedAllForceStart = allForced;
 
     // Never hide torrents behind a stale filter on first startup push
     if (isFirstState && torrents.length > 0 && getFilteredTorrents().length === 0) {
@@ -8083,21 +8414,20 @@
     }
 
     // Prune deleted selections and speed history
-    const valid = new Set(torrents.map((t) => t.hash));
     for (const h of Array.from(selectedHashes)) {
-      if (!valid.has(h)) selectedHashes.delete(h);
+      if (!torrentByHash.has(h)) selectedHashes.delete(h);
     }
     for (const h of torrentSpeedHistory.keys()) {
-      if (!valid.has(h)) torrentSpeedHistory.delete(h);
+      if (!torrentByHash.has(h)) torrentSpeedHistory.delete(h);
     }
-    if (selectedHash && !valid.has(selectedHash)) {
-      const nextHash = selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null;
+    if (selectedHash && !torrentByHash.has(selectedHash)) {
+      const nextHash = selectedHashes.size > 0 ? (selectedHashes.values().next().value || null) : null;
       selectTorrentHash(nextHash);
       if (!nextHash) {
         const drawer = document.getElementById("detailsDrawer");
         if (drawer) drawer.classList.add("collapsed");
       }
-    } else if (isFirstState && selectedHash && valid.has(selectedHash)) {
+    } else if (isFirstState && selectedHash && torrentByHash.has(selectedHash) && selectedHashes.size <= 1) {
       sendIpc("set_selected_torrent", { hash: selectedHash });
     }
 
@@ -9049,8 +9379,7 @@
     lastClickedHash = null;
     const drawer = document.getElementById("detailsDrawer");
     if (drawer) drawer.classList.add("collapsed");
-    renderToolbarState();
-    renderTorrentsList();
+    syncSelectionUiFast();
     renderDetailsDrawer();
   });
 
@@ -9268,10 +9597,10 @@
     if (!row) return;
     const hash = row.getAttribute("data-hash");
     if (e.shiftKey && lastClickedHash) {
-      const list = getFilteredTorrents();
-      const idxA = list.findIndex((x) => x.hash === lastClickedHash);
-      const idxB = list.findIndex((x) => x.hash === hash);
-      if (idxA !== -1 && idxB !== -1) {
+      const list = lastFilteredTorrents;
+      const idxA = lastFilteredIndexByHash.get(lastClickedHash);
+      const idxB = lastFilteredIndexByHash.get(hash);
+      if (idxA !== undefined && idxB !== undefined) {
         if (!e.ctrlKey && !e.metaKey) selectedHashes.clear();
         const lo = Math.min(idxA, idxB);
         const hi = Math.max(idxA, idxB);
@@ -9292,16 +9621,16 @@
     }
     const nextHash = selectedHashes.has(hash)
       ? hash
-      : (selectedHashes.size > 0 ? Array.from(selectedHashes)[0] : null);
+      : (selectedHashes.size > 0 ? (selectedHashes.values().next().value || null) : null);
     selectTorrentHash(nextHash);
     const drawer = document.getElementById("detailsDrawer");
     if (drawer) {
       drawer.classList.toggle("collapsed", !selectedHash);
     }
-    renderToolbarState();
-    renderTorrentsList();
-    renderDetailsDrawer();
-    requestAnimationFrame(() => redrawVisibleCanvases());
+    syncSelectionUiFast();
+    if (drawer && !drawer.classList.contains("collapsed")) {
+      renderDetailsDrawer();
+    }
   }
 
   function handleTorrentRowDblClick(e) {
@@ -9342,8 +9671,7 @@
     }
     selectTorrentHash(hash);
     contextTargetHash = hash;
-    renderToolbarState();
-    renderTorrentsList();
+    syncSelectionUiFast();
 
     const menu = document.getElementById("contextMenu");
     closeAllCustomPopups();
@@ -9359,6 +9687,18 @@
   document.getElementById("torrentTableBody").addEventListener("dblclick", handleTorrentRowDblClick);
   document.getElementById("torrentCardsList").addEventListener("contextmenu", handleTorrentContextMenu);
   document.getElementById("torrentTableBody").addEventListener("contextmenu", handleTorrentContextMenu);
+
+  const mainScrollEl = document.getElementById("mainScroll");
+  if (mainScrollEl) {
+    mainScrollEl.addEventListener("scroll", () => {
+      if (lastFilteredTorrents.length <= VIRTUAL_THRESHOLD) return;
+      if (mainListScrollRaf !== null) return;
+      mainListScrollRaf = requestAnimationFrame(() => {
+        mainListScrollRaf = null;
+        renderVirtualizedSliceOnly();
+      });
+    }, { passive: true });
+  }
 
   document.getElementById("contextMenu").addEventListener("click", (e) => {
     const item = e.target.closest("[data-ctx]");
@@ -9393,9 +9733,13 @@
     const tabBtn = e.target.closest("[data-detail-tab]");
     if (!tabBtn) return;
     activeDetailTab = tabBtn.getAttribute("data-detail-tab") || "general";
-    document.querySelectorAll("#detailsTabs .details-tab").forEach((b) => {
+    if (!cachedDetailsTabBtns) {
+      cachedDetailsTabBtns = Array.from(document.querySelectorAll("#detailsTabs .details-tab"));
+    }
+    for (let i = 0; i < cachedDetailsTabBtns.length; i += 1) {
+      const b = cachedDetailsTabBtns[i];
       b.classList.toggle("active", b.getAttribute("data-detail-tab") === activeDetailTab);
-    });
+    }
     const paneMap = {
       general: "paneGeneral",
       files: "paneFiles",
@@ -9404,12 +9748,17 @@
       graph: "paneGraph",
       log: "paneLog"
     };
-    document.querySelectorAll(".details-pane").forEach((p) => {
-      p.classList.toggle("active", p.id === paneMap[activeDetailTab]);
-    });
+    if (!cachedDetailsPaneEls) {
+      cachedDetailsPaneEls = Array.from(document.querySelectorAll(".details-pane"));
+    }
+    const targetPaneId = paneMap[activeDetailTab];
+    for (let i = 0; i < cachedDetailsPaneEls.length; i += 1) {
+      const p = cachedDetailsPaneEls[i];
+      p.classList.toggle("active", p.id === targetPaneId);
+    }
     const drawer = document.getElementById("detailsDrawer");
     if (drawer.classList.contains("collapsed")) drawer.classList.remove("collapsed");
-    if (selectedHash) sendIpc("set_selected_torrent", { hash: selectedHash });
+    if (selectedHash && selectedHashes.size <= 1) sendIpc("set_selected_torrent", { hash: selectedHash });
     renderDetailsDrawer();
     requestAnimationFrame(() => redrawVisibleCanvases());
   });
@@ -9899,7 +10248,7 @@
   document.getElementById("btnAddNewFolder").addEventListener("click", () => {
     let parentDir = "";
     if (lastSelectedFileIdx !== null) {
-      const f = addFilesState.find((x) => x.index === lastSelectedFileIdx);
+      const f = addFilesByIndex.get(lastSelectedFileIdx);
       if (f) {
         parentDir = splitRelDirAndName(f.customName || f.origPath).dir;
       }
@@ -9971,7 +10320,7 @@
     const fChk = e.target.closest("[data-vfile-chk]");
     if (fChk) {
       const idx = parseInt(fChk.getAttribute("data-vfile-chk"), 10);
-      const f = addFilesState.find((x) => x.index === idx);
+      const f = addFilesByIndex.get(idx);
       if (!f) return;
       f.checked = fChk.checked;
       f.priority = f.checked ? (f.priority > 0 ? f.priority : 1) : 0;
@@ -10065,7 +10414,7 @@
     const prioBtn = e.target.closest("[data-vfile-prio]");
     if (prioBtn) {
       const idx = parseInt(prioBtn.getAttribute("data-vfile-prio"), 10);
-      const f = addFilesState.find((x) => x.index === idx);
+      const f = addFilesByIndex.get(idx);
       if (!f) return;
       const cycle = [0, 1, 2, 3];
       const nextPrio = cycle[(cycle.indexOf(f.priority) + 1) % cycle.length];
@@ -10081,14 +10430,16 @@
     if (fileRow) {
       const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
       if (e.shiftKey && lastSelectedFileIdx !== null) {
-        const visFiles = addVisibleTreeRows.filter((r) => r.kind === "file").map((r) => r.index);
-        const a = visFiles.indexOf(lastSelectedFileIdx);
-        const b = visFiles.indexOf(idx);
-        if (a >= 0 && b >= 0) {
+        const a = addVisibleFileRowPosByIdx.get(lastSelectedFileIdx);
+        const b = addVisibleFileRowPosByIdx.get(idx);
+        if (a !== undefined && b !== undefined) {
           if (!e.ctrlKey && !e.metaKey) addSelectedRowIndices.clear();
           const lo = Math.min(a, b);
           const hi = Math.max(a, b);
-          for (let i = lo; i <= hi; i += 1) addSelectedRowIndices.add(visFiles[i]);
+          for (let i = lo; i <= hi; i += 1) {
+            const r = addVisibleTreeRows[i];
+            if (r && r.kind === "file") addSelectedRowIndices.add(r.index);
+          }
         } else {
           addSelectedRowIndices.add(idx);
         }
@@ -10199,7 +10550,7 @@
       addDragPayload = { kind: "files", indices };
       if (ghost) {
         if (indices.length === 1) {
-          const f = addFilesState.find((x) => x.index === indices[0]);
+          const f = addFilesByIndex.get(indices[0]);
           const base = f ? splitRelDirAndName(f.customName || f.origPath).base : "";
           ghost.textContent = tr("addDragMovingOne", "Перемещение: {name}").replace("{name}", base);
         } else {
@@ -10290,7 +10641,7 @@
       highlightEl = folderRow;
     } else if (fileRow) {
       const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
-      const f = addFilesState.find((x) => x.index === idx);
+      const f = addFilesByIndex.get(idx);
       targetDir = f ? splitRelDirAndName(f.customName || f.origPath).dir : "";
       highlightEl = fileRow;
     } else {
@@ -10327,7 +10678,7 @@
       targetDir = normalizeRelPath(folderRow.getAttribute("data-vfolder-path"));
     } else if (fileRow) {
       const idx = parseInt(fileRow.getAttribute("data-vfile-idx"), 10);
-      const f = addFilesState.find((x) => x.index === idx);
+      const f = addFilesByIndex.get(idx);
       targetDir = f ? splitRelDirAndName(f.customName || f.origPath).dir : "";
     }
     const payload = addDragPayload;
@@ -10479,7 +10830,7 @@
     for (let i = 0; i < results.length; i += 1) {
       const r = results[i];
       if (!r.changed) continue;
-      const f = addFilesState.find((x) => x.index === r.id);
+      const f = addFilesByIndex.get(r.id);
       if (f) {
         f.customName = r.newName;
         renamedFilesMap.set(f.index, r.newName);
@@ -10616,6 +10967,7 @@
     pendingTorrentBase64 = null;
     pendingInspectPreview = null;
     addFilesState = [];
+    addFilesByIndex.clear();
     addFilteredFiles = [];
     renamedFilesMap.clear();
     resetAddTreeState();
@@ -11044,11 +11396,24 @@
         snapSelectedHashes.add(t.hash);
       }
     }
-    renderSnapshotTaskList();
+    const listEl = document.getElementById("snapTaskList");
+    if (listEl) {
+      const chks = listEl.querySelectorAll("[data-snap-hash]");
+      for (let i = 0; i < chks.length; i += 1) {
+        const chk = chks[i];
+        chk.checked = snapSelectedHashes.has(chk.getAttribute("data-snap-hash"));
+      }
+    }
   });
   document.getElementById("btnSnapSelectNone").addEventListener("click", () => {
     snapSelectedHashes.clear();
-    renderSnapshotTaskList();
+    const listEl = document.getElementById("snapTaskList");
+    if (listEl) {
+      const chks = listEl.querySelectorAll("[data-snap-hash]");
+      for (let i = 0; i < chks.length; i += 1) {
+        chks[i].checked = false;
+      }
+    }
   });
   document.getElementById("btnSnapDoRestore").addEventListener("click", () => {
     if (!currentSnapPreview) return;
@@ -11586,16 +11951,20 @@
     if (inInput) return;
 
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
-      const list = getFilteredTorrents();
+      const list = lastFilteredTorrents.length > 0 ? lastFilteredTorrents : getFilteredTorrents();
       if (list.length > 0) {
         e.preventDefault();
         selectedHashes.clear();
-        list.forEach((t) => selectedHashes.add(t.hash));
+        for (let i = 0; i < list.length; i += 1) {
+          selectedHashes.add(list[i].hash);
+        }
         selectTorrentHash(list[0].hash);
         lastClickedHash = list[0].hash;
-        renderToolbarState();
-        renderTorrentsList();
-        renderDetailsDrawer();
+        syncSelectionUiFast();
+        const drawer = document.getElementById("detailsDrawer");
+        if (drawer && !drawer.classList.contains("collapsed")) {
+          renderDetailsDrawer();
+        }
       }
       return;
     }
@@ -11604,10 +11973,12 @@
     if (anyModalOpen) return;
 
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const list = getFilteredTorrents();
+      const list = lastFilteredTorrents.length > 0 ? lastFilteredTorrents : getFilteredTorrents();
       if (list.length === 0) return;
       e.preventDefault();
-      const curIdx = list.findIndex((t) => t.hash === selectedHash);
+      const curIdx = selectedHash && lastFilteredIndexByHash.has(selectedHash)
+        ? lastFilteredIndexByHash.get(selectedHash)
+        : list.findIndex((t) => t.hash === selectedHash);
       let nextIdx;
       if (curIdx === -1) {
         nextIdx = e.key === "ArrowDown" ? 0 : list.length - 1;
@@ -11621,12 +11992,11 @@
       selectedHashes.add(nextHash);
       lastClickedHash = nextHash;
       selectTorrentHash(nextHash);
-      renderToolbarState();
-      renderTorrentsList();
-      renderDetailsDrawer();
-      const rowEl = document.querySelector(`[data-hash="${nextHash}"]`);
-      if (rowEl && typeof rowEl.scrollIntoView === "function") {
-        rowEl.scrollIntoView({ block: "nearest" });
+      ensureTorrentIndexVisible(nextIdx, nextHash);
+      syncSelectionUiFast();
+      const drawer = document.getElementById("detailsDrawer");
+      if (drawer && !drawer.classList.contains("collapsed")) {
+        renderDetailsDrawer();
       }
       return;
     }
@@ -11673,7 +12043,7 @@
         stopDetailTimer();
         return;
       }
-      if (selectedHash && !document.getElementById("detailsDrawer").classList.contains("collapsed")) {
+      if (selectedHash && selectedHashes.size <= 1 && !document.getElementById("detailsDrawer").classList.contains("collapsed")) {
         sendIpc("get_torrent_detail", { hash: selectedHash });
       }
     }, 1200);
@@ -11704,11 +12074,15 @@
 
   window.addEventListener("resize", () => {
     clampVisibleModals();
+    measuredCardHeight = 0;
     const colPop = document.getElementById("colPickerPopover");
     if (colPop && !colPop.classList.contains("hidden")) positionColPickerPopover();
     if (appState) {
       renderHeaderAndKpis();
       renderDetailsDrawer();
+      if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) {
+        renderVirtualizedSliceOnly();
+      }
     }
   });
 

@@ -51,7 +51,7 @@ def _arrow_head_path(
     return f"M {x1:.1f} {y1:.1f} L {ex:.1f} {ey:.1f} L {x2:.1f} {y2:.1f}"
 
 
-def build_svg(*, rounded: bool = True, tray: bool = False) -> str:
+def build_svg(*, rounded: bool = True, tray: bool = False, transparent_bg: bool = False) -> str:
     """Build 1024x1024 SVG in neon line-art style matching STORM DS / STORM SNES."""
     cx, cy = 512.0, 512.0
 
@@ -148,7 +148,13 @@ def build_svg(*, rounded: bool = True, tray: bool = False) -> str:
     # Iconic STORM Electric Cyan lightning bolt centered at (512, 476)
     bolt_points = "538,324 442,486 502,486 482,630 582,462 522,462"
 
-    if rounded:
+    if transparent_bg:
+        bg_block = ""
+        clip_open = "<g>"
+        clip_close = "</g>"
+        rim_block = ""
+        clip_def = ""
+    elif rounded:
         bg_block = f"""
   <g filter="url(#squircleShadow)">
     <rect x="{rect_x}" y="{rect_y}" width="{rect_size}" height="{rect_size}" rx="{rect_rx}" ry="{rect_rx}" fill="#060918"/>
@@ -180,6 +186,14 @@ def build_svg(*, rounded: bool = True, tray: bool = False) -> str:
               stroke-width="{spoke_stroke:.1f}" opacity="0.46"/>
       <path d="{spokes_d}" fill="none" stroke="url(#neonVertGrad)"
             stroke-width="{spoke_stroke:.1f}" stroke-linecap="round" opacity="0.54"/>"""
+
+    glow_rects = ""
+    if not transparent_bg:
+        glow_rects = """
+    <!-- Soft atmospheric dual-zone radial glow behind emblem -->
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#midBlueGlow)"/>
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#topCyanGlow)"/>
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#bottomPurpleGlow)"/>"""
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
@@ -283,10 +297,7 @@ def build_svg(*, rounded: bool = True, tray: bool = False) -> str:
   {bg_block}
 
   {clip_open}
-    <!-- Soft atmospheric dual-zone radial glow behind emblem -->
-    <rect x="0" y="0" width="1024" height="1024" fill="url(#midBlueGlow)"/>
-    <rect x="0" y="0" width="1024" height="1024" fill="url(#topCyanGlow)"/>
-    <rect x="0" y="0" width="1024" height="1024" fill="url(#bottomPurpleGlow)"/>
+    {glow_rects}
 
     <!-- NEON LINE-ART EMBLEM -->
     <g transform="translate(512,512) scale({emblem_scale:.3f}) translate(-512,-512)">
@@ -402,11 +413,66 @@ def build_ico(hi_res: Image.Image, tray_hi_res: Image.Image, out_ico: Path) -> N
     out_ico.write_bytes(header + b"".join(entries) + b"".join(payloads))
 
 
+def generate_android_icons(master_1024: Image.Image, full_1024: Image.Image, fg_hi_res: Image.Image) -> None:
+    """Generate Android mipmaps, round icons, adaptive foreground, and v26 adaptive XMLs."""
+    from PIL import ImageDraw
+
+    res_dir = ROOT / "android" / "app" / "src" / "main" / "res"
+    densities = {
+        "mipmap-mdpi": 48,
+        "mipmap-hdpi": 72,
+        "mipmap-xhdpi": 96,
+        "mipmap-xxhdpi": 144,
+        "mipmap-xxxhdpi": 192,
+    }
+
+    # Build crisp 1024x1024 circular icon from full-bleed background + master emblem
+    circle_base = Image.new("RGBA", (1024, 1024), (6, 9, 24, 255))
+    inner = full_1024.resize((920, 920), Image.Resampling.LANCZOS)
+    circle_base.paste(inner, (52, 52), inner)
+    mask_hi = Image.new("L", (2048, 2048), 0)
+    draw = ImageDraw.Draw(mask_hi)
+    draw.ellipse((24, 24, 2024, 2024), fill=255)
+    mask = mask_hi.resize((1024, 1024), Image.Resampling.LANCZOS)
+    round_1024 = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    round_1024.paste(circle_base, (0, 0), mask)
+
+    for folder, size in densities.items():
+        out_dir = res_dir / folder
+        out_dir.mkdir(parents=True, exist_ok=True)
+        launcher = master_1024.resize((size, size), Image.Resampling.LANCZOS)
+        launcher_round = round_1024.resize((size, size), Image.Resampling.LANCZOS)
+        launcher.save(out_dir / "ic_launcher.png", format="PNG", optimize=True)
+        launcher_round.save(out_dir / "ic_launcher_round.png", format="PNG", optimize=True)
+
+    # 432x432 padded adaptive icon foreground (safe zone ~67% = ~292px)
+    drawable_dir = res_dir / "drawable"
+    drawable_dir.mkdir(parents=True, exist_ok=True)
+    fg_canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+    fg_emblem = fg_hi_res.resize((292, 292), Image.Resampling.LANCZOS)
+    fg_canvas.paste(fg_emblem, (70, 70), fg_emblem)
+    fg_canvas.save(drawable_dir / "ic_launcher_foreground.png", format="PNG", optimize=True)
+
+    anydpi_dir = res_dir / "mipmap-anydpi-v26"
+    anydpi_dir.mkdir(parents=True, exist_ok=True)
+    adaptive_xml = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <background android:drawable="@color/ic_launcher_bg" />\n'
+        '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n'
+        '</adaptive-icon>\n'
+    )
+    (anydpi_dir / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+    (anydpi_dir / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
+    print(f"Generated Android icons in: {res_dir}")
+
+
 def main() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     icon_svg = build_svg(rounded=True, tray=False)
     tray_svg = build_svg(rounded=True, tray=True)
     logo_svg = build_svg(rounded=False, tray=False)
+    fg_svg = build_svg(rounded=False, tray=False, transparent_bg=True)
 
     with sync_playwright() as p:
         try:
@@ -417,6 +483,7 @@ def main() -> None:
         hi_res = render_svg(page, icon_svg)
         tray_hi_res = render_svg(page, tray_svg)
         logo_hi_res = render_svg(page, logo_svg)
+        fg_hi_res = render_svg(page, fg_svg)
         browser.close()
 
     icon_1024 = hi_res.resize((1024, 1024), Image.Resampling.LANCZOS)
@@ -432,6 +499,7 @@ def main() -> None:
     icon_128.save(out_128, format="PNG", optimize=True)
     logo_1024.save(out_logo, format="PNG", optimize=True)
     build_ico(hi_res, tray_hi_res, out_ico)
+    generate_android_icons(icon_1024, logo_1024, fg_hi_res)
 
     print(f"Generated: {out_1024} ({out_1024.stat().st_size} bytes)")
     print(f"Generated: {out_128} ({out_128.stat().st_size} bytes)")

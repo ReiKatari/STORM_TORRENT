@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
+#[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -12,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Foundation::GetLastError;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
@@ -988,6 +991,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+#[cfg(target_os = "windows")]
 fn path_to_wide(path: &Path) -> Vec<u16> {
     path.as_os_str()
         .encode_wide()
@@ -1009,30 +1013,45 @@ fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> std::result::Result<(), Stri
         file.sync_all()
             .map_err(|e| format!("Failed to sync temp file: {e}"))?;
     }
-    let src_w = path_to_wide(&tmp);
-    let dst_w = path_to_wide(&long_dst);
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    let delays_ms = [0u64, 25, 60, 120, 240];
-    let mut last_err = 0u32;
+    #[cfg(target_os = "windows")]
+    {
+        let src_w = path_to_wide(&tmp);
+        let dst_w = path_to_wide(&long_dst);
+        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        let delays_ms = [0u64, 25, 60, 120, 240];
+        let mut last_err = 0u32;
 
-    for delay in delays_ms {
-        if delay > 0 {
-            std::thread::sleep(Duration::from_millis(delay));
+        for delay in delays_ms {
+            if delay > 0 {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+            if ok != 0 {
+                return Ok(());
+            }
+            last_err = unsafe { GetLastError() };
+            if last_err != 5 && last_err != 32 && last_err != 33 {
+                break;
+            }
         }
-        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
-        if ok != 0 {
-            return Ok(());
-        }
-        last_err = unsafe { GetLastError() };
-        if last_err != 5 && last_err != 32 && last_err != 33 {
-            break;
-        }
+        Err(format!(
+            "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+            tmp.display(),
+            long_dst.display()
+        ))
     }
-    Err(format!(
-        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
-        tmp.display(),
-        long_dst.display()
-    ))
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(&tmp, &long_dst).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!(
+                "Failed to rename {} -> {}: {e}",
+                tmp.display(),
+                long_dst.display()
+            )
+        })
+    }
 }
 
 #[cfg(test)]

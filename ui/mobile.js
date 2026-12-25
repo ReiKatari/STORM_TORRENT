@@ -273,7 +273,16 @@
     addBoolDefaultsApplied: false,
     addCatDefaultApplied: false,
     stormAnimId: null,
-    settingsDirty: false
+    settingsDirty: false,
+    mode: "phone",
+    isAndroidApp: Boolean(typeof window !== "undefined" && window.StormAndroid),
+    remoteProfiles: [],
+    activeProfile: null,
+    pcModalTab: "lan",
+    discoveredPcs: [],
+    profilePingStatus: {},
+    qrStream: null,
+    qrScanRaf: null
   };
 
   const MULTI_SCRIPT_FALLBACK = '"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Nastaliq Urdu", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif';
@@ -485,6 +494,9 @@
     document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
       el.setAttribute("aria-label", tr(el.getAttribute("data-i18n-aria"), el.getAttribute("aria-label") || ""));
     });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.placeholder = tr(el.getAttribute("data-i18n-placeholder"), el.placeholder || "");
+    });
     const searchEl = $("torrent-search");
     if (searchEl) searchEl.placeholder = tr("search_placeholder");
     const urlsEl = $("add-urls");
@@ -492,6 +504,9 @@
     const saveEl = $("add-save-path");
     if (saveEl) saveEl.placeholder = tr("add_save_path");
     stormSyncAllSelects();
+    updateModeSwitchUi();
+    renderDiscoveredPcs();
+    renderSavedProfiles();
     updateConnectionBadge(Boolean(state.appState));
     if (state.appState) {
       renderTorrents();
@@ -609,6 +624,591 @@
   }
 
   // ============================================================================
+  // Standalone / Remote PC Mode Routing & Profile Hub
+  // ============================================================================
+
+  const PWA_PROFILES_KEY = "storm_remote_profiles_v1";
+  const LAST_PROFILE_ID_KEY = "storm_remote_active_profile_v1";
+
+  function isRemotePcMode() {
+    return state.mode === "pc" && Boolean(state.activeProfile);
+  }
+
+  function resolveApiUrl(url) {
+    if (typeof url !== "string") return url;
+    if (/^https?:\/\//i.test(url) || url.startsWith("/api/remote/")) return url;
+    if (!isRemotePcMode()) return url;
+    const p = state.activeProfile;
+    const rel = url.startsWith("/") ? url : `/${url}`;
+    if (state.isAndroidApp && p.id) {
+      return `/api/remote/proxy/${encodeURIComponent(p.id)}${rel}`;
+    }
+    const base = String(p.url || "").replace(/\/+$/, "");
+    return base ? `${base}${rel}` : rel;
+  }
+
+  function resolveStreamUrl() {
+    if (!isRemotePcMode()) return "/api/storm/stream";
+    const p = state.activeProfile;
+    if (state.isAndroidApp && p.id) {
+      return `/api/remote/stream/${encodeURIComponent(p.id)}`;
+    }
+    const base = String(p.url || "").replace(/\/+$/, "");
+    return base ? `${base}/api/storm/stream` : "/api/storm/stream";
+  }
+
+  function readPwaProfiles() {
+    try {
+      const raw = localStorage.getItem(PWA_PROFILES_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writePwaProfiles(list) {
+    try {
+      localStorage.setItem(PWA_PROFILES_KEY, JSON.stringify(list || []));
+    } catch (_) {}
+  }
+
+  function normalizeProfile(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || raw.profile_id || "").trim() || `pc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const host = raw.lan_ip || raw.host || "";
+    const port = raw.web_port || raw.port || 18090;
+    const url = String(raw.url || raw.base_url || (host ? `http://${host}:${port}` : "")).replace(/\/+$/, "");
+    const name = String(raw.name || raw.host_name || raw.hostname || url || "PC").trim();
+    return {
+      ...raw,
+      id,
+      name,
+      url
+    };
+  }
+
+  function updateModeSwitchUi() {
+    const bar = $("mode-switch-bar");
+    const btnPhone = $("btn-mode-phone");
+    const btnPc = $("btn-mode-pc");
+    const hintEl = $("mode-local-hint");
+    const banner = $("pc-active-banner");
+    const nameEl = $("pc-active-name");
+    const isPc = isRemotePcMode();
+    if (bar) bar.classList.toggle("is-pc", isPc);
+    if (btnPhone) {
+      btnPhone.classList.toggle("active", !isPc);
+      btnPhone.setAttribute("aria-selected", String(!isPc));
+    }
+    if (btnPc) {
+      btnPc.classList.toggle("active", isPc);
+      btnPc.setAttribute("aria-selected", String(isPc));
+    }
+    if (hintEl) hintEl.classList.toggle("hidden", isPc);
+    if (banner) banner.classList.toggle("hidden", !isPc);
+    if (nameEl && isPc && state.activeProfile) {
+      nameEl.textContent = state.activeProfile.name || state.activeProfile.host_name || state.activeProfile.url || "PC";
+    }
+  }
+
+  async function loadRemoteProfiles() {
+    if (state.isAndroidApp) {
+      try {
+        const res = await fetch("/api/remote/profiles", { credentials: "same-origin" });
+        if (res.ok) {
+          const data = await res.json();
+          const rawList = Array.isArray(data) ? data : (data.profiles || []);
+          state.remoteProfiles = rawList.map(normalizeProfile).filter(Boolean);
+          const activeId = (data && (data.active_profile_id || data.active_id)) || state.activeProfile?.id || "";
+          if (activeId) {
+            const found = state.remoteProfiles.find((p) => p.id === activeId);
+            if (found) state.activeProfile = found;
+          }
+          renderSavedProfiles();
+          return state.remoteProfiles;
+        }
+      } catch (_) {}
+    }
+    state.remoteProfiles = readPwaProfiles().map(normalizeProfile).filter(Boolean);
+    if (state.activeProfile) {
+      const match = state.remoteProfiles.find((p) => p.id === state.activeProfile.id);
+      if (match) state.activeProfile = match;
+    }
+    renderSavedProfiles();
+    return state.remoteProfiles;
+  }
+
+  async function activateMode(mode, profileOverride) {
+    if (mode === "phone") {
+      state.mode = "phone";
+      closeDetailSheet();
+      stopStreams();
+      state.appState = null;
+      state.settingsDirty = false;
+      state.addCatDefaultApplied = false;
+      showLoginOverlay(false);
+      updateConnectionBadge(false);
+      updateModeSwitchUi();
+      const ok = await fetchFullState();
+      if (ok) connectSse();
+      return;
+    }
+
+    const targetProfile = profileOverride || state.activeProfile;
+    if (!targetProfile) {
+      updateModeSwitchUi();
+      openPcConnectModal("lan");
+      return;
+    }
+
+    state.activeProfile = targetProfile;
+    state.mode = "pc";
+    try {
+      localStorage.setItem(LAST_PROFILE_ID_KEY, targetProfile.id);
+    } catch (_) {}
+    closeDetailSheet();
+    stopStreams();
+    state.appState = null;
+    state.settingsDirty = false;
+    state.addCatDefaultApplied = false;
+    showLoginOverlay(false);
+    updateConnectionBadge(false);
+    updateModeSwitchUi();
+    const ok = await fetchFullState();
+    if (ok) connectSse();
+  }
+
+  function showPcConnectError(msg) {
+    const el = $("pc-connect-error");
+    if (!el) return;
+    if (!msg) {
+      el.textContent = "";
+      el.classList.add("hidden");
+      return;
+    }
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+
+  function switchPcTab(tab) {
+    state.pcModalTab = tab;
+    if (tab !== "qr") stopQrCamera();
+    document.querySelectorAll(".pc-tab").forEach((b) => {
+      const active = b.getAttribute("data-pctab") === tab;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll(".pc-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === `pc-pane-${tab}`);
+    });
+    showPcConnectError("");
+  }
+
+  function openPcConnectModal(initialTab = "lan") {
+    const modal = $("pcConnectModal");
+    if (!modal) return;
+    showPcConnectError("");
+    modal.classList.remove("hidden");
+    switchPcTab(initialTab);
+    loadRemoteProfiles();
+    if (initialTab === "lan") {
+      scanLanPcs();
+    }
+  }
+
+  function closePcConnectModal() {
+    stopQrCamera();
+    const modal = $("pcConnectModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function renderDiscoveredPcs() {
+    const listEl = $("pc-lan-list");
+    if (!listEl) return;
+    const pcs = state.discoveredPcs || [];
+    if (pcs.length === 0) {
+      listEl.innerHTML = "";
+      return;
+    }
+    listEl.innerHTML = pcs.map((pc, idx) => {
+      const hostName = pc.host_name || pc.name || pc.hostname || pc.lan_ip || "PC";
+      const ip = pc.lan_ip || pc.ip || "";
+      const port = pc.web_port || pc.port || 18090;
+      const addr = ip ? `${ip}:${port}` : (pc.url || "");
+      const ver = pc.version ? String(pc.version).replace(/^[vV]/, "") : "";
+      const tsList = Array.isArray(pc.tailscale_ips) ? pc.tailscale_ips : (pc.tailscale_ip ? [pc.tailscale_ip] : []);
+      const tags = [];
+      if (ver) tags.push(`<span class="pc-tag mono">${escapeHtml(ver)}</span>`);
+      for (const tip of tsList) {
+        if (tip) tags.push(`<span class="pc-tag mono">VPN ${escapeHtml(tip)}</span>`);
+      }
+      if (pc.auth_required) {
+        tags.push(`<span class="pc-tag">${escapeHtml(tr("pc_auth_code"))}</span>`);
+      }
+      return `
+        <div class="pc-item-card" data-lan-idx="${idx}">
+          <div class="pc-item-top">
+            <div class="pc-item-meta">
+              <div class="pc-item-name">${escapeHtml(hostName)}</div>
+              <div class="pc-item-sub mono">${escapeHtml(addr)}</div>
+              ${tags.length ? `<div class="pc-item-tags">${tags.join("")}</div>` : ""}
+            </div>
+            <button type="button" class="btn-3d btn-primary btn-sm js-lan-connect" data-lan-idx="${idx}">${escapeHtml(tr("pc_connect_btn"))}</button>
+          </div>
+          <div class="pc-inline-pin-row hidden" data-lan-pin-row="${idx}">
+            <input type="text" inputmode="numeric" class="storm-input mono js-lan-pin-input" placeholder="${escapeHtml(tr("pc_code_label"))}" />
+            <button type="button" class="btn-3d btn-emerald btn-sm js-lan-pin-submit" data-lan-idx="${idx}">${escapeHtml(tr("pc_connect_btn"))}</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  async function scanLanPcs() {
+    const statusEl = $("pc-lan-status");
+    if (statusEl) {
+      statusEl.textContent = tr("pc_lan_scanning");
+      statusEl.classList.remove("hidden");
+    }
+    state.discoveredPcs = [];
+    renderDiscoveredPcs();
+    try {
+      const res = await fetch("/api/remote/discover", { credentials: "same-origin" });
+      if (!res.ok) {
+        if (statusEl) {
+          statusEl.textContent = tr("pc_lan_empty");
+          statusEl.classList.remove("hidden");
+        }
+        return;
+      }
+      const data = await res.json();
+      const items = Array.isArray(data)
+        ? data
+        : (data.hosts || data.peers || data.devices || data.pcs || data.results || []);
+      state.discoveredPcs = items;
+      if (items.length > 0) {
+        const first = items[0];
+        const firstIp = first.lan_ip || first.ip || "";
+        const firstPort = first.web_port || first.port || 18090;
+        const firstUrl = first.url || (firstIp ? `http://${firstIp}:${firstPort}` : "");
+        const codeUrlInp = $("pc-code-url");
+        if (codeUrlInp && !codeUrlInp.value.trim() && firstUrl) {
+          codeUrlInp.value = firstUrl;
+        }
+        if (statusEl) statusEl.classList.add("hidden");
+      } else if (statusEl) {
+        statusEl.textContent = tr("pc_lan_empty");
+        statusEl.classList.remove("hidden");
+      }
+      renderDiscoveredPcs();
+    } catch (_) {
+      if (statusEl) {
+        statusEl.textContent = tr("pc_lan_empty");
+        statusEl.classList.remove("hidden");
+      }
+    }
+  }
+
+  function renderSavedProfiles() {
+    const listEl = $("pc-saved-list");
+    const emptyEl = $("pc-saved-empty");
+    if (!listEl || !emptyEl) return;
+    const list = state.remoteProfiles || [];
+    if (list.length === 0) {
+      listEl.innerHTML = "";
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+    emptyEl.classList.add("hidden");
+    listEl.innerHTML = list.map((p) => {
+      const isActive = state.activeProfile && state.activeProfile.id === p.id && state.mode === "pc";
+      const ping = state.profilePingStatus[p.id];
+      const badge = ping === "ok"
+        ? `<span class="pc-tag ok">${escapeHtml(tr("pc_test_ok"))}</span>`
+        : ping === "fail"
+          ? `<span class="pc-tag fail">${escapeHtml(tr("pc_test_fail"))}</span>`
+          : "";
+      return `
+        <div class="pc-item-card${isActive ? " is-active" : ""}" data-profile-id="${escapeHtml(p.id)}">
+          <div class="pc-item-top">
+            <div class="pc-item-meta">
+              <div class="pc-item-name">${escapeHtml(p.name || "PC")}</div>
+              <div class="pc-item-sub mono">${escapeHtml(p.url || "")}</div>
+              ${badge ? `<div class="pc-item-tags">${badge}</div>` : ""}
+            </div>
+          </div>
+          <div class="pc-item-actions">
+            <button type="button" class="btn-3d btn-primary btn-sm js-profile-connect" data-id="${escapeHtml(p.id)}">${escapeHtml(tr("pc_connect_btn"))}</button>
+            <button type="button" class="btn-3d btn-ghost btn-sm js-profile-ping" data-id="${escapeHtml(p.id)}">${escapeHtml(tr("webSeedTest", "Test"))}</button>
+            <button type="button" class="btn-3d btn-danger btn-sm js-profile-delete" data-id="${escapeHtml(p.id)}">${escapeHtml(tr("btn_delete", "Delete"))}</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  function parseQrPayload(raw) {
+    const txt = String(raw || "").trim();
+    const out = { qr_text: txt, url: "", code: "", pin: "", token: "", name: "" };
+    if (!txt) return out;
+    try {
+      const normalized = txt.replace(/^stormtorrent:\/\/pair/i, "https://stormtorrent.pair/pair");
+      const u = new URL(normalized);
+      const q = u.searchParams;
+      const hashStr = u.hash ? u.hash.slice(1) : "";
+      const h = new URLSearchParams(hashStr);
+      out.code = q.get("code") || h.get("code") || q.get("pair") || h.get("pair") || "";
+      out.pin = q.get("pin") || h.get("pin") || out.code;
+      out.token = q.get("token") || h.get("token") || "";
+      out.name = q.get("name") || h.get("name") || "";
+      const explicitUrl = q.get("url") || h.get("url") || q.get("endpoint") || "";
+      if (explicitUrl) {
+        out.url = explicitUrl;
+      } else if (/^https?:/i.test(txt)) {
+        out.url = `${u.protocol}//${u.host}`;
+      } else {
+        const host = q.get("host") || q.get("ip") || "";
+        const port = q.get("port") || "18090";
+        if (host) out.url = `http://${host}:${port}`;
+      }
+    } catch (_) {
+      if (/^https?:\/\//i.test(txt)) out.url = txt;
+    }
+    return out;
+  }
+
+  async function submitRemoteConnect(payload) {
+    showPcConnectError("");
+    if (state.isAndroidApp) {
+      try {
+        const res = await fetch("/api/remote/connect", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) {
+          showPcConnectError(data.error || tr("pc_test_fail"));
+          return null;
+        }
+        const prof = normalizeProfile(data.profile || data);
+        if (prof) {
+          await loadRemoteProfiles();
+          const saved = state.remoteProfiles.find((x) => x.id === prof.id) || prof;
+          closePcConnectModal();
+          await activateMode("pc", saved);
+          showToast(tr("pc_test_ok"));
+          return saved;
+        }
+      } catch (_) {
+        showPcConnectError(tr("pc_test_fail"));
+        return null;
+      }
+    }
+
+    // Standalone Web PWA fallback (localStorage + direct cross-origin URL)
+    const parsedUrl = String(payload.url || payload.address || "").trim().replace(/\/+$/, "");
+    if (!parsedUrl) {
+      showPcConnectError(tr("pc_test_fail"));
+      return null;
+    }
+    const prof = normalizeProfile({
+      id: `pwa_${Date.now()}`,
+      name: payload.name || payload.host_name || parsedUrl,
+      url: parsedUrl,
+      auth_mode: payload.auth_mode || (payload.code || payload.pin ? "code" : "none"),
+      token: payload.token || payload.code || payload.pin || ""
+    });
+    const list = readPwaProfiles().filter((x) => x.url !== prof.url);
+    list.unshift(prof);
+    writePwaProfiles(list);
+    state.remoteProfiles = list;
+    renderSavedProfiles();
+    closePcConnectModal();
+    await activateMode("pc", prof);
+    return prof;
+  }
+
+  async function pingRemoteProfile(id) {
+    const prof = state.remoteProfiles.find((x) => x.id === id);
+    if (!prof) return;
+    state.profilePingStatus[id] = "pending";
+    let ok = false;
+    try {
+      if (state.isAndroidApp) {
+        let res = await fetch(`/api/remote/profiles/${encodeURIComponent(id)}/test`, {
+          method: "POST",
+          credentials: "same-origin"
+        });
+        if (res.status === 404 || res.status === 405) {
+          res = await fetch(`/api/remote/proxy/${encodeURIComponent(id)}/api/storm/info`, {
+            credentials: "same-origin"
+          });
+        }
+        ok = res.ok;
+      } else if (prof.url) {
+        const headers = prof.token ? { Authorization: `Bearer ${prof.token}` } : {};
+        const res = await fetch(`${prof.url}/api/storm/info`, { headers });
+        ok = res.ok;
+      }
+    } catch (_) {
+      ok = false;
+    }
+    state.profilePingStatus[id] = ok ? "ok" : "fail";
+    renderSavedProfiles();
+    showToast(ok ? tr("pc_test_ok") : tr("pc_test_fail"), !ok);
+  }
+
+  async function deleteRemoteProfile(id) {
+    if (state.isAndroidApp) {
+      await fetch(`/api/remote/profiles/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "same-origin"
+      }).catch(() => {});
+    } else {
+      const next = readPwaProfiles().filter((p) => p.id !== id);
+      writePwaProfiles(next);
+    }
+    delete state.profilePingStatus[id];
+    const wasActive = state.activeProfile && state.activeProfile.id === id;
+    if (wasActive) state.activeProfile = null;
+    await loadRemoteProfiles();
+    if (wasActive) {
+      await activateMode("phone");
+    }
+  }
+
+  function stopQrCamera() {
+    if (state.qrScanRaf) {
+      cancelAnimationFrame(state.qrScanRaf);
+      state.qrScanRaf = null;
+    }
+    if (state.qrStream) {
+      try {
+        state.qrStream.getTracks().forEach((t) => t.stop());
+      } catch (_) {}
+      state.qrStream = null;
+    }
+    const video = $("pc-qr-video");
+    if (video) video.srcObject = null;
+    const box = $("pc-qr-cam-box");
+    if (box) box.classList.add("hidden");
+  }
+
+  async function startBrowserQrCamera() {
+    if (window.StormAndroid && typeof window.StormAndroid.scanQr === "function") {
+      window.StormAndroid.scanQr();
+      return;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      showPcConnectError(tr("pc_test_fail"));
+      return;
+    }
+    try {
+      stopQrCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      state.qrStream = stream;
+      const box = $("pc-qr-cam-box");
+      const video = $("pc-qr-video");
+      if (box) box.classList.remove("hidden");
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+      }
+      if (typeof window.BarcodeDetector === "function") {
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const scanFrame = async () => {
+          if (!state.qrStream || !video) return;
+          try {
+            if (video.readyState >= 2) {
+              const codes = await detector.detect(video);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                stopQrCamera();
+                if (typeof window.__stormOnQrScanned === "function") {
+                  window.__stormOnQrScanned(codes[0].rawValue);
+                }
+                return;
+              }
+            }
+          } catch (_) {}
+          state.qrScanRaf = requestAnimationFrame(scanFrame);
+        };
+        state.qrScanRaf = requestAnimationFrame(scanFrame);
+      }
+    } catch (_) {
+      stopQrCamera();
+      showPcConnectError(tr("pc_test_fail"));
+    }
+  }
+
+  async function handleQrGalleryPick() {
+    if (window.StormAndroid && typeof window.StormAndroid.pickQrImage === "function") {
+      window.StormAndroid.pickQrImage();
+      return;
+    }
+    const inp = $("pc-qr-file-input");
+    if (inp) inp.click();
+  }
+
+  window.__stormOnQrScanned = (text) => {
+    const raw = String(text || "").trim();
+    if (!raw) return;
+    const modal = $("pcConnectModal");
+    if (modal && modal.classList.contains("hidden")) {
+      openPcConnectModal("qr");
+    } else {
+      switchPcTab("qr");
+    }
+    const inp = $("pc-qr-paste");
+    if (inp) inp.value = raw;
+    const parsed = parseQrPayload(raw);
+    submitRemoteConnect({ method: "qr", ...parsed });
+  };
+
+  function openExitConfirmModal() {
+    const modal = $("exitConfirmModal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function closeExitConfirmModal() {
+    const modal = $("exitConfirmModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  window.__stormAndroidExitConfirm = () => {
+    openExitConfirmModal();
+  };
+
+  window.__stormMobileBack = () => {
+    const sp = document.getElementById("stormSelectPortal");
+    if (sp) {
+      stormCloseSelectMenu();
+      return true;
+    }
+    const exitMod = $("exitConfirmModal");
+    if (exitMod && !exitMod.classList.contains("hidden")) {
+      closeExitConfirmModal();
+      return true;
+    }
+    const pcMod = $("pcConnectModal");
+    if (pcMod && !pcMod.classList.contains("hidden")) {
+      closePcConnectModal();
+      return true;
+    }
+    const detBd = $("detail-backdrop");
+    if (detBd && !detBd.classList.contains("hidden")) {
+      closeDetailSheet();
+      return true;
+    }
+    const loginOv = $("login-overlay");
+    if (loginOv && !loginOv.classList.contains("hidden")) {
+      showLoginOverlay(false);
+      return true;
+    }
+    return false;
+  };
+
+  // ============================================================================
   // Auth & Connection Lifecycle
   // ============================================================================
 
@@ -621,7 +1221,17 @@
   }
 
   async function apiFetch(url, opts = {}) {
-    const res = await fetch(url, { credentials: "same-origin", ...opts });
+    const targetUrl = resolveApiUrl(url);
+    const headers = new Headers(opts.headers || {});
+    const crossOriginPwa = !state.isAndroidApp && isRemotePcMode() && /^https?:\/\//i.test(targetUrl);
+    if (crossOriginPwa && state.activeProfile?.token && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${state.activeProfile.token}`);
+    }
+    const res = await fetch(targetUrl, {
+      credentials: crossOriginPwa ? "omit" : "same-origin",
+      ...opts,
+      headers
+    });
     if (res.status === 403) {
       state.authEnabled = true;
       $("btn-logout").classList.remove("hidden");
@@ -635,6 +1245,23 @@
     initStaticPickers();
     bindEvents();
     applyLanguage(detectDefaultLang());
+
+    if (!state.isAndroidApp) {
+      try {
+        const probeRes = await fetch("/api/remote/profiles", { credentials: "same-origin" });
+        if (probeRes.ok) {
+          state.isAndroidApp = true;
+          const data = await probeRes.json().catch(() => null);
+          const rawList = Array.isArray(data) ? data : (data?.profiles || []);
+          state.remoteProfiles = rawList.map(normalizeProfile).filter(Boolean);
+          renderSavedProfiles();
+        }
+      } catch (_) {}
+    } else {
+      loadRemoteProfiles();
+    }
+
+    updateModeSwitchUi();
 
     // Extract & immediately scrub #pin=... from URL hash so credentials never remain in URL/logs
     let hashPin = "";
@@ -676,7 +1303,7 @@
     }
 
     try {
-      const infoRes = await fetch("/api/storm/info", { credentials: "same-origin" });
+      const infoRes = await fetch(resolveApiUrl("/api/storm/info"), { credentials: "same-origin" });
       if (infoRes.ok) {
         const info = await infoRes.json();
         document.title = "STORM TORRENT";
@@ -686,6 +1313,8 @@
           if (hdrVer) hdrVer.textContent = cleanVer;
           const lgnVer = $("login-version");
           if (lgnVer) lgnVer.textContent = cleanVer;
+          const setVer = $("settings-version");
+          if (setVer) setVer.textContent = cleanVer;
         }
         if (info.auth_required && !hashAuthOk) {
           state.authEnabled = true;
@@ -721,12 +1350,12 @@
 
   function connectSse() {
     stopStreams();
-    if (typeof EventSource === "undefined") {
+    if (typeof EventSource === "undefined" || (!state.isAndroidApp && isRemotePcMode() && state.activeProfile?.token)) {
       startPollingFallback();
       return;
     }
 
-    const es = new EventSource("/api/storm/stream");
+    const es = new EventSource(resolveStreamUrl());
     state.eventSource = es;
 
     es.onopen = () => {
@@ -1107,7 +1736,7 @@
   }
 
   function playMediaStream(hash, idx, name, kind) {
-    const url = `/api/storm/stream-file/${encodeURIComponent(hash)}/${idx}`;
+    const url = resolveApiUrl(`/api/storm/stream-file/${encodeURIComponent(hash)}/${idx}`);
     const box = $("media-player-box");
     const vid = $("media-video");
     const aud = $("media-audio");
@@ -1209,7 +1838,7 @@
       body.innerHTML = files
         .map((f) => {
           const fpct = Math.min(100, Math.max(0, (f.progress || 0) * 100)).toFixed(0);
-          const streamUrl = `/api/storm/stream-file/${encodeURIComponent(t.hash)}/${f.index}`;
+          const streamUrl = resolveApiUrl(`/api/storm/stream-file/${encodeURIComponent(t.hash)}/${f.index}`);
           const mediaKind = isStreamableMedia(f.name);
           const mediaBtn = mediaKind
             ? `<button type="button" class="stream-btn js-stream-play" data-idx="${f.index}" data-name="${escapeHtml(f.name)}" data-kind="${mediaKind}">${escapeHtml(mtr("stream_btn"))}</button>`
@@ -2042,24 +2671,216 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      const sp = document.getElementById("stormSelectPortal");
-      if (sp) {
+      if (window.__stormMobileBack && window.__stormMobileBack()) {
         e.preventDefault();
-        stormCloseSelectMenu();
-        return;
-      }
-      const detBd = $("detail-backdrop");
-      if (detBd && !detBd.classList.contains("hidden")) {
-        e.preventDefault();
-        closeDetailSheet();
-        return;
-      }
-      const loginOv = $("login-overlay");
-      if (loginOv && !loginOv.classList.contains("hidden")) {
-        e.preventDefault();
-        showLoginOverlay(false);
       }
     });
+
+    // Mode Toggle Switch & PC Connect Modal
+    $("btn-mode-phone")?.addEventListener("click", () => {
+      if (state.mode !== "phone") activateMode("phone");
+    });
+    $("btn-mode-pc")?.addEventListener("click", () => {
+      if (state.mode !== "pc") activateMode("pc");
+    });
+    $("btn-pc-switch")?.addEventListener("click", () => openPcConnectModal("lan"));
+    $("btn-pc-disconnect")?.addEventListener("click", () => activateMode("phone"));
+
+    $("pc-modal-close")?.addEventListener("click", closePcConnectModal);
+    $("pc-modal-foot-close")?.addEventListener("click", closePcConnectModal);
+    {
+      const pcBd = $("pcConnectModal");
+      if (pcBd) {
+        let downOnPcBd = false;
+        pcBd.addEventListener("pointerdown", (e) => { downOnPcBd = (e.target === pcBd); });
+        pcBd.addEventListener("click", (e) => {
+          if (downOnPcBd && e.target === pcBd) closePcConnectModal();
+          downOnPcBd = false;
+        });
+      }
+    }
+
+    document.querySelectorAll(".pc-tab").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => switchPcTab(tabBtn.getAttribute("data-pctab") || "lan"));
+    });
+
+    $("btn-pc-scan-lan")?.addEventListener("click", scanLanPcs);
+    $("pc-lan-list")?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".js-lan-connect");
+      if (btn) {
+        const idx = Number(btn.getAttribute("data-lan-idx"));
+        const pc = state.discoveredPcs[idx];
+        if (!pc) return;
+        const ip = pc.lan_ip || pc.ip || "";
+        const port = pc.web_port || pc.port || 18090;
+        const url = pc.url || (ip ? `http://${ip}:${port}` : "");
+        if (pc.auth_required) {
+          const pinRow = document.querySelector(`[data-lan-pin-row="${idx}"]`);
+          if (pinRow) {
+            pinRow.classList.remove("hidden");
+            pinRow.querySelector(".js-lan-pin-input")?.focus();
+          }
+          return;
+        }
+        submitRemoteConnect({
+          method: "lan",
+          host_name: pc.host_name || pc.name || ip,
+          lan_ip: ip,
+          web_port: port,
+          url,
+          name: pc.host_name || pc.name || ip
+        });
+        return;
+      }
+      const subBtn = e.target.closest(".js-lan-pin-submit");
+      if (subBtn) {
+        const idx = Number(subBtn.getAttribute("data-lan-idx"));
+        const pc = state.discoveredPcs[idx];
+        if (!pc) return;
+        const card = subBtn.closest(".pc-item-card");
+        const pinVal = card?.querySelector(".js-lan-pin-input")?.value.trim() || "";
+        const ip = pc.lan_ip || pc.ip || "";
+        const port = pc.web_port || pc.port || 18090;
+        const url = pc.url || (ip ? `http://${ip}:${port}` : "");
+        submitRemoteConnect({
+          method: "lan",
+          host_name: pc.host_name || pc.name || ip,
+          lan_ip: ip,
+          web_port: port,
+          url,
+          code: pinVal,
+          pin: pinVal,
+          name: pc.host_name || pc.name || ip
+        });
+      }
+    });
+
+    $("btn-pc-qr-camera")?.addEventListener("click", startBrowserQrCamera);
+    $("btn-pc-qr-cam-stop")?.addEventListener("click", stopQrCamera);
+    $("btn-pc-qr-gallery")?.addEventListener("click", handleQrGalleryPick);
+    $("pc-qr-file-input")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      if (typeof window.BarcodeDetector !== "function" || typeof createImageBitmap !== "function") {
+        showPcConnectError(tr("pc_test_fail"));
+        return;
+      }
+      try {
+        const bmp = await createImageBitmap(file);
+        const det = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const codes = await det.detect(bmp);
+        if (codes && codes.length > 0 && codes[0].rawValue) {
+          window.__stormOnQrScanned(codes[0].rawValue);
+        } else {
+          showPcConnectError(tr("pc_test_fail"));
+        }
+      } catch (_) {
+        showPcConnectError(tr("pc_test_fail"));
+      }
+    });
+    $("btn-pc-qr-connect")?.addEventListener("click", () => {
+      const raw = $("pc-qr-paste")?.value.trim() || "";
+      if (!raw) {
+        showPcConnectError(tr("pc_test_fail"));
+        return;
+      }
+      const parsed = parseQrPayload(raw);
+      submitRemoteConnect({ method: "qr", ...parsed });
+    });
+
+    $("btn-pc-code-connect")?.addEventListener("click", () => {
+      const url = $("pc-code-url")?.value.trim() || "";
+      const code = $("pc-code-pin")?.value.trim() || "";
+      const name = $("pc-code-name")?.value.trim() || "";
+      if (!code) {
+        showPcConnectError(tr("pc_test_fail"));
+        return;
+      }
+      submitRemoteConnect({
+        method: "pair_code",
+        url,
+        address: url,
+        code,
+        pin: code,
+        name: name || url
+      });
+    });
+
+    $("pc-manual-auth")?.addEventListener("change", (e) => {
+      const mode = e.target.value;
+      $("pc-manual-code-wrap")?.classList.toggle("hidden", mode !== "code");
+      $("pc-manual-pass-wrap")?.classList.toggle("hidden", mode !== "password");
+    });
+    $("btn-pc-manual-connect")?.addEventListener("click", () => {
+      const url = $("pc-manual-url")?.value.trim() || "";
+      const name = $("pc-manual-name")?.value.trim() || "";
+      const authMode = $("pc-manual-auth")?.value || "none";
+      const code = $("pc-manual-code")?.value.trim() || "";
+      const username = $("pc-manual-user")?.value.trim() || "";
+      const password = $("pc-manual-pass")?.value || "";
+      if (!url) {
+        showPcConnectError(tr("pc_test_fail"));
+        return;
+      }
+      submitRemoteConnect({
+        method: "manual",
+        url,
+        name: name || url,
+        auth_mode: authMode,
+        code: authMode === "code" ? code : "",
+        pin: authMode === "code" ? code : "",
+        username: authMode === "password" ? username : "",
+        password: authMode === "password" ? password : ""
+      });
+    });
+
+    $("pc-saved-list")?.addEventListener("click", (e) => {
+      const connBtn = e.target.closest(".js-profile-connect");
+      if (connBtn) {
+        const id = connBtn.getAttribute("data-id");
+        const prof = state.remoteProfiles.find((x) => x.id === id);
+        if (prof) {
+          closePcConnectModal();
+          activateMode("pc", prof);
+        }
+        return;
+      }
+      const pingBtn = e.target.closest(".js-profile-ping");
+      if (pingBtn) {
+        pingRemoteProfile(pingBtn.getAttribute("data-id"));
+        return;
+      }
+      const delBtn = e.target.closest(".js-profile-delete");
+      if (delBtn) {
+        deleteRemoteProfile(delBtn.getAttribute("data-id"));
+      }
+    });
+
+    // Exit Confirmation Modal
+    $("btn-exit-x")?.addEventListener("click", closeExitConfirmModal);
+    $("btn-exit-cancel")?.addEventListener("click", closeExitConfirmModal);
+    $("btn-exit-confirm")?.addEventListener("click", () => {
+      closeExitConfirmModal();
+      if (window.StormAndroid && typeof window.StormAndroid.confirmExit === "function") {
+        window.StormAndroid.confirmExit();
+      } else if (window.StormAndroid && typeof window.StormAndroid.exitApp === "function") {
+        window.StormAndroid.exitApp();
+      } else {
+        window.close();
+      }
+    });
+    {
+      const exBd = $("exitConfirmModal");
+      if (exBd) {
+        let downOnExBd = false;
+        exBd.addEventListener("pointerdown", (e) => { downOnExBd = (e.target === exBd); });
+        exBd.addEventListener("click", (e) => {
+          if (downOnExBd && e.target === exBd) closeExitConfirmModal();
+          downOnExBd = false;
+        });
+      }
+    }
 
     ["set-dl-limit", "set-ul-limit", "set-alt-dl-limit", "set-alt-ul-limit", "set-alt-enabled"].forEach(
       (id) => {
@@ -2148,7 +2969,7 @@
       }
 
       try {
-        const res = await fetch("/api/v2/auth/login", {
+        const res = await fetch(resolveApiUrl("/api/v2/auth/login"), {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -2173,7 +2994,7 @@
     });
 
     $("btn-logout").addEventListener("click", async () => {
-      await fetch("/api/v2/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+      await fetch(resolveApiUrl("/api/v2/auth/logout"), { method: "POST", credentials: "same-origin" }).catch(() => {});
       showLoginOverlay(true);
     });
   }

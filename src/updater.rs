@@ -81,11 +81,23 @@ fn find_setup_asset(assets: &[Value]) -> (String, String, u64) {
             continue;
         }
         let lower = name.to_ascii_lowercase();
-        if lower.ends_with("_setup.exe") || lower.ends_with("setup.exe") {
-            return (name, url, size);
+        #[cfg(target_os = "android")]
+        {
+            if lower.starts_with("storm_torrent_") && lower.ends_with(".apk") {
+                return (name, url, size);
+            }
+            if fallback.0.is_empty() && lower.ends_with(".apk") {
+                fallback = (name, url, size);
+            }
         }
-        if fallback.0.is_empty() && lower.ends_with(".exe") {
-            fallback = (name, url, size);
+        #[cfg(not(target_os = "android"))]
+        {
+            if lower.ends_with("_setup.exe") || lower.ends_with("setup.exe") {
+                return (name, url, size);
+            }
+            if fallback.0.is_empty() && lower.ends_with(".exe") {
+                fallback = (name, url, size);
+            }
         }
     }
     fallback
@@ -166,7 +178,14 @@ fn parse_release_json(json: &Value, source: &str) -> Option<UpdateInfo> {
         {
             download_url = direct;
             if asset_name.is_empty() {
-                asset_name = format!("STORM_TORRENT_{tag}_Setup.exe");
+                #[cfg(target_os = "android")]
+                {
+                    asset_name = format!("STORM_TORRENT_{tag}.apk");
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    asset_name = format!("STORM_TORRENT_{tag}_Setup.exe");
+                }
             }
         }
     }

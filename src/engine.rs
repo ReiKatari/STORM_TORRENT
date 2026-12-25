@@ -25,6 +25,7 @@ use tokio::sync::broadcast;
 use url::Url;
 
 use crate::automation::{self, GameModeCheck, ProcessIoSampler};
+use crate::discovery::PairingStore;
 use crate::flat_storage::{self, FlatModeRegistry, FlatTargetConfig, StormStorageFactory};
 use crate::models::{
     AddTorrentRequest, AppSettings, CategoryInfo, CreateSourceInfo, CreateTorrentProgress,
@@ -38,6 +39,7 @@ use crate::network_guard;
 use crate::stats::StatsStore;
 use crate::storage;
 use crate::torrent_creator;
+#[cfg(target_os = "windows")]
 use crate::win_features::{self, BackupSummary};
 
 const MAX_SPEED_HISTORY: usize = 120;
@@ -74,6 +76,14 @@ impl Drop for AtomicFlagGuard {
     fn drop(&mut self) {
         self.flag.store(false, Ordering::SeqCst);
     }
+}
+
+#[derive(Debug, Clone, Default)]
+struct CachedTorrentFileMeta {
+    files: Vec<String>,
+    comment: Option<String>,
+    created_by: Option<String>,
+    creation_date: Option<i64>,
 }
 
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
@@ -160,6 +170,8 @@ pub struct TorrentEngine {
     haves_count_cache: HavesCountCache,
     last_auto_snapshot: Mutex<Option<Instant>>,
     sysinfo_refresh_in_flight: Arc<AtomicBool>,
+    torrent_file_meta_cache: RwLock<HashMap<String, Arc<CachedTorrentFileMeta>>>,
+    pub pairing: Arc<PairingStore>,
 }
 
 impl TorrentEngine {
@@ -672,6 +684,8 @@ impl TorrentEngine {
             haves_count_cache: Mutex::new(HashMap::new()),
             last_auto_snapshot: Mutex::new(None),
             sysinfo_refresh_in_flight: Arc::new(AtomicBool::new(false)),
+            torrent_file_meta_cache: RwLock::new(HashMap::new()),
+            pairing: Arc::new(PairingStore::new_loaded()),
         });
 
         for (level, msg) in startup_logs {
@@ -2418,6 +2432,11 @@ impl TorrentEngine {
                         explicit.remove(&h.to_lowercase());
                     }
                 }
+                if let Ok(mut fcache) = self.torrent_file_meta_cache.write() {
+                    for h in &removed_set {
+                        fcache.remove(&h.to_lowercase());
+                    }
+                }
             }
         }
         self.log(
@@ -2652,7 +2671,7 @@ impl TorrentEngine {
             .torrents
             .entry(norm_hash.clone())
             .or_insert_with(|| TorrentMeta {
-                hash: norm_hash,
+                hash: norm_hash.clone(),
                 added_on: Utc::now().timestamp(),
                 ..Default::default()
             });
@@ -2663,6 +2682,9 @@ impl TorrentEngine {
         };
         let snap = meta.clone();
         drop(meta);
+        if let Ok(mut fcache) = self.torrent_file_meta_cache.write() {
+            fcache.remove(&norm_hash);
+        }
         Self::spawn_save_meta(snap);
         let _ = self.notify_tx.send(());
         Ok(())
@@ -2711,7 +2733,7 @@ impl TorrentEngine {
             .torrents
             .entry(norm_hash.clone())
             .or_insert_with(|| TorrentMeta {
-                hash: norm_hash,
+                hash: norm_hash.clone(),
                 added_on: Utc::now().timestamp(),
                 ..Default::default()
             });
@@ -2722,6 +2744,9 @@ impl TorrentEngine {
         }
         let snap = meta.clone();
         drop(meta);
+        if let Ok(mut fcache) = self.torrent_file_meta_cache.write() {
+            fcache.remove(&norm_hash);
+        }
         Self::spawn_save_meta(snap);
         let _ = self.notify_tx.send(());
         Ok(())
@@ -2769,7 +2794,7 @@ impl TorrentEngine {
             .torrents
             .entry(norm_hash.clone())
             .or_insert_with(|| TorrentMeta {
-                hash: norm_hash,
+                hash: norm_hash.clone(),
                 added_on: Utc::now().timestamp(),
                 ..Default::default()
             });
@@ -2779,6 +2804,9 @@ impl TorrentEngine {
             .insert(file_idx.to_string(), clean_new);
         let snap = meta.clone();
         drop(meta);
+        if let Ok(mut fcache) = self.torrent_file_meta_cache.write() {
+            fcache.remove(&norm_hash);
+        }
         Self::spawn_save_meta(snap);
         let _ = self.notify_tx.send(());
         Ok(())
@@ -2868,7 +2896,7 @@ impl TorrentEngine {
             .torrents
             .entry(norm_hash.clone())
             .or_insert_with(|| TorrentMeta {
-                hash: norm_hash,
+                hash: norm_hash.clone(),
                 added_on: Utc::now().timestamp(),
                 ..Default::default()
             });
@@ -2890,6 +2918,9 @@ impl TorrentEngine {
         }
         let snap = meta.clone();
         drop(meta);
+        if let Ok(mut fcache) = self.torrent_file_meta_cache.write() {
+            fcache.remove(&norm_hash);
+        }
         Self::spawn_save_meta(snap);
         let _ = self.notify_tx.send(());
         Ok(())
@@ -4371,6 +4402,7 @@ impl TorrentEngine {
             .clone()
     }
 
+    #[cfg(target_os = "windows")]
     pub fn build_floating_widget_snapshot(&self) -> win_features::FloatingWidgetSnapshot {
         let snap = self.session.stats_snapshot();
         let dl_bps = snap.download_speed.as_bytes();
@@ -4564,6 +4596,7 @@ impl TorrentEngine {
         }
     }
 
+    #[cfg(target_os = "windows")]
     pub fn export_full_backup(&self, archive_path: &Path) -> anyhow::Result<BackupSummary> {
         {
             let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
@@ -4600,6 +4633,7 @@ impl TorrentEngine {
         Ok(summary)
     }
 
+    #[cfg(target_os = "windows")]
     pub fn import_full_backup(&self, archive_path: &Path) -> anyhow::Result<BackupSummary> {
         let summary = win_features::import_full_backup(&storage::app_data_dir(), archive_path)?;
         let reloaded_settings = storage::load_settings();
@@ -6034,34 +6068,90 @@ impl TorrentEngine {
 
         let (files, comment, created_by, creation_date, private, total_torrent_pieces) =
             if let Some(m) = handle.metadata.load().as_ref() {
+                let cached_meta = self
+                    .torrent_file_meta_cache
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&norm_hash)
+                    .cloned();
+
+                let cached_entry = match cached_meta {
+                    Some(c) if c.files.len() == m.file_infos.len() => c,
+                    _ => {
+                        let raw_rels: Vec<String> = m
+                            .file_infos
+                            .iter()
+                            .map(|fi| fi.relative_filename.to_string_lossy().replace('\\', "/"))
+                            .collect();
+                        let (comment, created_by, creation_date) =
+                            if let Some(tbytes) = load_handle_torrent_bytes(&handle) {
+                                let top_meta = parse_bencode_top_level(&tbytes);
+                                if let Ok(parsed) = librqbit::torrent_from_bytes(&tbytes) {
+                                    (
+                                        top_meta.comment.or_else(|| {
+                                            parsed
+                                                .comment
+                                                .as_ref()
+                                                .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                                                .map(|s| s.to_string())
+                                        }),
+                                        top_meta.created_by.or_else(|| {
+                                            parsed
+                                                .created_by
+                                                .as_ref()
+                                                .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
+                                                .map(|s| s.to_string())
+                                        }),
+                                        top_meta
+                                            .creation_date
+                                            .or_else(|| parsed.creation_date.map(|d| d as i64)),
+                                    )
+                                } else {
+                                    (top_meta.comment, top_meta.created_by, top_meta.creation_date)
+                                }
+                            } else {
+                                (None, None, None)
+                            };
+                        let entry = Arc::new(CachedTorrentFileMeta {
+                            files: raw_rels,
+                            comment,
+                            created_by,
+                            creation_date,
+                        });
+                        if let Ok(mut cache) = self.torrent_file_meta_cache.write() {
+                            cache.insert(norm_hash.clone(), Arc::clone(&entry));
+                        }
+                        entry
+                    }
+                };
+
                 let is_flat_live = tmeta.is_some_and(|tm| tm.flatten_files);
-                let live_raw_rels: Vec<String> = m
-                    .file_infos
-                    .iter()
-                    .map(|fi| fi.relative_filename.to_string_lossy().replace('\\', "/"))
-                    .collect();
                 let live_effective_rels = if is_flat_live {
-                    flat_storage::compute_flat_relative_strings(&live_raw_rels)
+                    flat_storage::compute_flat_relative_strings(&cached_entry.files)
                 } else {
-                    live_raw_rels
+                    cached_entry.files.clone()
                 };
                 let mut fviews = Vec::with_capacity(m.file_infos.len());
                 for (idx, fi) in m.file_infos.iter().enumerate() {
-                    let orig_rel = fi.relative_filename.to_string_lossy().replace('\\', "/");
+                    let orig_rel = cached_entry
+                        .files
+                        .get(idx)
+                        .map(|s| s.as_str())
+                        .unwrap_or("");
                     let rel = live_effective_rels
                         .get(idx)
-                        .cloned()
-                        .unwrap_or_else(|| orig_rel.clone());
+                        .map(|s| s.as_str())
+                        .unwrap_or(orig_rel);
                     let idx_key = idx.to_string();
                     let display_rel = tmeta
                         .and_then(|tm| {
                             tm.renamed_files
                                 .get(&idx_key)
-                                .or_else(|| tm.renamed_files.get(&rel))
-                                .or_else(|| tm.renamed_files.get(&orig_rel))
+                                .or_else(|| tm.renamed_files.get(rel))
+                                .or_else(|| tm.renamed_files.get(orig_rel))
                         })
                         .cloned()
-                        .unwrap_or_else(|| rel.clone());
+                        .unwrap_or_else(|| rel.to_string());
                     let name = Path::new(&display_rel)
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
@@ -6089,41 +6179,11 @@ impl TorrentEngine {
                     });
                 }
 
-                let (comment, created_by, creation_date) =
-                    if let Some(tbytes) = load_handle_torrent_bytes(&handle) {
-                        let top_meta = parse_bencode_top_level(&tbytes);
-                        if let Ok(parsed) = librqbit::torrent_from_bytes(&tbytes) {
-                            (
-                                top_meta.comment.or_else(|| {
-                                    parsed
-                                        .comment
-                                        .as_ref()
-                                        .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-                                        .map(|s| s.to_string())
-                                }),
-                                top_meta.created_by.or_else(|| {
-                                    parsed
-                                        .created_by
-                                        .as_ref()
-                                        .and_then(|b| std::str::from_utf8(b.as_ref()).ok())
-                                        .map(|s| s.to_string())
-                                }),
-                                top_meta
-                                    .creation_date
-                                    .or_else(|| parsed.creation_date.map(|d| d as i64)),
-                            )
-                        } else {
-                            (top_meta.comment, top_meta.created_by, top_meta.creation_date)
-                        }
-                    } else {
-                        (None, None, None)
-                    };
-
                 (
                     fviews,
-                    comment,
-                    created_by,
-                    creation_date,
+                    cached_entry.comment.clone(),
+                    cached_entry.created_by.clone(),
+                    cached_entry.creation_date,
                     m.info.info().private,
                     m.info.lengths().total_pieces(),
                 )
@@ -7438,6 +7498,7 @@ impl TorrentEngine {
                         paused_hashes.len()
                     ),
                 );
+                #[cfg(target_os = "windows")]
                 if settings.windows_toast_notifications {
                     let (title, body) = if settings.language == "ru" {
                         (
@@ -7696,6 +7757,7 @@ impl TorrentEngine {
                         active_dl.len()
                     ),
                 );
+                #[cfg(target_os = "windows")]
                 if settings.windows_toast_notifications {
                     let (title, body) = if settings.language == "ru" {
                         (
@@ -8119,6 +8181,7 @@ impl TorrentEngine {
                         }
 
                         // 4. Native Windows Toast Notification
+                        #[cfg(target_os = "windows")]
                         if settings_snap.windows_toast_notifications {
                             let (title, btn_folder, btn_file) = if settings_snap.language == "ru" {
                                 ("Загрузка завершена", "Открыть папку", "Открыть файл")
@@ -8164,9 +8227,12 @@ impl TorrentEngine {
                         .map(|j| j.save_path.as_str())
                         .filter(|p| !p.trim().is_empty())
                         .unwrap_or(settings.download_dir.as_str());
+                    #[cfg(target_os = "windows")]
                     if !target_folder.trim().is_empty() {
                         let _ = open::that(target_folder);
                     }
+                    #[cfg(not(target_os = "windows"))]
+                    let _ = target_folder;
                     self.log("info", "All downloads completed: opened target folder");
                 }
                 "sleep" => {
@@ -8861,7 +8927,7 @@ pub(crate) fn build_session_options(
     let decrypted_proxy_pass = if settings.proxy_password_enc.is_empty() {
         String::new()
     } else {
-        storage::dpapi_decrypt(&settings.proxy_password_enc)
+        storage::unprotect_secret(&settings.proxy_password_enc)
             .unwrap_or_else(|_| settings.proxy_password_enc.clone())
     };
     let proxy_url = network_guard::build_librqbit_proxy_url(settings, &decrypted_proxy_pass);
@@ -9705,6 +9771,7 @@ fn strip_version_prefix(raw: &str) -> String {
     raw.trim().trim_start_matches(['v', 'V']).to_string()
 }
 
+#[cfg(target_os = "windows")]
 fn format_speed(bps: u64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = 1024.0 * 1024.0;
@@ -9814,6 +9881,7 @@ fn normalize_widget_size(raw: &str) -> &'static str {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn format_widget_eta(secs: u64) -> String {
     if secs >= 86_400 {
         let d = secs / 86_400;
@@ -9832,6 +9900,7 @@ fn format_widget_eta(secs: u64) -> String {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn format_disk_io(read_bps: u64, write_bps: u64) -> String {
     format!("{} / {}", format_speed(read_bps), format_speed(write_bps))
 }
@@ -10154,7 +10223,7 @@ pub(crate) fn parse_encryption_mode(raw: &str) -> EncryptionMode {
     }
 }
 
-pub(crate) fn normalize_add_default_settings(settings: &mut AppSettings) {
+pub fn normalize_add_default_settings(settings: &mut AppSettings) {
     settings.encryption_mode = normalize_encryption_mode(&settings.encryption_mode).to_string();
     settings.write_cache_mib = settings.write_cache_mib.clamp(0, 512);
     settings.floating_widget_size =

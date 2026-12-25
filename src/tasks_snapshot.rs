@@ -2,14 +2,18 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Write};
+#[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::time::Duration;
 
 use anyhow::Context;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Foundation::GetLastError;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
@@ -588,6 +592,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+#[cfg(target_os = "windows")]
 fn path_to_wide(path: &Path) -> Vec<u16> {
     path.as_os_str()
         .encode_wide()
@@ -613,33 +618,49 @@ fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         return Err(err).with_context(|| format!("failed to write {}", tmp.display()));
     }
 
-    let src_w = path_to_wide(&tmp);
-    let dst_w = path_to_wide(path);
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    let delays_ms = [0u64, 30, 60, 120, 240, 480];
-    let mut last_err = 0u32;
+    #[cfg(target_os = "windows")]
+    {
+        let src_w = path_to_wide(&tmp);
+        let dst_w = path_to_wide(path);
+        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        let delays_ms = [0u64, 30, 60, 120, 240, 480];
+        let mut last_err = 0u32;
 
-    for delay in delays_ms {
-        if delay > 0 {
-            std::thread::sleep(Duration::from_millis(delay));
+        for delay in delays_ms {
+            if delay > 0 {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+            if ok != 0 {
+                return Ok(());
+            }
+            last_err = unsafe { GetLastError() };
+            if last_err != 5 && last_err != 32 && last_err != 33 {
+                break;
+            }
         }
-        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
-        if ok != 0 {
-            return Ok(());
-        }
-        last_err = unsafe { GetLastError() };
-        if last_err != 5 && last_err != 32 && last_err != 33 {
-            break;
-        }
+
+        let _ = fs::remove_file(&tmp);
+        anyhow::bail!(
+            "MoveFileExW failed ({} -> {}): win32 error {}",
+            tmp.display(),
+            path.display(),
+            last_err
+        );
     }
 
-    let _ = fs::remove_file(&tmp);
-    anyhow::bail!(
-        "MoveFileExW failed ({} -> {}): win32 error {}",
-        tmp.display(),
-        path.display(),
-        last_err
-    );
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Err(err) = fs::rename(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            anyhow::bail!(
+                "Failed to rename {} -> {}: {err}",
+                tmp.display(),
+                path.display()
+            );
+        }
+        Ok(())
+    }
 }
 
 /// Writes a task snapshot archive atomically to `dest_path` and returns export metrics.

@@ -1393,6 +1393,60 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PairedDevice {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub last_used_at: i64,
+    pub token_hash: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PairedDeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub last_used_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RemotePcProfile {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    pub host_name: String,
+    pub lan_ip: String,
+    pub web_port: u16,
+    pub instance_id: String,
+    pub method: String,
+    pub token_enc: String,
+    pub pin_enc: String,
+    pub username: String,
+    pub password_enc: String,
+    pub has_token: bool,
+    pub has_pin: bool,
+    pub has_password: bool,
+    pub created_at: i64,
+    pub last_connected_at: i64,
+}
+
+impl RemotePcProfile {
+    pub fn redacted_for_ui(&self) -> Self {
+        let mut copy = self.clone();
+        copy.has_token = !self.token_enc.is_empty() || self.has_token;
+        copy.has_pin = !self.pin_enc.is_empty() || self.has_pin;
+        copy.has_password = !self.password_enc.is_empty() || self.has_password;
+        copy.token_enc.clear();
+        copy.pin_enc.clear();
+        copy.password_enc.clear();
+        copy
+    }
+}
+
 /// Convert `#RRGGBB` into Win32 `COLORREF` (`0x00BBGGRR`).
 pub fn parse_hex_colorref(hex: &str) -> Option<u32> {
     let s = hex.trim().strip_prefix('#')?;

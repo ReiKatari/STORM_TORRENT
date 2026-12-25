@@ -1,6 +1,8 @@
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
+#[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
+#[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -12,17 +14,22 @@ use anyhow::{anyhow, Context, Result};
 use chrono::{Datelike, Local, Timelike};
 use regex::RegexBuilder;
 use sysinfo::{Pid, System};
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Foundation::{GetLastError, HWND, RECT};
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessIoCounters, BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW,
     IO_COUNTERS,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
     IsWindowVisible,
@@ -43,6 +50,7 @@ const RATIO_CHECK_MIN_BYTES: u64 = 10 * 1024 * 1024;
 static RSS_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(target_os = "windows")]
 const DETACHED_LOW_PRIO_FLAGS: u32 = CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
 const COPY_BUF_SIZE: usize = 64 * 1024;
 const GIB_BYTES: u64 = 1024 * 1024 * 1024;
@@ -102,6 +110,7 @@ pub fn detect_game_mode(settings: &AppSettings, sys: &System) -> GameModeCheck {
     GameModeCheck::default()
 }
 
+#[cfg(target_os = "windows")]
 fn detect_fullscreen_foreground(sys: &System, own_pid: u32) -> Option<String> {
     let hwnd: HWND = unsafe { GetForegroundWindow() };
     if hwnd.is_null() {
@@ -169,6 +178,13 @@ fn detect_fullscreen_foreground(sys: &System, own_pid: u32) -> Option<String> {
     Some(format!("fullscreen:{label}"))
 }
 
+#[cfg(not(target_os = "windows"))]
+fn detect_fullscreen_foreground(_sys: &System, _own_pid: u32) -> Option<String> {
+    let _ = Pid::from_u32(0);
+    None
+}
+
+#[cfg(target_os = "windows")]
 fn is_ignored_shell_class(class_name: &str) -> bool {
     matches!(
         class_name,
@@ -176,6 +192,7 @@ fn is_ignored_shell_class(class_name: &str) -> bool {
     )
 }
 
+#[cfg(target_os = "windows")]
 fn read_window_class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
     let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
@@ -185,6 +202,7 @@ fn read_window_class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..len as usize])
 }
 
+#[cfg(target_os = "windows")]
 fn read_window_title(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
     let len = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
@@ -311,6 +329,7 @@ impl ProcessIoSampler {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn read_process_io_counters() -> Option<(u64, u64)> {
     let mut io: IO_COUNTERS = unsafe { std::mem::zeroed() };
     let ok = unsafe { GetProcessIoCounters(GetCurrentProcess(), &mut io) };
@@ -319,6 +338,21 @@ fn read_process_io_counters() -> Option<(u64, u64)> {
     } else {
         None
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_process_io_counters() -> Option<(u64, u64)> {
+    let raw = fs::read_to_string("/proc/self/io").ok()?;
+    let mut r = 0u64;
+    let mut w = 0u64;
+    for line in raw.lines() {
+        if let Some(val) = line.strip_prefix("read_bytes:") {
+            r = val.trim().parse::<u64>().unwrap_or(0);
+        } else if let Some(val) = line.strip_prefix("write_bytes:") {
+            w = val.trim().parse::<u64>().unwrap_or(0);
+        }
+    }
+    Some((r, w))
 }
 
 /// Check whether free disk space at `path` is below `min_gb` GiB.
@@ -831,11 +865,11 @@ fn extract_7z_archive(archive_path: &Path) -> Result<()> {
     let seven_zip = find_7z_executable()
         .ok_or_else(|| anyhow!("7z.exe not found for {}", archive_path.display()))?;
 
-    let list_output = Command::new(&seven_zip)
-        .arg("l")
-        .arg("-slt")
-        .arg(archive_path)
-        .creation_flags(DETACHED_LOW_PRIO_FLAGS)
+    let mut list_cmd = Command::new(&seven_zip);
+    list_cmd.arg("l").arg("-slt").arg(archive_path);
+    #[cfg(target_os = "windows")]
+    list_cmd.creation_flags(DETACHED_LOW_PRIO_FLAGS);
+    let list_output = list_cmd
         .output()
         .with_context(|| format!("Failed to inspect 7z archive {}", archive_path.display()))?;
 
@@ -862,13 +896,16 @@ fn extract_7z_archive(archive_path: &Path) -> Result<()> {
     fs::create_dir_all(&dest_dir)?;
 
     let out_arg = format!("-o{}", dest_dir.display());
-    let output = Command::new(&seven_zip)
+    let mut ext_cmd = Command::new(&seven_zip);
+    ext_cmd
         .arg("x")
         .arg(archive_path)
         .arg(&out_arg)
         .arg("-y")
-        .arg("-snl")
-        .creation_flags(DETACHED_LOW_PRIO_FLAGS)
+        .arg("-snl");
+    #[cfg(target_os = "windows")]
+    ext_cmd.creation_flags(DETACHED_LOW_PRIO_FLAGS);
+    let output = ext_cmd
         .output()
         .with_context(|| format!("Failed to launch 7z for {}", archive_path.display()))?;
 
@@ -1082,9 +1119,11 @@ pub fn run_post_download_command(
         tags,
     )?;
 
-    let mut child = Command::new(&program)
-        .args(&args)
-        .creation_flags(DETACHED_LOW_PRIO_FLAGS)
+    let mut cmd = Command::new(&program);
+    cmd.args(&args);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(DETACHED_LOW_PRIO_FLAGS);
+    let mut child = cmd
         .spawn()
         .with_context(|| format!("Failed to spawn post-download command: {program}"))?;
 
@@ -1178,6 +1217,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+#[cfg(target_os = "windows")]
 fn path_to_wide(path: &Path) -> Vec<u16> {
     path.as_os_str()
         .encode_wide()
@@ -1199,32 +1239,48 @@ fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         f.sync_all()?;
     }
 
-    let src_w = path_to_wide(&tmp_path);
-    let dst_w = path_to_wide(path);
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    let delays_ms = [0u64, 30, 60, 120, 240, 480];
-    let mut last_err = 0u32;
+    #[cfg(target_os = "windows")]
+    {
+        let src_w = path_to_wide(&tmp_path);
+        let dst_w = path_to_wide(path);
+        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        let delays_ms = [0u64, 30, 60, 120, 240, 480];
+        let mut last_err = 0u32;
 
-    for delay in delays_ms {
-        if delay > 0 {
-            std::thread::sleep(Duration::from_millis(delay));
+        for delay in delays_ms {
+            if delay > 0 {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+            if ok != 0 {
+                return Ok(());
+            }
+            last_err = unsafe { GetLastError() };
+            if last_err != 5 && last_err != 32 && last_err != 33 {
+                break;
+            }
         }
-        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
-        if ok != 0 {
-            return Ok(());
-        }
-        last_err = unsafe { GetLastError() };
-        if last_err != 5 && last_err != 32 && last_err != 33 {
-            break;
-        }
+
+        let _ = fs::remove_file(&tmp_path);
+        Err(anyhow!(
+            "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+            tmp_path.display(),
+            path.display()
+        ))
     }
 
-    let _ = fs::remove_file(&tmp_path);
-    Err(anyhow!(
-        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
-        tmp_path.display(),
-        path.display()
-    ))
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(anyhow!(
+                "Failed to rename {} -> {}: {err}",
+                tmp_path.display(),
+                path.display()
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Load the RSS store from `app_data_dir()/rss.json`, returning defaults on error.

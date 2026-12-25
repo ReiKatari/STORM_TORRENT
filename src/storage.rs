@@ -1,11 +1,16 @@
 use std::collections::HashSet;
+#[cfg(target_os = "windows")]
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Write;
+#[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
+#[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::process::Command;
+#[cfg(target_os = "windows")]
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -15,33 +20,74 @@ use base64::Engine;
 use chrono::Local;
 use qrcode::render::svg;
 use qrcode::QrCode;
+use rand::Rng;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, LocalFree,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Power::{
     SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
     REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::Shell::{
     SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellExecuteW,
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-use crate::models::{AppSettings, EngineMetaStore};
+use crate::models::{AppSettings, EngineMetaStore, PairedDevice, RemotePcProfile};
+
+#[derive(Debug, Clone)]
+struct AndroidPaths {
+    data_dir: PathBuf,
+    private_dir: PathBuf,
+    #[allow(dead_code)]
+    os_lang: String,
+}
+
+static ANDROID_PATHS: OnceLock<AndroidPaths> = OnceLock::new();
+static INSTANCE_ID_CACHE: OnceLock<String> = OnceLock::new();
+
+#[allow(dead_code)]
+pub fn set_android_paths(data_dir: PathBuf, private_dir: PathBuf, os_lang: String) {
+    let _ = fs::create_dir_all(&data_dir);
+    let _ = fs::create_dir_all(&private_dir);
+    let _ = ANDROID_PATHS.set(AndroidPaths {
+        data_dir,
+        private_dir,
+        os_lang: normalize_language_code(&os_lang),
+    });
+}
+
+#[allow(dead_code)]
+pub fn private_data_dir() -> PathBuf {
+    if let Some(paths) = ANDROID_PATHS.get() {
+        let _ = fs::create_dir_all(&paths.private_dir);
+        return paths.private_dir.clone();
+    }
+    app_data_dir()
+}
 
 static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -62,26 +108,56 @@ fn portable_data_dir() -> Option<PathBuf> {
 pub fn app_data_dir() -> PathBuf {
     #[cfg(test)]
     {
+        if let Some(paths) = ANDROID_PATHS.get() {
+            let _ = fs::create_dir_all(&paths.data_dir);
+            return paths.data_dir.clone();
+        }
         let dir = std::env::temp_dir().join(format!("storm_torrent_test_{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         return dir;
     }
     #[cfg(not(test))]
     {
-        let dir = if let Some(portable) = portable_data_dir() {
-            portable
-        } else {
-            std::env::var_os("APPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("STORM TORRENT")
-        };
-        let _ = fs::create_dir_all(&dir);
-        dir
+        if let Some(paths) = ANDROID_PATHS.get() {
+            let _ = fs::create_dir_all(&paths.data_dir);
+            return paths.data_dir.clone();
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let dir = if let Some(portable) = portable_data_dir() {
+                portable
+            } else {
+                std::env::var_os("APPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("STORM TORRENT")
+            };
+            let _ = fs::create_dir_all(&dir);
+            dir
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let dir = if let Some(portable) = portable_data_dir() {
+                portable
+            } else {
+                std::env::var_os("XDG_DATA_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("HOME")
+                            .map(|h| PathBuf::from(h).join(".local").join("share"))
+                    })
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("STORM TORRENT")
+            };
+            let _ = fs::create_dir_all(&dir);
+            dir
+        }
     }
 }
 
+#[allow(dead_code)]
 pub fn webview_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
     let dir = if let Some(portable) = portable_data_dir() {
         portable.join("WebView2")
     } else {
@@ -90,6 +166,8 @@ pub fn webview_data_dir() -> PathBuf {
             .map(|p| p.join("STORM TORRENT").join("WebView2"))
             .unwrap_or_else(|| app_data_dir().join("WebView2"))
     };
+    #[cfg(not(target_os = "windows"))]
+    let dir = app_data_dir().join("WebView2");
     let _ = fs::create_dir_all(&dir);
     dir
 }
@@ -101,19 +179,35 @@ pub fn updates_dir() -> PathBuf {
 }
 
 pub fn default_download_dir() -> PathBuf {
-    let base = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let drive = std::env::var_os("HOMEDRIVE")?;
-            let path = std::env::var_os("HOMEPATH")?;
-            let mut full = PathBuf::from(drive);
-            full.push(path);
-            Some(full)
-        })
-        .unwrap_or_else(|| app_data_dir());
-    let dir = base.join("Downloads").join("STORM TORRENT");
-    let _ = fs::create_dir_all(&dir);
-    dir
+    if let Some(paths) = ANDROID_PATHS.get() {
+        let dir = paths.data_dir.join("Downloads");
+        let _ = fs::create_dir_all(&dir);
+        return dir;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .or_else(|| {
+                let drive = std::env::var_os("HOMEDRIVE")?;
+                let path = std::env::var_os("HOMEPATH")?;
+                let mut full = PathBuf::from(drive);
+                full.push(path);
+                Some(full)
+            })
+            .unwrap_or_else(app_data_dir);
+        let dir = base.join("Downloads").join("STORM TORRENT");
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let dir = std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join("Downloads").join("STORM TORRENT"))
+            .unwrap_or_else(|| app_data_dir().join("Downloads"));
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
 }
 
 pub fn normalize_language_code(s: &str) -> String {
@@ -147,28 +241,41 @@ pub fn normalize_language_code(s: &str) -> String {
 }
 
 pub fn detect_os_language() -> String {
-    let lang_id = unsafe { GetUserDefaultUILanguage() };
-    let primary = lang_id & 0x03FF;
-    match primary {
-        0x07 => "de",
-        0x09 => "en",
-        0x0A => "es",
-        0x0C => "fr",
-        0x10 => "it",
-        0x16 => "pt-BR",
-        0x2A => "vi",
-        0x23 => "be",
-        0x19 => "ru",
-        0x22 => "uk",
-        0x20 => "ur",
-        0x01 => "ar",
-        0x39 => "hi",
-        0x45 => "bn",
-        0x11 => "ja",
-        0x04 => "zh",
-        _ => "en",
+    #[cfg(target_os = "windows")]
+    {
+        let lang_id = unsafe { GetUserDefaultUILanguage() };
+        let primary = lang_id & 0x03FF;
+        match primary {
+            0x07 => "de",
+            0x09 => "en",
+            0x0A => "es",
+            0x0C => "fr",
+            0x10 => "it",
+            0x16 => "pt-BR",
+            0x2A => "vi",
+            0x23 => "be",
+            0x19 => "ru",
+            0x22 => "uk",
+            0x20 => "ur",
+            0x01 => "ar",
+            0x39 => "hi",
+            0x45 => "bn",
+            0x11 => "ja",
+            0x04 => "zh",
+            _ => "en",
+        }
+        .to_string()
     }
-    .to_string()
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(paths) = ANDROID_PATHS.get() {
+            return normalize_language_code(&paths.os_lang);
+        }
+        if let Ok(lang) = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")) {
+            return normalize_language_code(&lang);
+        }
+        "en".to_string()
+    }
 }
 
 fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -177,6 +284,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+#[cfg(target_os = "windows")]
 fn path_to_wide(path: &Path) -> Vec<u16> {
     path.as_os_str()
         .encode_wide()
@@ -184,6 +292,7 @@ fn path_to_wide(path: &Path) -> Vec<u16> {
         .collect()
 }
 
+#[cfg(target_os = "windows")]
 fn str_to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s)
         .encode_wide()
@@ -209,14 +318,14 @@ pub fn save_meta_store(meta: &EngineMetaStore) -> Result<(), String> {
 
 fn decrypt_settings_secrets(settings: &mut AppSettings) {
     if !settings.web_password.is_empty() {
-        settings.web_password = dpapi_decrypt(&settings.web_password).unwrap_or_default();
+        settings.web_password = unprotect_secret(&settings.web_password).unwrap_or_default();
     }
     if !settings.web_pin.is_empty() {
-        settings.web_pin = dpapi_decrypt(&settings.web_pin).unwrap_or_default();
+        settings.web_pin = unprotect_secret(&settings.web_pin).unwrap_or_default();
     }
     if !settings.proxy_password_enc.is_empty() {
         settings.proxy_password_enc =
-            dpapi_decrypt(&settings.proxy_password_enc).unwrap_or_default();
+            unprotect_secret(&settings.proxy_password_enc).unwrap_or_default();
     }
     settings.web_password_set = !settings.web_password.is_empty();
     settings.web_pin_set = !settings.web_pin.is_empty();
@@ -226,13 +335,13 @@ fn decrypt_settings_secrets(settings: &mut AppSettings) {
 fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, String> {
     let mut persisted = settings.clone();
     if !persisted.web_password.is_empty() {
-        persisted.web_password = dpapi_encrypt(&persisted.web_password)?;
+        persisted.web_password = protect_secret(&persisted.web_password)?;
     }
     if !persisted.web_pin.is_empty() {
-        persisted.web_pin = dpapi_encrypt(&persisted.web_pin)?;
+        persisted.web_pin = protect_secret(&persisted.web_pin)?;
     }
     if !persisted.proxy_password_enc.is_empty() {
-        persisted.proxy_password_enc = dpapi_encrypt(&persisted.proxy_password_enc)?;
+        persisted.proxy_password_enc = protect_secret(&persisted.proxy_password_enc)?;
     }
     persisted.web_password_set = !settings.web_password.is_empty();
     persisted.web_pin_set = !settings.web_pin.is_empty();
@@ -277,6 +386,12 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     let mut def = AppSettings::default();
     def.language = detect_os_language();
     def.download_dir = default_download_dir().to_string_lossy().to_string();
+    #[cfg(target_os = "android")]
+    {
+        def.write_cache_mib = 16;
+        def.max_peers_per_torrent = 64;
+        def.encryption_mode = "prefer".to_string();
+    }
     if !existed_corrupt {
         let _ = write_json_atomic(&path, &def);
         let _ = write_json_atomic(&bak, &def);
@@ -432,32 +547,292 @@ pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn replace_file_atomic(tmp: &Path, dst: &Path) -> Result<(), String> {
-    let src_w = path_to_wide(tmp);
-    let dst_w = path_to_wide(dst);
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    let delays_ms = [0u64, 30, 60, 120, 240, 480];
-    let mut last_err = 0u32;
+    #[cfg(target_os = "windows")]
+    {
+        let src_w = path_to_wide(tmp);
+        let dst_w = path_to_wide(dst);
+        let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+        let delays_ms = [0u64, 30, 60, 120, 240, 480];
+        let mut last_err = 0u32;
 
-    for delay in delays_ms {
-        if delay > 0 {
-            std::thread::sleep(Duration::from_millis(delay));
+        for delay in delays_ms {
+            if delay > 0 {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+            if ok != 0 {
+                return Ok(());
+            }
+            last_err = unsafe { GetLastError() };
+            if last_err != 5 && last_err != 32 && last_err != 33 {
+                break;
+            }
         }
-        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
-        if ok != 0 {
-            return Ok(());
-        }
-        last_err = unsafe { GetLastError() };
-        if last_err != 5 && last_err != 32 && last_err != 33 {
-            break;
-        }
+        Err(format!(
+            "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+            tmp.display(),
+            dst.display()
+        ))
     }
-    Err(format!(
-        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
-        tmp.display(),
-        dst.display()
-    ))
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(tmp, dst).map_err(|e| {
+            format!(
+                "Failed to rename {} -> {}: {e}",
+                tmp.display(),
+                dst.display()
+            )
+        })
+    }
 }
 
+fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut k_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = crate::updater::sha256_bytes(key);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k_block[i];
+        opad[i] ^= k_block[i];
+    }
+
+    let mut inner = crate::updater::Sha256::new();
+    inner.update(&ipad);
+    inner.update(data);
+    let inner_digest = inner.finalize();
+
+    let mut outer = crate::updater::Sha256::new();
+    outer.update(&opad);
+    outer.update(&inner_digest);
+    outer.finalize()
+}
+
+fn derive_subkey(master: &[u8; 32], label: &[u8]) -> [u8; 32] {
+    let mut h = crate::updater::Sha256::new();
+    h.update(label);
+    h.update(master);
+    h.finalize()
+}
+
+fn apply_sha256_ctr(enc_key: &[u8; 32], nonce: &[u8; 16], input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut counter: u32 = 0;
+    for chunk in input.chunks(32) {
+        let mut h = crate::updater::Sha256::new();
+        h.update(enc_key);
+        h.update(nonce);
+        h.update(&counter.to_be_bytes());
+        let stream = h.finalize();
+        for (i, &b) in chunk.iter().enumerate() {
+            out.push(b ^ stream[i]);
+        }
+        counter = counter.wrapping_add(1);
+    }
+    out
+}
+
+pub fn seal_with_key(key: &[u8; 32], plaintext: &str) -> Result<String, String> {
+    if plaintext.is_empty() {
+        return Ok(String::new());
+    }
+    let enc_key = derive_subkey(key, b"storm-secret-enc-v1");
+    let mac_key = derive_subkey(key, b"storm-secret-mac-v1");
+    let mut nonce = [0u8; 16];
+    rand::rng().fill(&mut nonce);
+
+    let ciphertext = apply_sha256_ctr(&enc_key, &nonce, plaintext.as_bytes());
+    let mut payload = Vec::with_capacity(16 + ciphertext.len() + 32);
+    payload.extend_from_slice(&nonce);
+    payload.extend_from_slice(&ciphertext);
+    let tag = hmac_sha256(&mac_key, &payload);
+    payload.extend_from_slice(&tag);
+    Ok(format!("v1:{}", B64.encode(payload)))
+}
+
+pub fn open_with_key(key: &[u8; 32], encoded: &str) -> Result<String, String> {
+    let trimmed = encoded.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let b64_part = trimmed
+        .strip_prefix("v1:")
+        .ok_or_else(|| "Unsupported secret format".to_string())?;
+    let raw = B64
+        .decode(b64_part)
+        .map_err(|e| format!("Base64 decode failed: {e}"))?;
+    if raw.len() < 48 {
+        return Err("Ciphertext too short".to_string());
+    }
+
+    let enc_key = derive_subkey(key, b"storm-secret-enc-v1");
+    let mac_key = derive_subkey(key, b"storm-secret-mac-v1");
+    let body_len = raw.len() - 32;
+    let body = &raw[..body_len];
+    let tag = &raw[body_len..];
+    let expected_tag = hmac_sha256(&mac_key, body);
+    if !ct_eq_bytes(tag, &expected_tag) {
+        return Err("HMAC verification failed".to_string());
+    }
+
+    let mut nonce = [0u8; 16];
+    nonce.copy_from_slice(&body[..16]);
+    let plaintext_bytes = apply_sha256_ctr(&enc_key, &nonce, &body[16..]);
+    String::from_utf8(plaintext_bytes).map_err(|e| format!("UTF-8 decode failed: {e}"))
+}
+
+#[allow(dead_code)]
+fn get_or_create_secret_key() -> Result<[u8; 32], String> {
+    static KEY_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = KEY_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let key_path = private_data_dir().join("secret.key");
+    if let Ok(bytes) = fs::read(&key_path) {
+        if bytes.len() == 32 {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&bytes);
+            return Ok(key);
+        }
+    }
+    let mut key = [0u8; 32];
+    rand::rng().fill(&mut key);
+    write_bytes_atomic(&key_path, &key)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(key)
+}
+
+pub fn protect_secret(plaintext: &str) -> Result<String, String> {
+    if plaintext.is_empty() {
+        return Ok(String::new());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        dpapi_encrypt(plaintext)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let key = get_or_create_secret_key()?;
+        seal_with_key(&key, plaintext)
+    }
+}
+
+pub fn unprotect_secret(encoded: &str) -> Result<String, String> {
+    if encoded.is_empty() {
+        return Ok(String::new());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        dpapi_decrypt(encoded)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let key = get_or_create_secret_key()?;
+        open_with_key(&key, encoded)
+    }
+}
+
+pub fn get_or_create_instance_id() -> String {
+    if let Some(cached) = INSTANCE_ID_CACHE.get() {
+        return cached.clone();
+    }
+    let path = app_data_dir().join("instance_id");
+    if let Ok(raw) = fs::read_to_string(&path) {
+        let trimmed = raw.trim().to_string();
+        if !trimmed.is_empty()
+            && trimmed.len() <= 64
+            && trimmed.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        {
+            let _ = INSTANCE_ID_CACHE.set(trimmed.clone());
+            return trimmed;
+        }
+    }
+    let mut bytes = [0u8; 16];
+    rand::rng().fill(&mut bytes);
+    let generated: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let _ = write_bytes_atomic(&path, generated.as_bytes());
+    let _ = INSTANCE_ID_CACHE.set(generated.clone());
+    generated
+}
+
+pub fn load_paired_devices() -> Vec<PairedDevice> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = app_data_dir().join("paired_devices.json");
+    read_and_parse_json::<Vec<PairedDevice>>(&path).unwrap_or_default()
+}
+
+pub fn save_paired_devices(devices: &[PairedDevice]) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = app_data_dir().join("paired_devices.json");
+    write_json_atomic(&path, devices)
+}
+
+pub fn load_remote_pcs() -> Vec<RemotePcProfile> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = app_data_dir().join("remote_pcs.json");
+    let mut list = read_and_parse_json::<Vec<RemotePcProfile>>(&path).unwrap_or_default();
+    for p in &mut list {
+        if !p.token_enc.is_empty() {
+            p.token_enc = unprotect_secret(&p.token_enc).unwrap_or_default();
+        }
+        if !p.pin_enc.is_empty() {
+            p.pin_enc = unprotect_secret(&p.pin_enc).unwrap_or_default();
+        }
+        if !p.password_enc.is_empty() {
+            p.password_enc = unprotect_secret(&p.password_enc).unwrap_or_default();
+        }
+        p.has_token = !p.token_enc.is_empty();
+        p.has_pin = !p.pin_enc.is_empty();
+        p.has_password = !p.password_enc.is_empty();
+    }
+    list
+}
+
+pub fn save_remote_pcs(profiles: &[RemotePcProfile]) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut persisted = Vec::with_capacity(profiles.len());
+    for p in profiles {
+        let mut copy = p.clone();
+        if !copy.token_enc.is_empty() {
+            copy.token_enc = protect_secret(&copy.token_enc)?;
+        }
+        if !copy.pin_enc.is_empty() {
+            copy.pin_enc = protect_secret(&copy.pin_enc)?;
+        }
+        if !copy.password_enc.is_empty() {
+            copy.password_enc = protect_secret(&copy.password_enc)?;
+        }
+        copy.has_token = !p.token_enc.is_empty();
+        copy.has_pin = !p.pin_enc.is_empty();
+        copy.has_password = !p.password_enc.is_empty();
+        persisted.push(copy);
+    }
+    let path = app_data_dir().join("remote_pcs.json");
+    write_json_atomic(&path, &persisted)
+}
+
+#[cfg(target_os = "windows")]
 pub fn dpapi_encrypt(plaintext: &str) -> Result<String, String> {
     if plaintext.is_empty() {
         return Ok(String::new());
@@ -497,6 +872,7 @@ pub fn dpapi_encrypt(plaintext: &str) -> Result<String, String> {
     Ok(encrypted)
 }
 
+#[cfg(target_os = "windows")]
 pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
     if encoded.is_empty() {
         return Ok(String::new());
@@ -539,6 +915,7 @@ pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
     decrypted
 }
 
+#[cfg(target_os = "windows")]
 fn reg_set_sz(subkey: &str, value_name: Option<&str>, data: &str) -> anyhow::Result<()> {
     let subkey_w = str_to_wide(subkey);
     let mut hkey: HKEY = ptr::null_mut();
@@ -584,6 +961,7 @@ fn reg_set_sz(subkey: &str, value_name: Option<&str>, data: &str) -> anyhow::Res
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
 fn reg_query_sz(subkey: &str, value_name: Option<&str>) -> Option<String> {
     let subkey_w = str_to_wide(subkey);
     let mut hkey: HKEY = ptr::null_mut();
@@ -644,6 +1022,7 @@ fn reg_query_sz(subkey: &str, value_name: Option<&str>) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..len]))
 }
 
+#[cfg(target_os = "windows")]
 fn reg_delete_value(subkey: &str, value_name: &str) -> anyhow::Result<()> {
     let subkey_w = str_to_wide(subkey);
     let mut hkey: HKEY = ptr::null_mut();
@@ -678,87 +1057,109 @@ fn reg_delete_value(subkey: &str, value_name: &str) -> anyhow::Result<()> {
 }
 
 pub fn register_file_associations() -> anyhow::Result<()> {
-    let exe = std::env::current_exe()?;
-    let exe_str = exe.to_string_lossy();
-    let icon_value = format!("{exe_str},0");
-    let cmd_value = format!("\"{exe_str}\" \"%1\"");
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe()?;
+        let exe_str = exe.to_string_lossy();
+        let icon_value = format!("{exe_str},0");
+        let cmd_value = format!("\"{exe_str}\" \"%1\"");
 
-    // Register magnet: URI scheme in HKCU\Software\Classes\magnet
-    reg_set_sz(r"Software\Classes\magnet", None, "URL:Magnet Protocol")?;
-    reg_set_sz(r"Software\Classes\magnet", Some("URL Protocol"), "")?;
-    reg_set_sz(r"Software\Classes\magnet\DefaultIcon", None, &icon_value)?;
-    reg_set_sz(r"Software\Classes\magnet\shell\open\command", None, &cmd_value)?;
+        // Register magnet: URI scheme in HKCU\Software\Classes\magnet
+        reg_set_sz(r"Software\Classes\magnet", None, "URL:Magnet Protocol")?;
+        reg_set_sz(r"Software\Classes\magnet", Some("URL Protocol"), "")?;
+        reg_set_sz(r"Software\Classes\magnet\DefaultIcon", None, &icon_value)?;
+        reg_set_sz(r"Software\Classes\magnet\shell\open\command", None, &cmd_value)?;
 
-    // Register .torrent file association in HKCU\Software\Classes
-    let prog_id = "STORMTORRENT.Torrent";
-    reg_set_sz(r"Software\Classes\.torrent", None, prog_id)?;
-    reg_set_sz(
-        &format!(r"Software\Classes\{prog_id}"),
-        None,
-        "STORM TORRENT File",
-    )?;
-    reg_set_sz(
-        &format!(r"Software\Classes\{prog_id}\DefaultIcon"),
-        None,
-        &icon_value,
-    )?;
-    reg_set_sz(
-        &format!(r"Software\Classes\{prog_id}\shell\open\command"),
-        None,
-        &cmd_value,
-    )?;
+        // Register .torrent file association in HKCU\Software\Classes
+        let prog_id = "STORMTORRENT.Torrent";
+        reg_set_sz(r"Software\Classes\.torrent", None, prog_id)?;
+        reg_set_sz(
+            &format!(r"Software\Classes\{prog_id}"),
+            None,
+            "STORM TORRENT File",
+        )?;
+        reg_set_sz(
+            &format!(r"Software\Classes\{prog_id}\DefaultIcon"),
+            None,
+            &icon_value,
+        )?;
+        reg_set_sz(
+            &format!(r"Software\Classes\{prog_id}\shell\open\command"),
+            None,
+            &cmd_value,
+        )?;
 
-    unsafe {
-        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
+        unsafe {
+            SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, ptr::null(), ptr::null());
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(())
+    }
 }
 
 pub fn check_file_associations() -> (bool, bool) {
-    let exe_lower = std::env::current_exe()
-        .ok()
-        .map(|p| p.to_string_lossy().to_lowercase())
-        .unwrap_or_else(|| "storm torrent.exe".to_string());
+    #[cfg(target_os = "windows")]
+    {
+        let exe_lower = std::env::current_exe()
+            .ok()
+            .map(|p| p.to_string_lossy().to_lowercase())
+            .unwrap_or_else(|| "storm torrent.exe".to_string());
 
-    let matches_exe = |cmd: Option<String>| -> bool {
-        let Some(c) = cmd else {
-            return false;
+        let matches_exe = |cmd: Option<String>| -> bool {
+            let Some(c) = cmd else {
+                return false;
+            };
+            let lower = c.to_lowercase();
+            lower.contains(&exe_lower) || lower.contains("storm torrent.exe")
         };
-        let lower = c.to_lowercase();
-        lower.contains(&exe_lower) || lower.contains("storm torrent.exe")
-    };
 
-    let magnet_ok = matches_exe(reg_query_sz(
-        r"Software\Classes\magnet\shell\open\command",
-        None,
-    ));
-
-    let torrent_ok = match reg_query_sz(r"Software\Classes\.torrent", None) {
-        Some(prog_id) if !prog_id.trim().is_empty() => matches_exe(reg_query_sz(
-            &format!(r"Software\Classes\{}\shell\open\command", prog_id.trim()),
+        let magnet_ok = matches_exe(reg_query_sz(
+            r"Software\Classes\magnet\shell\open\command",
             None,
-        )),
-        _ => false,
-    };
+        ));
 
-    (magnet_ok, torrent_ok)
+        let torrent_ok = match reg_query_sz(r"Software\Classes\.torrent", None) {
+            Some(prog_id) if !prog_id.trim().is_empty() => matches_exe(reg_query_sz(
+                &format!(r"Software\Classes\{}\shell\open\command", prog_id.trim()),
+                None,
+            )),
+            _ => false,
+        };
+
+        (magnet_ok, torrent_ok)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        (false, false)
+    }
 }
 
 pub fn set_autostart(enabled: bool, minimized: bool) -> anyhow::Result<()> {
-    let run_key = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    let value_name = "STORM TORRENT";
-    if enabled {
-        let exe = std::env::current_exe()?;
-        let cmd = if minimized {
-            format!("\"{}\" --minimized", exe.to_string_lossy())
+    #[cfg(target_os = "windows")]
+    {
+        let run_key = r"Software\Microsoft\Windows\CurrentVersion\Run";
+        let value_name = "STORM TORRENT";
+        if enabled {
+            let exe = std::env::current_exe()?;
+            let cmd = if minimized {
+                format!("\"{}\" --minimized", exe.to_string_lossy())
+            } else {
+                format!("\"{}\"", exe.to_string_lossy())
+            };
+            reg_set_sz(run_key, Some(value_name), &cmd)?;
         } else {
-            format!("\"{}\"", exe.to_string_lossy())
-        };
-        reg_set_sz(run_key, Some(value_name), &cmd)?;
-    } else {
-        reg_delete_value(run_key, value_name)?;
+            reg_delete_value(run_key, value_name)?;
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (enabled, minimized);
+        Ok(())
+    }
 }
 
 pub fn get_lan_ip() -> Option<String> {
@@ -780,7 +1181,7 @@ pub fn disk_space_info(path: &str) -> (u64, u64) {
     let trimmed = path.trim();
     let mut candidate = if trimmed.is_empty() {
         default_download_dir()
-    } else if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+    } else if cfg!(target_os = "windows") && trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
         PathBuf::from(format!("{trimmed}\\"))
     } else {
         PathBuf::from(trimmed)
@@ -791,24 +1192,55 @@ pub fn disk_space_info(path: &str) -> (u64, u64) {
         }
     }
     if candidate.as_os_str().is_empty() {
+        #[cfg(target_os = "windows")]
         return (0, 0);
+        #[cfg(not(target_os = "windows"))]
+        {
+            candidate = PathBuf::from("/");
+        }
     }
 
-    let wide = path_to_wide(&candidate);
-    let mut free_bytes_available = 0u64;
-    let mut total_bytes = 0u64;
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free_bytes_available,
-            &mut total_bytes,
-            ptr::null_mut(),
-        )
-    };
-    if ok != 0 {
-        (free_bytes_available, total_bytes)
-    } else {
-        (0, 0)
+    #[cfg(target_os = "windows")]
+    {
+        let wide = path_to_wide(&candidate);
+        let mut free_bytes_available = 0u64;
+        let mut total_bytes = 0u64;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free_bytes_available,
+                &mut total_bytes,
+                ptr::null_mut(),
+            )
+        };
+        if ok != 0 {
+            (free_bytes_available, total_bytes)
+        } else {
+            (0, 0)
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c_path) = CString::new(candidate.as_os_str().as_bytes()) else {
+            return (0, 0);
+        };
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut st) };
+        if rc == 0 {
+            let block_size = if st.f_frsize > 0 {
+                st.f_frsize as u64
+            } else {
+                st.f_bsize as u64
+            };
+            let free = (st.f_bavail as u64).saturating_mul(block_size);
+            let total = (st.f_blocks as u64).saturating_mul(block_size);
+            (free, total)
+        } else {
+            (0, 0)
+        }
     }
 }
 
@@ -842,51 +1274,65 @@ pub fn delete_torrent_file_permanently(path: &str) -> anyhow::Result<bool> {
 }
 
 pub fn set_prevent_sleep(prevent: bool) {
-    static SLEEP_TX: OnceLock<std::sync::mpsc::Sender<bool>> = OnceLock::new();
-    let tx = SLEEP_TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<bool>();
-        std::thread::Builder::new()
-            .name("storm-power-state".to_string())
-            .spawn(move || {
-                let mut current: Option<bool> = None;
-                while let Ok(next) = rx.recv() {
-                    if current == Some(next) {
-                        continue;
+    #[cfg(target_os = "windows")]
+    {
+        static SLEEP_TX: OnceLock<std::sync::mpsc::Sender<bool>> = OnceLock::new();
+        let tx = SLEEP_TX.get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<bool>();
+            std::thread::Builder::new()
+                .name("storm-power-state".to_string())
+                .spawn(move || {
+                    let mut current: Option<bool> = None;
+                    while let Ok(next) = rx.recv() {
+                        if current == Some(next) {
+                            continue;
+                        }
+                        current = Some(next);
+                        let flags = if next {
+                            ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+                        } else {
+                            ES_CONTINUOUS
+                        };
+                        unsafe {
+                            SetThreadExecutionState(flags);
+                        }
                     }
-                    current = Some(next);
-                    let flags = if next {
-                        ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-                    } else {
-                        ES_CONTINUOUS
-                    };
-                    unsafe {
-                        SetThreadExecutionState(flags);
-                    }
-                }
-            })
-            .ok();
-        tx
-    });
-    let _ = tx.send(prevent);
+                })
+                .ok();
+            tx
+        });
+        let _ = tx.send(prevent);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = prevent;
+    }
 }
 
 pub fn trigger_power_action(action: &str) -> anyhow::Result<()> {
-    match action.trim().to_ascii_lowercase().as_str() {
-        "sleep" => {
-            Command::new("rundll32.exe")
-                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()?;
-            Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        match action.trim().to_ascii_lowercase().as_str() {
+            "sleep" => {
+                Command::new("rundll32.exe")
+                    .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()?;
+                Ok(())
+            }
+            "shutdown" => {
+                Command::new("shutdown.exe")
+                    .args(["/s", "/t", "30", "/c", "STORM TORRENT"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()?;
+                Ok(())
+            }
+            other => anyhow::bail!("Unsupported power action: {other}"),
         }
-        "shutdown" => {
-            Command::new("shutdown.exe")
-                .args(["/s", "/t", "30", "/c", "STORM TORRENT"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()?;
-            Ok(())
-        }
-        other => anyhow::bail!("Unsupported power action: {other}"),
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        anyhow::bail!("Power action '{action}' is not supported on this platform")
     }
 }
 
@@ -912,6 +1358,7 @@ pub fn free_disk_space(path: &str) -> u64 {
     disk_space_info(path).0
 }
 
+#[cfg(target_os = "windows")]
 fn run_elevated(file: &str, params: &str) -> anyhow::Result<()> {
     let op_w = str_to_wide("runas");
     let file_w = str_to_wide(file);
@@ -934,118 +1381,147 @@ fn run_elevated(file: &str, params: &str) -> anyhow::Result<()> {
 }
 
 pub fn is_long_paths_enabled() -> bool {
-    let subkey_w = str_to_wide(r"SYSTEM\CurrentControlSet\Control\FileSystem");
-    let mut hkey: HKEY = ptr::null_mut();
-    let status = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            subkey_w.as_ptr(),
-            0,
-            KEY_READ,
-            &mut hkey,
-        )
-    };
-    if status != ERROR_SUCCESS && status != 0 {
-        return false;
-    }
+    #[cfg(target_os = "windows")]
+    {
+        let subkey_w = str_to_wide(r"SYSTEM\CurrentControlSet\Control\FileSystem");
+        let mut hkey: HKEY = ptr::null_mut();
+        let status = unsafe {
+            RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                subkey_w.as_ptr(),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+        };
+        if status != ERROR_SUCCESS && status != 0 {
+            return false;
+        }
 
-    let name_w = str_to_wide("LongPathsEnabled");
-    let mut reg_type = 0u32;
-    let mut data: u32 = 0;
-    let mut data_len = std::mem::size_of::<u32>() as u32;
-    let q = unsafe {
-        RegQueryValueExW(
-            hkey,
-            name_w.as_ptr(),
-            ptr::null_mut(),
-            &mut reg_type,
-            (&mut data as *mut u32) as *mut u8,
-            &mut data_len,
-        )
-    };
-    unsafe {
-        RegCloseKey(hkey);
-    }
-    (q == ERROR_SUCCESS || q == 0) && reg_type == REG_DWORD && data == 1
-}
-
-pub fn enable_windows_long_paths() -> anyhow::Result<()> {
-    let subkey = r"SYSTEM\CurrentControlSet\Control\FileSystem";
-    let subkey_w = str_to_wide(subkey);
-    let mut hkey: HKEY = ptr::null_mut();
-    let status = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            subkey_w.as_ptr(),
-            0,
-            KEY_WRITE,
-            &mut hkey,
-        )
-    };
-    if status == ERROR_SUCCESS || status == 0 {
         let name_w = str_to_wide("LongPathsEnabled");
-        let val: u32 = 1;
-        let bytes = val.to_le_bytes();
-        let set_status = unsafe {
-            RegSetValueExW(
+        let mut reg_type = 0u32;
+        let mut data: u32 = 0;
+        let mut data_len = std::mem::size_of::<u32>() as u32;
+        let q = unsafe {
+            RegQueryValueExW(
                 hkey,
                 name_w.as_ptr(),
-                0,
-                REG_DWORD,
-                bytes.as_ptr(),
-                bytes.len() as u32,
+                ptr::null_mut(),
+                &mut reg_type,
+                (&mut data as *mut u32) as *mut u8,
+                &mut data_len,
             )
         };
         unsafe {
             RegCloseKey(hkey);
         }
-        if set_status == ERROR_SUCCESS || set_status == 0 {
-            return Ok(());
-        }
-        if set_status != ERROR_ACCESS_DENIED {
-            anyhow::bail!("RegSetValueExW failed for LongPathsEnabled: win32 {set_status}");
-        }
-    } else if status != ERROR_ACCESS_DENIED {
-        anyhow::bail!("RegOpenKeyExW failed for {subkey}: win32 {status}");
+        (q == ERROR_SUCCESS || q == 0) && reg_type == REG_DWORD && data == 1
     }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
 
-    run_elevated(
-        "reg.exe",
-        r#"add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f"#,
-    )
+pub fn enable_windows_long_paths() -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let subkey = r"SYSTEM\CurrentControlSet\Control\FileSystem";
+        let subkey_w = str_to_wide(subkey);
+        let mut hkey: HKEY = ptr::null_mut();
+        let status = unsafe {
+            RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                subkey_w.as_ptr(),
+                0,
+                KEY_WRITE,
+                &mut hkey,
+            )
+        };
+        if status == ERROR_SUCCESS || status == 0 {
+            let name_w = str_to_wide("LongPathsEnabled");
+            let val: u32 = 1;
+            let bytes = val.to_le_bytes();
+            let set_status = unsafe {
+                RegSetValueExW(
+                    hkey,
+                    name_w.as_ptr(),
+                    0,
+                    REG_DWORD,
+                    bytes.as_ptr(),
+                    bytes.len() as u32,
+                )
+            };
+            unsafe {
+                RegCloseKey(hkey);
+            }
+            if set_status == ERROR_SUCCESS || set_status == 0 {
+                return Ok(());
+            }
+            if set_status != ERROR_ACCESS_DENIED {
+                anyhow::bail!("RegSetValueExW failed for LongPathsEnabled: win32 {set_status}");
+            }
+        } else if status != ERROR_ACCESS_DENIED {
+            anyhow::bail!("RegOpenKeyExW failed for {subkey}: win32 {status}");
+        }
+
+        run_elevated(
+            "reg.exe",
+            r#"add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f"#,
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(())
+    }
 }
 
 pub fn check_firewall_exclusions() -> bool {
-    let output = Command::new("netsh")
-        .args(["advfirewall", "firewall", "show", "rule", "name=STORM TORRENT"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    match output {
-        Ok(out) => out.status.success(),
-        Err(_) => false,
+    #[cfg(target_os = "windows")]
+    {
+        let output = Command::new("netsh")
+            .args(["advfirewall", "firewall", "show", "rule", "name=STORM TORRENT"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        match output {
+            Ok(out) => out.status.success(),
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
     }
 }
 
 pub fn add_firewall_exclusions(listen_port: u16, web_port: u16) -> anyhow::Result<()> {
-    let exe = std::env::current_exe()?;
-    let exe_str = exe.to_string_lossy().replace('\'', "''");
-    let script = format!(
-        concat!(
-            "netsh advfirewall firewall delete rule name='STORM TORRENT' | Out-Null; ",
-            "netsh advfirewall firewall delete rule name='STORM TORRENT BitTorrent TCP/UDP' | Out-Null; ",
-            "netsh advfirewall firewall delete rule name='STORM TORRENT Web Remote' | Out-Null; ",
-            "netsh advfirewall firewall add rule name='STORM TORRENT' dir=in action=allow program='{exe}' enable=yes | Out-Null; ",
-            "netsh advfirewall firewall add rule name='STORM TORRENT' dir=out action=allow program='{exe}' enable=yes | Out-Null; ",
-            "netsh advfirewall firewall add rule name='STORM TORRENT BitTorrent TCP/UDP' dir=in action=allow protocol=TCP localport={lp} enable=yes | Out-Null; ",
-            "netsh advfirewall firewall add rule name='STORM TORRENT BitTorrent TCP/UDP' dir=in action=allow protocol=UDP localport={lp} enable=yes | Out-Null; ",
-            "netsh advfirewall firewall add rule name='STORM TORRENT Web Remote' dir=in action=allow protocol=TCP localport={wp} enable=yes | Out-Null"
-        ),
-        exe = exe_str,
-        lp = listen_port,
-        wp = web_port
-    );
-    let params = format!("-NoProfile -WindowStyle Hidden -Command \"{script}\"");
-    run_elevated("powershell.exe", &params)
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe()?;
+        let exe_str = exe.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            concat!(
+                "netsh advfirewall firewall delete rule name='STORM TORRENT' | Out-Null; ",
+                "netsh advfirewall firewall delete rule name='STORM TORRENT BitTorrent TCP/UDP' | Out-Null; ",
+                "netsh advfirewall firewall delete rule name='STORM TORRENT Web Remote' | Out-Null; ",
+                "netsh advfirewall firewall add rule name='STORM TORRENT' dir=in action=allow program='{exe}' enable=yes | Out-Null; ",
+                "netsh advfirewall firewall add rule name='STORM TORRENT' dir=out action=allow program='{exe}' enable=yes | Out-Null; ",
+                "netsh advfirewall firewall add rule name='STORM TORRENT BitTorrent TCP/UDP' dir=in action=allow protocol=TCP localport={lp} enable=yes | Out-Null; ",
+                "netsh advfirewall firewall add rule name='STORM TORRENT BitTorrent TCP/UDP' dir=in action=allow protocol=UDP localport={lp} enable=yes | Out-Null; ",
+                "netsh advfirewall firewall add rule name='STORM TORRENT Web Remote' dir=in action=allow protocol=TCP localport={wp} enable=yes | Out-Null"
+            ),
+            exe = exe_str,
+            lp = listen_port,
+            wp = web_port
+        );
+        let params = format!("-NoProfile -WindowStyle Hidden -Command \"{script}\"");
+        run_elevated("powershell.exe", &params)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (listen_port, web_port);
+        Ok(())
+    }
 }
 
 pub fn to_long_path(path: &Path) -> PathBuf {
@@ -1415,6 +1891,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
     fn dpapi_round_trip_works() {
         let secret = "s3cr3t-passw0rd-!";
@@ -1423,6 +1900,32 @@ mod tests {
         assert!(!encrypted.is_empty());
         let decrypted = dpapi_decrypt(&encrypted).expect("dpapi decrypt");
         assert_eq!(decrypted, secret);
+    }
+
+    #[test]
+    fn sha256_ctr_hmac_secret_roundtrip_and_tamper_rejection() {
+        let key = [0x42u8; 32];
+        let secret = "bearer-token-32-bytes-and-unicode-пароль";
+        let sealed = seal_with_key(&key, secret).expect("seal");
+        assert!(sealed.starts_with("v1:"));
+        assert!(!sealed.contains("bearer-token"));
+        let opened = open_with_key(&key, &sealed).expect("open");
+        assert_eq!(opened, secret);
+
+        // Wrong key must fail HMAC verification
+        let wrong_key = [0x43u8; 32];
+        assert!(open_with_key(&wrong_key, &sealed).is_err());
+
+        // Tampered payload must fail HMAC verification
+        let mut raw = B64.decode(sealed.strip_prefix("v1:").unwrap()).unwrap();
+        let last = raw.len() - 1;
+        raw[last] ^= 0xFF;
+        let tampered = format!("v1:{}", B64.encode(raw));
+        assert!(open_with_key(&key, &tampered).is_err());
+
+        // Empty string stays empty
+        assert_eq!(seal_with_key(&key, "").unwrap(), "");
+        assert_eq!(open_with_key(&key, "").unwrap(), "");
     }
 
     #[test]
@@ -1468,10 +1971,12 @@ mod tests {
     fn qr_svg_and_free_space_return_valid_values() {
         let svg = generate_qr_svg("http://192.168.1.10:18090");
         assert!(svg.contains("<svg"));
-        let free = free_disk_space("C:\\");
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        let free = free_disk_space(root);
         assert!(free > 0);
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
     fn to_long_path_adds_extended_prefix_over_240_chars() {
         let short = PathBuf::from(r"C:\Downloads\short");
@@ -1505,7 +2010,12 @@ mod tests {
 
     #[test]
     fn disk_free_for_target_path_walks_up_nonexistent_subdirs() {
-        let (free, total) = disk_free_for_target_path(r"C:\nonexistent_storm_parent\eXoWin9X\2.0");
+        let target = if cfg!(windows) {
+            r"C:\nonexistent_storm_parent\eXoWin9X\2.0"
+        } else {
+            "/nonexistent_storm_parent/eXoWin9X/2.0"
+        };
+        let (free, total) = disk_free_for_target_path(target);
         assert!(free > 0);
         assert!(total >= free);
     }
