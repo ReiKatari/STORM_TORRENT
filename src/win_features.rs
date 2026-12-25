@@ -373,6 +373,42 @@ fn widget_menu_labels(lang: &str, paused_all: bool) -> WidgetMenuLabels {
             reset_position: "Сбросить позицию",
             hide: "Скрыть мини-виджет",
         },
+        "be" => WidgetMenuLabels {
+            restore: "Паказаць STORM TORRENT",
+            toggle_pause: if paused_all {
+                "Аднавіць усе"
+            } else {
+                "Паўза / Аднавіць усе"
+            },
+            size_menu: "Памер",
+            size_compact: "Кампактны",
+            size_standard: "Стандартны",
+            size_expanded: "Пашыраны",
+            opacity_menu: "Празрыстасць",
+            always_on_top: "Паверх усіх вокнаў",
+            show_graph: "Паказаць графік",
+            show_top_torrent: "Паказаць галоўны торэнт",
+            reset_position: "Скінуць пазіцыю",
+            hide: "Схаваць міні-віджэт",
+        },
+        "uk" => WidgetMenuLabels {
+            restore: "Показати STORM TORRENT",
+            toggle_pause: if paused_all {
+                "Відновити всі"
+            } else {
+                "Пауза / Відновити всі"
+            },
+            size_menu: "Розмір",
+            size_compact: "Компактний",
+            size_standard: "Стандартний",
+            size_expanded: "Розширений",
+            opacity_menu: "Прозорість",
+            always_on_top: "Поверх усіх вікон",
+            show_graph: "Показати графік",
+            show_top_torrent: "Показати головний торент",
+            reset_position: "Скинути позицію",
+            hide: "Приховати міні-віджет",
+        },
         "de" => WidgetMenuLabels {
             restore: "STORM TORRENT anzeigen",
             toggle_pause: if paused_all {
@@ -445,7 +481,7 @@ fn widget_menu_labels(lang: &str, paused_all: bool) -> WidgetMenuLabels {
             reset_position: "Ripristina posizione",
             hide: "Nascondi mini-widget",
         },
-        "pt" => WidgetMenuLabels {
+        "pt" | "pt-BR" => WidgetMenuLabels {
             restore: "Mostrar STORM TORRENT",
             toggle_pause: if paused_all {
                 "Retomar tudo"
@@ -463,23 +499,95 @@ fn widget_menu_labels(lang: &str, paused_all: bool) -> WidgetMenuLabels {
             reset_position: "Redefinir posição",
             hide: "Ocultar mini-widget",
         },
-        "zh" => WidgetMenuLabels {
-            restore: "显示 STORM TORRENT",
+        "vi" => WidgetMenuLabels {
+            restore: "Hiện STORM TORRENT",
             toggle_pause: if paused_all {
-                "全部恢复"
+                "Tiếp tục tất cả"
             } else {
-                "全部暂停 / 恢复"
+                "Tạm dừng / Tiếp tục tất cả"
             },
-            size_menu: "大小",
-            size_compact: "紧凑",
-            size_standard: "标准",
-            size_expanded: "扩展",
-            opacity_menu: "透明度",
-            always_on_top: "总在最前",
-            show_graph: "显示速率图",
-            show_top_torrent: "显示主任务",
-            reset_position: "重置位置",
-            hide: "隐藏迷你浮窗",
+            size_menu: "Kích thước",
+            size_compact: "Thu gọn",
+            size_standard: "Tiêu chuẩn",
+            size_expanded: "Mở rộng",
+            opacity_menu: "Độ mờ",
+            always_on_top: "Luôn ở trên cùng",
+            show_graph: "Hiện biểu đồ",
+            show_top_torrent: "Hiện torrent chính",
+            reset_position: "Đặt lại vị trí",
+            hide: "Ẩn tiện ích thu gọn",
+        },
+        "ar" => WidgetMenuLabels {
+            restore: "إظهار STORM TORRENT",
+            toggle_pause: if paused_all {
+                "استئناف الكل"
+            } else {
+                "إيقاف / استئناف الكل"
+            },
+            size_menu: "الحجم",
+            size_compact: "مضغوط",
+            size_standard: "قياسي",
+            size_expanded: "موسع",
+            opacity_menu: "الشفافية",
+            always_on_top: "دائما في المقدمة",
+            show_graph: "إظهار الرسم البياني",
+            show_top_torrent: "إظهار التورنت الرئيسي",
+            reset_position: "إعادة ضبط الموضع",
+            hide: "إخفاء الأداة المصغرة",
+        },
+        "ur" => WidgetMenuLabels {
+            restore: "STORM TORRENT دکھائیں",
+            toggle_pause: if paused_all {
+                "سب جاری رکھیں"
+            } else {
+                "سب روکیں / جاری رکھیں"
+            },
+            size_menu: "سائز",
+            size_compact: "مختصر",
+            size_standard: "معیاری",
+            size_expanded: "وسیع",
+            opacity_menu: "شفافیت",
+            always_on_top: "ہمیشہ اوپر",
+            show_graph: "گراف دکھائیں",
+            show_top_torrent: "اہم ٹورنٹ دکھائیں",
+            reset_position: "مقام ری سیٹ کریں",
+            hide: "منی ویجیٹ چھپائیں",
+        },
+        "hi" => WidgetMenuLabels {
+            restore: "STORM TORRENT दिखाएं",
+            toggle_pause: if paused_all {
+                "सभी फिर शुरू करें"
+            } else {
+                "सभी रोकें / फिर शुरू करें"
+            },
+            size_menu: "आकार",
+            size_compact: "कॉम्पैक्ट",
+            size_standard: "मानक",
+            size_expanded: "विस्तारित",
+            opacity_menu: "पारदर्शिता",
+            always_on_top: "हमेशा सबसे ऊपर",
+            show_graph: "ग्राफ दिखाएं",
+            show_top_torrent: "मुख्य टोरेंट दिखाएं",
+            reset_position: "स्थिति रीसेट करें",
+            hide: "मिनी-विजेट छिपाएं",
+        },
+        "bn" => WidgetMenuLabels {
+            restore: "STORM TORRENT দেখান",
+            toggle_pause: if paused_all {
+                "সব পুনরায় শুরু করুন"
+            } else {
+                "সব বিরতি / শুরু করুন"
+            },
+            size_menu: "আকার",
+            size_compact: "সংক্ষিপ্ত",
+            size_standard: "সাধারণ",
+            size_expanded: "বিস্তৃত",
+            opacity_menu: "স্বচ্ছতা",
+            always_on_top: "সবসময় উপরে",
+            show_graph: "গ্রাফ দেখান",
+            show_top_torrent: "প্রধান টরেন্ট দেখান",
+            reset_position: "অবস্থান রিসেট করুন",
+            hide: "মিনি-উইজেট লুকান",
         },
         "ja" => WidgetMenuLabels {
             restore: "STORM TORRENT を表示",
@@ -499,41 +607,23 @@ fn widget_menu_labels(lang: &str, paused_all: bool) -> WidgetMenuLabels {
             reset_position: "位置をリセット",
             hide: "ミニウィジェットを隠す",
         },
-        "ko" => WidgetMenuLabels {
-            restore: "STORM TORRENT 표시",
+        "zh" => WidgetMenuLabels {
+            restore: "显示 STORM TORRENT",
             toggle_pause: if paused_all {
-                "모두 재개"
+                "全部恢复"
             } else {
-                "모두 일시 정지 / 재개"
+                "全部暂停 / 恢复"
             },
-            size_menu: "크기",
-            size_compact: "컴팩트",
-            size_standard: "표준",
-            size_expanded: "확장",
-            opacity_menu: "투명도",
-            always_on_top: "항상 위에 표시",
-            show_graph: "그래프 표시",
-            show_top_torrent: "주요 토렌트 표시",
-            reset_position: "위치 초기화",
-            hide: "미니 위젯 숨기기",
-        },
-        "hi" => WidgetMenuLabels {
-            restore: "STORM TORRENT दिखाएं",
-            toggle_pause: if paused_all {
-                "सभी फिर शुरू करें"
-            } else {
-                "सभी रोकें / फिर शुरू करें"
-            },
-            size_menu: "आकार",
-            size_compact: "कॉम्पैक्ट",
-            size_standard: "मानक",
-            size_expanded: "विस्तारित",
-            opacity_menu: "पारदर्शिता",
-            always_on_top: "हमेशा सबसे ऊपर",
-            show_graph: "ग्राफ दिखाएं",
-            show_top_torrent: "मुख्य टोरेंट दिखाएं",
-            reset_position: "स्थिति रीसेट करें",
-            hide: "मिनी-विजेट छिपाएं",
+            size_menu: "大小",
+            size_compact: "紧凑",
+            size_standard: "标准",
+            size_expanded: "扩展",
+            opacity_menu: "透明度",
+            always_on_top: "总在最前",
+            show_graph: "显示速率图",
+            show_top_torrent: "显示主任务",
+            reset_position: "重置位置",
+            hide: "隐藏迷你浮窗",
         },
         _ => WidgetMenuLabels {
             restore: "Show STORM TORRENT",
@@ -559,15 +649,20 @@ fn widget_menu_labels(lang: &str, paused_all: bool) -> WidgetMenuLabels {
 fn widget_idle_torrent_label(lang: &str) -> &'static str {
     match lang {
         "ru" => "Нет активных загрузок",
+        "be" => "Няма актыўных загрузак",
+        "uk" => "Немає активних завантажень",
         "de" => "Keine aktiven Downloads",
         "fr" => "Aucun téléchargement actif",
         "es" => "Sin descargas activas",
         "it" => "Nessun download attivo",
-        "pt" => "Sem downloads ativos",
-        "zh" => "无活动任务",
-        "ja" => "アクティブなダウンロードはありません",
-        "ko" => "활성 다운로드 없음",
+        "pt" | "pt-BR" => "Sem downloads ativos",
+        "vi" => "Không có tải xuống đang hoạt động",
+        "ar" => "لا توجد تنزيلات نشطة",
+        "ur" => "کوئی فعال ڈاؤن لوڈ نہیں",
         "hi" => "कोई सक्रिय डाउनलोड नहीं",
+        "bn" => "কোনো সক্রিয় ডাউনলোড নেই",
+        "ja" => "アクティブなダウンロードはありません",
+        "zh" => "无活动任务",
         _ => "No active downloads",
     }
 }
@@ -580,15 +675,20 @@ fn widget_telemetry_text(lang: &str, peers: usize, dht: usize, disk_io: &str) ->
     };
     match lang {
         "ru" => format!("Пиры: {peers}   DHT: {dht}   Диск: {io_val}"),
+        "be" => format!("Піры: {peers}   DHT: {dht}   Дыск: {io_val}"),
+        "uk" => format!("Піри: {peers}   DHT: {dht}   Диск: {io_val}"),
         "de" => format!("Peers: {peers}   DHT: {dht}   Festplatte: {io_val}"),
         "fr" => format!("Pairs: {peers}   DHT: {dht}   Disque: {io_val}"),
         "es" => format!("Pares: {peers}   DHT: {dht}   Disco: {io_val}"),
         "it" => format!("Peer: {peers}   DHT: {dht}   Disco: {io_val}"),
-        "pt" => format!("Pares: {peers}   DHT: {dht}   Disco: {io_val}"),
-        "zh" => format!("节点: {peers}   DHT: {dht}   磁盘: {io_val}"),
-        "ja" => format!("ピア: {peers}   DHT: {dht}   ディスク: {io_val}"),
-        "ko" => format!("피어: {peers}   DHT: {dht}   디스크: {io_val}"),
+        "pt" | "pt-BR" => format!("Pares: {peers}   DHT: {dht}   Disco: {io_val}"),
+        "vi" => format!("Peers: {peers}   DHT: {dht}   Ổ đĩa: {io_val}"),
+        "ar" => format!("الأقران: {peers}   DHT: {dht}   القرص: {io_val}"),
+        "ur" => format!("پیئرز: {peers}   DHT: {dht}   ڈسک: {io_val}"),
         "hi" => format!("पीयर: {peers}   DHT: {dht}   डिस्क: {io_val}"),
+        "bn" => format!("পিয়ার: {peers}   DHT: {dht}   ডিস্ক: {io_val}"),
+        "ja" => format!("ピア: {peers}   DHT: {dht}   ディスク: {io_val}"),
+        "zh" => format!("节点: {peers}   DHT: {dht}   磁盘: {io_val}"),
         _ => format!("Peers: {peers}   DHT: {dht}   Disk: {io_val}"),
     }
 }
@@ -805,7 +905,7 @@ impl FloatingWidgetHandle {
                 let hwnd = CreateWindowExW(
                     ex_style,
                     class_name.as_ptr(),
-                    to_wide("STORM TORRENT Mini").as_ptr(),
+                    to_wide("STORM TORRENT").as_ptr(),
                     WS_POPUP,
                     pos_x,
                     pos_y,

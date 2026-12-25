@@ -11,6 +11,7 @@ mod taskbar;
 mod tasks_snapshot;
 mod torrent_creator;
 mod tray;
+mod updater;
 mod web;
 mod win_features;
 
@@ -49,10 +50,11 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, EnumWindows, GetWindowTextW, IsIconic, MessageBoxW,
-    SetForegroundWindow, ShowWindow, MB_ICONERROR, MB_OK, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW,
+    ChangeWindowMessageFilterEx, EnumWindows, GetClassNameW, GetWindowTextW, IsIconic,
+    IsWindowVisible, MessageBoxW, SetForegroundWindow, ShowWindow, MB_ICONERROR, MB_OK,
+    MSGFLT_ALLOW, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
 };
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{DragDropEvent, WebContext, WebView, WebViewBuilder};
@@ -66,11 +68,19 @@ use crate::web::WebServerHandle;
 use crate::win_features::{FloatingWidgetAction, FloatingWidgetHandle};
 
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
+const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
+const GUIDE_ADD_PNG: &[u8] = include_bytes!("../assets/guide/add.png");
+const GUIDE_STATS_PNG: &[u8] = include_bytes!("../assets/guide/stats.png");
+const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_ONE_G_ONE_R_JS: &str = include_str!("../ui/one-g-one-r.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
+
+mod embedded_guide {
+    include!(concat!(env!("OUT_DIR"), "/embedded_guide.rs"));
+}
 
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 const WM_COPYGLOBALDATA_MSG: u32 = 0x0049;
@@ -108,7 +118,6 @@ enum UserEvent {
         done: u64,
         total: u64,
         state: u8,
-        tip: String,
     },
     Tray(TrayAction),
     Widget(FloatingWidgetAction),
@@ -194,19 +203,34 @@ fn extract_cli_open_arg() -> (Option<String>, bool) {
 }
 
 fn is_main_storm_window_title(title: &str) -> bool {
-    if title == "STORM TORRENT" {
-        return true;
-    }
-    title.starts_with("STORM TORRENT ")
-        && !matches!(
-            title,
-            "STORM TORRENT Tray" | "STORM TORRENT Menu" | "STORM TORRENT Mini"
-        )
+    title == "STORM TORRENT"
+}
+
+fn is_auxiliary_storm_window_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "StormTorrentTrayClass"
+            | "StormTorrentMenuClass"
+            | "STORM_TORRENT_TRAY_WND"
+            | "STORM_TORRENT_TRAY_MENU_WND"
+            | "STORM_TORRENT_FLOATING_WIDGET"
+    )
 }
 
 fn activate_existing_main_window() -> bool {
     let mut activated = false;
     unsafe extern "system" fn enum_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(hwnd, class_buf.as_mut_ptr(), class_buf.len() as i32);
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if is_auxiliary_storm_window_class(&class_name) {
+                return 1;
+            }
+        }
         let mut buf = [0u16; 128];
         let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
         if len > 0 {
@@ -875,6 +899,24 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             } else {
                 let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
             }
+        }
+        "window_request_close" => {
+            let close_to_tray = ctrl
+                .engine
+                .settings
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .close_to_tray;
+            if close_to_tray {
+                let _ = ctrl.proxy.send_event(UserEvent::HideToTray);
+            } else {
+                ctrl.eval_js(
+                    "window.__stormOpenExitConfirm && window.__stormOpenExitConfirm();".to_string(),
+                );
+            }
+        }
+        "confirm_exit" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
         }
         "window_toggle_compact" => {
             let (compact, top) = {
@@ -1751,30 +1793,134 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 c.push_state();
             });
         }
+        "get_update_info" => {
+            let info = ctrl.engine.get_update_info();
+            if let Ok(serialized) = serde_json::to_string(&info) {
+                ctrl.eval_js(format!(
+                    "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({serialized});"
+                ));
+            }
+            ctrl.push_state();
+        }
         "check_updates" => {
             let c = ctrl.clone();
             ctrl.rt.spawn(async move {
                 if let Some(info) = c.engine.check_updates().await {
+                    c.push_state();
                     if info.update_available {
-                        let ver = info.latest_version.unwrap_or_default();
-                        let txt = if c.lang() == "ru" {
-                            format!("Доступно обновление: {ver}")
-                        } else {
-                            format!("Update available: {ver}")
-                        };
-                        c.send_toast("info", txt);
+                        if let Ok(serialized) = serde_json::to_string(&info) {
+                            c.eval_js(format!(
+                                "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({serialized});"
+                            ));
+                        }
                     } else if let Some(err) = info.error {
+                        if let Ok(err_json) = serde_json::to_string(&err) {
+                            c.eval_js(format!(
+                                "window.__stormOnUpdateError && window.__stormOnUpdateError({err_json});"
+                            ));
+                        }
                         c.send_toast("error", err);
-                    } else {
-                        let txt = if c.lang() == "ru" {
-                            "Установлена актуальная версия"
-                        } else {
-                            "You are running the latest version"
+                    }
+                } else {
+                    c.push_state();
+                }
+            });
+        }
+        "download_update" => {
+            let stored = ctrl.engine.get_update_info();
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .or(stored.download_url.clone())
+                .unwrap_or_default();
+            let asset_name = msg
+                .payload
+                .get("asset_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| stored.asset_name.clone());
+            let notes = msg
+                .payload
+                .get("notes")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string)
+                .or(stored.notes.clone())
+                .unwrap_or_default();
+
+            if url.is_empty() || !updater::is_allowed_download_url(&url) {
+                ctrl.eval_js(
+                    "window.__stormUpdateDownload && window.__stormUpdateDownload(0, 0, 0, \"error\");"
+                        .to_string(),
+                );
+                ctrl.send_toast("error", "Untrusted or missing update download URL");
+                return;
+            }
+
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let http = c.engine.http_client();
+                let progress_ctrl = c.clone();
+                let res = updater::download_installer(
+                    &http,
+                    &url,
+                    &asset_name,
+                    &notes,
+                    move |downloaded, total, pct| {
+                        progress_ctrl.eval_js(format!(
+                            "window.__stormUpdateDownload && window.__stormUpdateDownload({downloaded}, {total}, {pct}, \"downloading\");"
+                        ));
+                    },
+                )
+                .await;
+
+                match res {
+                    Ok(installer_path) => {
+                        c.eval_js(
+                            "window.__stormUpdateDownload && window.__stormUpdateDownload(0, 0, 100, \"launching\");"
+                                .to_string(),
+                        );
+                        let wide_op = to_wide("runas");
+                        let wide_file = to_wide(&installer_path.to_string_lossy());
+                        let code = unsafe {
+                            ShellExecuteW(
+                                ptr::null_mut(),
+                                wide_op.as_ptr(),
+                                wide_file.as_ptr(),
+                                ptr::null(),
+                                ptr::null(),
+                                SW_SHOWNORMAL,
+                            ) as isize
                         };
-                        c.send_toast("success", txt);
+                        if code > 32 {
+                            c.tray.destroy();
+                            c.widget.close();
+                            c.engine.graceful_shutdown();
+                            let _ = c.proxy.send_event(UserEvent::ExitApp);
+                        } else {
+                            c.eval_js(
+                                "window.__stormUpdateDownload && window.__stormUpdateDownload(0, 0, 0, \"error\");"
+                                    .to_string(),
+                            );
+                            c.send_toast(
+                                "error",
+                                format!("Failed to launch update installer (code {code})"),
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        c.eval_js(
+                            "window.__stormUpdateDownload && window.__stormUpdateDownload(0, 0, 0, \"error\");"
+                                .to_string(),
+                        );
+                        c.send_toast("error", err);
                     }
                 }
-                c.push_state();
             });
         }
         "enable_long_paths" => {
@@ -3192,11 +3338,19 @@ fn build_webview_with_retry(
                         "application/javascript; charset=utf-8",
                         UI_ONE_G_ONE_R_JS.as_bytes().to_vec(),
                     ),
+                    "/guide.js" => (
+                        "application/javascript; charset=utf-8",
+                        embedded_guide::UI_GUIDE_JS.as_bytes().to_vec(),
+                    ),
                     "/app.js" => (
                         "application/javascript; charset=utf-8",
                         UI_APP_JS.as_bytes().to_vec(),
                     ),
                     "/icon.png" => ("image/png", ICON_PNG_BYTES.to_vec()),
+                    "/guide/main.png" => ("image/png", GUIDE_MAIN_PNG.to_vec()),
+                    "/guide/add.png" => ("image/png", GUIDE_ADD_PNG.to_vec()),
+                    "/guide/stats.png" => ("image/png", GUIDE_STATS_PNG.to_vec()),
+                    "/guide/settings.png" => ("image/png", GUIDE_SETTINGS_PNG.to_vec()),
                     _ => ("text/html; charset=utf-8", UI_INDEX_HTML.as_bytes().to_vec()),
                 };
                 Response::builder()
@@ -3371,16 +3525,10 @@ fn main() {
     }
 
     let tb_proxy = proxy.clone();
-    engine.set_taskbar_callback(Arc::new(move |done, total, state, tip| {
-        let _ = tb_proxy.send_event(UserEvent::TaskbarUpdate {
-            done,
-            total,
-            state,
-            tip,
-        });
+    engine.set_taskbar_callback(Arc::new(move |done, total, state, _tip| {
+        let _ = tb_proxy.send_event(UserEvent::TaskbarUpdate { done, total, state });
     }));
 
-    let version_title = format!("STORM TORRENT {}", env!("CARGO_PKG_VERSION"));
     let (init_w, init_h, min_w, min_h) = if settings.compact_mode {
         (430.0, 640.0, 380.0, 480.0)
     } else {
@@ -3393,7 +3541,7 @@ fn main() {
     };
 
     let mut wb = WindowBuilder::new()
-        .with_title(version_title)
+        .with_title("STORM TORRENT")
         .with_decorations(false)
         .with_transparent(false)
         .with_visible(false)
@@ -3487,10 +3635,25 @@ fn main() {
     // Startup non-blocking checks: STORM MINERVA (with auto-sync) & updates
     let startup_engine = Arc::clone(&engine);
     let startup_check_updates = settings.check_updates;
+    let startup_proxy = proxy.clone();
+    let startup_ui_ready = Arc::clone(&ui_ready);
+    let startup_update_notified = Arc::new(AtomicBool::new(false));
+    let startup_update_notified_bg = Arc::clone(&startup_update_notified);
     rt.spawn(async move {
         let _ = startup_engine.check_and_auto_sync_minerva().await;
         if startup_check_updates {
-            let _ = startup_engine.check_updates().await;
+            if let Some(info) = startup_engine.check_updates().await {
+                if info.update_available
+                    && startup_ui_ready.load(Ordering::SeqCst)
+                    && !startup_update_notified_bg.swap(true, Ordering::SeqCst)
+                {
+                    if let Ok(serialized) = serde_json::to_string(&info) {
+                        let _ = startup_proxy.send_event(UserEvent::EvalJs(format!(
+                            "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({serialized});"
+                        )));
+                    }
+                }
+            }
         }
     });
 
@@ -3565,7 +3728,7 @@ fn main() {
             } => {
                 let is_maximized = window.is_maximized();
                 let _ = webview.evaluate_script(&format!(
-                    "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
+                    "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});window.__stormWindowState && window.__stormWindowState({{ maximized: {is_maximized} }});"
                 ));
                 let is_compact = ctrl
                     .engine
@@ -3629,19 +3792,23 @@ fn main() {
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .close_to_tray;
-                if close_to_tray && !is_quitting_from_tray {
-                    window.set_visible(false);
-                    is_visible = false;
-                    let _ = webview.evaluate_script(
-                        "window.__stormSetHidden && window.__stormSetHidden(true);",
-                    );
-                } else {
+                if is_quitting_from_tray {
                     if !shutdown_flushed.swap(true, Ordering::SeqCst) {
                         ctrl.engine.graceful_shutdown();
                     }
                     ctrl.widget.close();
                     ctrl.tray.destroy();
                     *control_flow = ControlFlow::Exit;
+                } else if close_to_tray {
+                    window.set_visible(false);
+                    is_visible = false;
+                    let _ = webview.evaluate_script(
+                        "window.__stormSetHidden && window.__stormSetHidden(true);",
+                    );
+                } else {
+                    let _ = webview.evaluate_script(
+                        "window.__stormOpenExitConfirm && window.__stormOpenExitConfirm();",
+                    );
                 }
             }
             Event::UserEvent(ue) => match ue {
@@ -3661,7 +3828,7 @@ fn main() {
                     }
                     let is_maximized = window.is_maximized();
                     let _ = webview.evaluate_script(&format!(
-                        "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
+                        "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});window.__stormWindowState && window.__stormWindowState({{ maximized: {is_maximized} }});"
                     ));
                     let effectively_visible = is_visible || window.is_visible();
                     if effectively_visible {
@@ -3682,6 +3849,16 @@ fn main() {
                         sel_hash.as_deref(),
                     );
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                    let update_info = ctrl.engine.get_update_info();
+                    if update_info.update_available
+                        && !startup_update_notified.swap(true, Ordering::SeqCst)
+                    {
+                        if let Ok(serialized) = serde_json::to_string(&update_info) {
+                            let _ = webview.evaluate_script(&format!(
+                                "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({serialized});"
+                            ));
+                        }
+                    }
                     // Schedule a 250ms follow-up PushStateNow after WebView2 finishes layout
                     if !start_hidden_to_tray || effectively_visible {
                         let followup_proxy = ctrl.proxy.clone();
@@ -3702,7 +3879,7 @@ fn main() {
                     is_visible = true;
                     let is_maximized = window.is_maximized();
                     let _ = webview.evaluate_script(&format!(
-                        "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});"
+                        "window.__stormSetMaximized && window.__stormSetMaximized({is_maximized});window.__stormWindowState && window.__stormWindowState({{ maximized: {is_maximized} }});"
                     ));
                     let _ = webview.evaluate_script(
                         "window.__stormSetHidden && window.__stormSetHidden(false);",
@@ -3730,7 +3907,7 @@ fn main() {
                     let next = !window.is_maximized();
                     window.set_maximized(next);
                     let _ = webview.evaluate_script(&format!(
-                        "window.__stormSetMaximized && window.__stormSetMaximized({next});"
+                        "window.__stormSetMaximized && window.__stormSetMaximized({next});window.__stormWindowState && window.__stormWindowState({{ maximized: {next} }});"
                     ));
                 }
                 UserEvent::DragWindow => {
@@ -3839,15 +4016,10 @@ fn main() {
                         let _ = webview.evaluate_script(&script);
                     }
                 }
-                UserEvent::TaskbarUpdate {
-                    done,
-                    total,
-                    state,
-                    tip,
-                } => {
+                UserEvent::TaskbarUpdate { done, total, state } => {
                     taskbar.set_progress(done, total, state);
-                    taskbar.set_tooltip(&tip);
-                    ctrl.tray.update_tooltip(&tip);
+                    taskbar.set_tooltip("STORM TORRENT");
+                    ctrl.tray.update_tooltip("STORM TORRENT");
                 }
                 UserEvent::ExternalArg(arg) => {
                     ctrl.handle_external_arg(&arg);
@@ -4158,11 +4330,14 @@ mod tests {
     #[test]
     fn main_window_title_filter_ignores_auxiliary_windows() {
         assert!(is_main_storm_window_title("STORM TORRENT"));
-        assert!(is_main_storm_window_title("STORM TORRENT 2.0.2"));
-        assert!(is_main_storm_window_title("STORM TORRENT 2.1.0"));
+        assert!(!is_main_storm_window_title("STORM TORRENT 2.4.0"));
         assert!(!is_main_storm_window_title("STORM TORRENT Tray"));
         assert!(!is_main_storm_window_title("STORM TORRENT Menu"));
         assert!(!is_main_storm_window_title("STORM TORRENT Mini"));
         assert!(!is_main_storm_window_title("Other App"));
+        assert!(is_auxiliary_storm_window_class("StormTorrentTrayClass"));
+        assert!(is_auxiliary_storm_window_class("StormTorrentMenuClass"));
+        assert!(is_auxiliary_storm_window_class("STORM_TORRENT_FLOATING_WIDGET"));
+        assert!(!is_auxiliary_storm_window_class("Window Class"));
     }
 }

@@ -94,6 +94,12 @@ pub fn webview_data_dir() -> PathBuf {
     dir
 }
 
+pub fn updates_dir() -> PathBuf {
+    let dir = app_data_dir().join("updates");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn default_download_dir() -> PathBuf {
     let base = std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
@@ -110,20 +116,56 @@ pub fn default_download_dir() -> PathBuf {
     dir
 }
 
+pub fn normalize_language_code(s: &str) -> String {
+    let lower = s.trim().replace('_', "-").to_ascii_lowercase();
+    if lower.is_empty() {
+        return "en".to_string();
+    }
+    if lower == "pt" || lower.starts_with("pt-") {
+        return "pt-BR".to_string();
+    }
+    let primary = lower.split('-').next().unwrap_or("");
+    match primary {
+        "de" => "de",
+        "en" => "en",
+        "es" => "es",
+        "fr" => "fr",
+        "it" => "it",
+        "vi" => "vi",
+        "be" => "be",
+        "ru" => "ru",
+        "uk" => "uk",
+        "ur" => "ur",
+        "ar" => "ar",
+        "hi" => "hi",
+        "bn" => "bn",
+        "ja" => "ja",
+        "zh" => "zh",
+        _ => "en",
+    }
+    .to_string()
+}
+
 pub fn detect_os_language() -> String {
     let lang_id = unsafe { GetUserDefaultUILanguage() };
     let primary = lang_id & 0x03FF;
     match primary {
-        0x19 => "ru",
         0x07 => "de",
-        0x0C => "fr",
-        0x04 => "zh",
-        0x12 => "ko",
-        0x11 => "ja",
+        0x09 => "en",
         0x0A => "es",
+        0x0C => "fr",
         0x10 => "it",
-        0x16 => "pt",
+        0x16 => "pt-BR",
+        0x2A => "vi",
+        0x23 => "be",
+        0x19 => "ru",
+        0x22 => "uk",
+        0x20 => "ur",
+        0x01 => "ar",
         0x39 => "hi",
+        0x45 => "bn",
+        0x11 => "ja",
+        0x04 => "zh",
         _ => "en",
     }
     .to_string()
@@ -200,6 +242,7 @@ fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, Strin
 
 fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
     decrypt_settings_secrets(&mut settings);
+    settings.language = normalize_language_code(&settings.language);
     if settings.download_dir.trim().is_empty() {
         settings.download_dir = default_download_dir().to_string_lossy().to_string();
     }
@@ -1579,5 +1622,37 @@ mod tests {
         let loaded = load_settings_in_dir(&dir.path);
         assert_eq!(loaded.proxy_password_enc, "S3cr3tProxyPass!");
         assert!(loaded.proxy_password_set);
+    }
+
+    #[test]
+    fn normalize_language_code_supports_all_16_mandatory_languages() {
+        let expected = [
+            ("de", "de"),
+            ("de-DE", "de"),
+            ("en", "en"),
+            ("en-US", "en"),
+            ("es", "es"),
+            ("fr", "fr"),
+            ("it", "it"),
+            ("pt", "pt-BR"),
+            ("pt-BR", "pt-BR"),
+            ("pt_br", "pt-BR"),
+            ("vi", "vi"),
+            ("be", "be"),
+            ("ru", "ru"),
+            ("uk", "uk"),
+            ("ur", "ur"),
+            ("ar", "ar"),
+            ("hi", "hi"),
+            ("bn", "bn"),
+            ("ja", "ja"),
+            ("zh", "zh"),
+            ("zh-CN", "zh"),
+            ("xx-UNKNOWN", "en"),
+            ("", "en"),
+        ];
+        for (raw, want) in expected {
+            assert_eq!(normalize_language_code(raw), want, "input={raw}");
+        }
     }
 }

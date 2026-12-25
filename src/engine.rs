@@ -7039,95 +7039,23 @@ impl TorrentEngine {
         Ok(status)
     }
 
+    pub fn http_client(&self) -> reqwest::Client {
+        self.http_client.clone()
+    }
+
+    pub fn get_update_info(&self) -> UpdateInfo {
+        self.update_info
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| UpdateInfo {
+                current_version: env!("CARGO_PKG_VERSION").to_string(),
+                ..Default::default()
+            })
+    }
+
     pub async fn check_updates(&self) -> Option<UpdateInfo> {
-        let current_version = env!("CARGO_PKG_VERSION").to_string();
-        let now = Utc::now().timestamp();
-        let mut info = UpdateInfo {
-            current_version: current_version.clone(),
-            checked_at: Some(now),
-            ..Default::default()
-        };
-
-        let storm_url = "https://stormgamesworld.ru/api/programs/releases?repo=STORM_TORRENT&latest=1";
-        let mut resolved = false;
-
-        if let Ok(resp) = self.http_client.get(storm_url).send().await {
-            if resp.status().is_success() {
-                if let Ok(val) = resp.json::<serde_json::Value>().await {
-                    let candidate = val
-                        .get("version")
-                        .or_else(|| val.get("tag_name"))
-                        .or_else(|| val.pointer("/release/version"))
-                        .or_else(|| val.pointer("/release/tag_name"))
-                        .and_then(|v| v.as_str())
-                        .map(strip_version_prefix);
-                    if let Some(ver) = candidate.filter(|s| !s.is_empty()) {
-                        info.update_available = is_newer_version(&ver, &current_version);
-                        info.latest_version = Some(ver);
-                        info.release_url = val
-                            .get("release_url")
-                            .or_else(|| val.get("html_url"))
-                            .or_else(|| val.get("url"))
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string());
-                        info.download_url = val
-                            .get("download_url")
-                            .or_else(|| val.get("asset_url"))
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string());
-                        info.notes = val
-                            .get("notes")
-                            .or_else(|| val.get("body"))
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string());
-                        resolved = true;
-                    }
-                }
-            }
-        }
-
-        if !resolved {
-            let gh_url = "https://api.github.com/repos/ReiKatari/STORM_TORRENT/releases/latest";
-            match self.http_client.get(gh_url).send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    if let Ok(val) = resp.json::<serde_json::Value>().await {
-                        if let Some(tag) = val.get("tag_name").and_then(|v| v.as_str()) {
-                            let ver = strip_version_prefix(tag);
-                            if !ver.is_empty() {
-                                info.update_available = is_newer_version(&ver, &current_version);
-                                info.latest_version = Some(ver);
-                                info.release_url = val
-                                    .get("html_url")
-                                    .and_then(|v| v.as_str())
-                                    .map(|s| s.to_string());
-                                info.download_url = val
-                                    .get("assets")
-                                    .and_then(|a| a.as_array())
-                                    .and_then(|arr| arr.first())
-                                    .and_then(|item| item.get("browser_download_url"))
-                                    .and_then(|v| v.as_str())
-                                    .map(|s| s.to_string());
-                                info.notes = val
-                                    .get("body")
-                                    .and_then(|v| v.as_str())
-                                    .map(|s| s.to_string());
-                                resolved = true;
-                            }
-                        }
-                    }
-                }
-                Ok(resp) => {
-                    info.error = Some(format!("Update check returned HTTP {}", resp.status()));
-                }
-                Err(err) => {
-                    info.error = Some(format!("{err}"));
-                }
-            }
-        }
-
-        if resolved {
-            info.error = None;
-        }
+        let info = crate::updater::check_for_updates(&self.http_client).await;
         *self.update_info.write().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
         let _ = self.notify_tx.send(());
         Some(info)
@@ -8478,13 +8406,12 @@ impl TorrentEngine {
         }
     }
 
-    fn compute_taskbar_progress(&self, dl_bps: u64, up_bps: u64) -> (u64, u64, u8, String) {
+    fn compute_taskbar_progress(&self, _dl_bps: u64, _up_bps: u64) -> (u64, u64, u8, String) {
         let mut dl_done = 0u64;
         let mut dl_total = 0u64;
         let mut any_downloading = false;
         let mut any_checking = false;
         let mut any_error = false;
-        let mut active_count = 0usize;
 
         for handle in collect_session_handles(&self.session) {
             let stats = handle.stats();
@@ -8493,12 +8420,8 @@ impl TorrentEngine {
                 TorrentStatsState::Initializing { paused } if !paused => any_checking = true,
                 TorrentStatsState::Live if !stats.finished => {
                     any_downloading = true;
-                    active_count += 1;
                     dl_done = dl_done.saturating_add(stats.progress_bytes);
                     dl_total = dl_total.saturating_add(stats.total_bytes);
-                }
-                TorrentStatsState::Live => {
-                    active_count += 1;
                 }
                 _ => {}
             }
@@ -8514,13 +8437,7 @@ impl TorrentEngine {
             0 // NoProgress
         };
 
-        let tip = format!(
-            "STORM TORRENT - {} active | DL {} | UL {}",
-            active_count,
-            format_speed(dl_bps),
-            format_speed(up_bps)
-        );
-        (dl_done, dl_total, state, tip)
+        (dl_done, dl_total, state, "STORM TORRENT".to_string())
     }
 }
 
@@ -9788,22 +9705,6 @@ fn strip_version_prefix(raw: &str) -> String {
     raw.trim().trim_start_matches(['v', 'V']).to_string()
 }
 
-fn parse_semver(ver: &str) -> (u64, u64, u64) {
-    let clean = strip_version_prefix(ver);
-    let mut parts = clean
-        .split(['.', '-', '+'])
-        .filter_map(|p| p.parse::<u64>().ok());
-    (
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-    )
-}
-
-fn is_newer_version(latest: &str, current: &str) -> bool {
-    parse_semver(latest) > parse_semver(current)
-}
-
 fn format_speed(bps: u64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = 1024.0 * 1024.0;
@@ -10544,9 +10445,9 @@ mod tests {
     fn version_parsing_strips_v_and_compares() {
         assert_eq!(strip_version_prefix("v1.2.3"), "1.2.3");
         assert_eq!(strip_version_prefix("V2.0.2"), "2.0.2");
-        assert!(is_newer_version("v1.0.1", "1.0.0"));
-        assert!(is_newer_version("1.1.0", "1.0.9"));
-        assert!(!is_newer_version("v1.0.0", "1.0.0"));
+        assert!(crate::updater::is_newer_version("v1.0.1", "1.0.0"));
+        assert!(crate::updater::is_newer_version("1.1.0", "1.0.9"));
+        assert!(!crate::updater::is_newer_version("v1.0.0", "1.0.0"));
     }
 
     #[test]

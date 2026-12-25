@@ -1,6 +1,27 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/AppIcon.ico");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=ui");
+
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
+    let guide_path = std::path::Path::new(&manifest_dir).join("ui").join("guide.js");
+    let embedded_guide_rs = std::path::Path::new(&out_dir).join("embedded_guide.rs");
+    if guide_path.is_file() {
+        println!("cargo:rerun-if-changed=ui/guide.js");
+        let escaped = guide_path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+        std::fs::write(
+            &embedded_guide_rs,
+            format!("pub const UI_GUIDE_JS: &str = include_str!(\"{escaped}\");\n"),
+        )
+        .expect("Failed to write embedded_guide.rs");
+    } else {
+        std::fs::write(
+            &embedded_guide_rs,
+            "pub const UI_GUIDE_JS: &str = \"// guide.js pending Track A\\n\";\n",
+        )
+        .expect("Failed to write embedded_guide.rs fallback");
+    }
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let pkg_ver = env!("CARGO_PKG_VERSION");

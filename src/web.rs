@@ -37,6 +37,14 @@ const MOBILE_CSS: &str = include_str!("../ui/mobile.css");
 const MOBILE_JS: &str = include_str!("../ui/mobile.js");
 const I18N_JS: &str = include_str!("../ui/i18n.js");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
+const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
+const GUIDE_ADD_PNG: &[u8] = include_bytes!("../assets/guide/add.png");
+const GUIDE_STATS_PNG: &[u8] = include_bytes!("../assets/guide/stats.png");
+const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
+
+mod embedded_guide {
+    include!(concat!(env!("OUT_DIR"), "/embedded_guide.rs"));
+}
 
 const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_SESSIONS: usize = 128;
@@ -527,7 +535,12 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/mobile.css", get(serve_css))
         .route("/mobile.js", get(serve_js))
         .route("/i18n.js", get(serve_i18n))
+        .route("/guide.js", get(serve_guide_js))
         .route("/icon.png", get(serve_icon))
+        .route("/guide/main.png", get(serve_guide_main))
+        .route("/guide/add.png", get(serve_guide_add))
+        .route("/guide/stats.png", get(serve_guide_stats))
+        .route("/guide/settings.png", get(serve_guide_settings))
         .route("/manifest.json", get(serve_manifest))
         // Public STORM info & auth & local CLI argument bridge
         .route("/api/storm/info", get(storm_info))
@@ -747,8 +760,31 @@ async fn serve_i18n() -> impl IntoResponse {
     )
 }
 
+async fn serve_guide_js() -> impl IntoResponse {
+    (
+        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        embedded_guide::UI_GUIDE_JS,
+    )
+}
+
 async fn serve_icon() -> impl IntoResponse {
     ([(CONTENT_TYPE, "image/png")], ICON_128_PNG)
+}
+
+async fn serve_guide_main() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/png")], GUIDE_MAIN_PNG)
+}
+
+async fn serve_guide_add() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/png")], GUIDE_ADD_PNG)
+}
+
+async fn serve_guide_stats() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/png")], GUIDE_STATS_PNG)
+}
+
+async fn serve_guide_settings() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "image/png")], GUIDE_SETTINGS_PNG)
 }
 
 async fn serve_manifest() -> impl IntoResponse {

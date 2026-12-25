@@ -32,7 +32,7 @@ use zip::ZipArchive;
 use crate::models::{AppSettings, RssAutoRule, RssFeedItem, RssRecommendation, RssStore};
 use crate::storage;
 
-pub const RSS_USER_AGENT: &str = "STORM-TORRENT/2.1";
+pub const RSS_USER_AGENT: &str = concat!("STORM-TORRENT/", env!("CARGO_PKG_VERSION"));
 const MAX_TORRENT_DOWNLOAD_BYTES: usize = 20 * 1024 * 1024;
 const MAX_RSS_FEED_BYTES: usize = 10 * 1024 * 1024;
 const MAX_EXTRACT_ENTRIES: usize = 50_000;
@@ -2291,9 +2291,9 @@ mod tests {
                 let _ = sock.write_all(resp.as_bytes()).await;
                 let _ = sock.write_all(body).await;
                 let _ = sock.flush().await;
-                let _ = sock.shutdown().await;
                 let mut drain = [0u8; 128];
-                let _ = tokio::time::timeout(Duration::from_millis(100), sock.read(&mut drain)).await;
+                let _ = tokio::time::timeout(Duration::from_millis(250), sock.read(&mut drain)).await;
+                let _ = sock.shutdown().await;
             }
             seen_requests
         });
@@ -2324,10 +2324,11 @@ mod tests {
 
         let seen = server.await.expect("server task");
         assert_eq!(seen.len(), 3);
+        let expected_ua = format!("user-agent: {}", RSS_USER_AGENT.to_ascii_lowercase());
         for req in seen {
             assert!(
-                req.to_ascii_lowercase().contains("user-agent: storm-torrent/2.1"),
-                "missing User-Agent in request: {req}"
+                req.to_ascii_lowercase().contains(&expected_ua),
+                "missing User-Agent ({expected_ua}) in request: {req}"
             );
         }
     }

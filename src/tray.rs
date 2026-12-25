@@ -192,6 +192,30 @@ fn menu_labels(
             },
             "Выход",
         ),
+        "be" => (
+            "Адкрыць STORM TORRENT",
+            "Дадаць торэнт",
+            "Прыпыніць усе",
+            "Аднавіць усе",
+            if alt_active {
+                "Альтэрнатыўныя ліміты [УКЛ]"
+            } else {
+                "Альтэрнатыўныя ліміты [ВЫКЛ]"
+            },
+            "Выхад",
+        ),
+        "uk" => (
+            "Відкрити STORM TORRENT",
+            "Додати торент",
+            "Призупинити всі",
+            "Відновити всі",
+            if alt_active {
+                "Альтернативні ліміти [УВІМК]"
+            } else {
+                "Альтернативні ліміти [ВИМК]"
+            },
+            "Вихід",
+        ),
         "de" => (
             "STORM TORRENT öffnen",
             "Torrent hinzufügen",
@@ -240,7 +264,7 @@ fn menu_labels(
             },
             "Esci",
         ),
-        "pt" => (
+        "pt" | "pt-BR" => (
             "Abrir STORM TORRENT",
             "Adicionar torrent",
             "Pausar tudo",
@@ -252,17 +276,65 @@ fn menu_labels(
             },
             "Sair",
         ),
-        "zh" => (
-            "打开 STORM TORRENT",
-            "添加种子",
-            "全部暂停",
-            "全部恢复",
+        "vi" => (
+            "Mở STORM TORRENT",
+            "Thêm torrent",
+            "Tạm dừng tất cả",
+            "Tiếp tục tất cả",
             if alt_active {
-                "备用速度限制 [开]"
+                "Giới hạn thay thế [BẬT]"
             } else {
-                "备用速度限制 [关]"
+                "Giới hạn thay thế [TẮT]"
             },
-            "退出",
+            "Thoát",
+        ),
+        "ar" => (
+            "فتح STORM TORRENT",
+            "إضافة تورنت",
+            "إيقاف الكل مؤقتا",
+            "استئناف الكل",
+            if alt_active {
+                "الحدود البديلة [تشغيل]"
+            } else {
+                "الحدود البديلة [إيقاف]"
+            },
+            "خروج",
+        ),
+        "ur" => (
+            "STORM TORRENT کھولیں",
+            "ٹورنٹ شامل کریں",
+            "سب روکیں",
+            "سب جاری رکھیں",
+            if alt_active {
+                "متبادل حدیں [آن]"
+            } else {
+                "متبادل حدیں [آف]"
+            },
+            "بند کریں",
+        ),
+        "hi" => (
+            "STORM TORRENT खोलें",
+            "टोरेंट जोड़ें",
+            "सभी रोकें",
+            "सभी फिर शुरू करें",
+            if alt_active {
+                "वैकल्पिक गति सीमा [चालू]"
+            } else {
+                "वैकल्पिक गति सीमा [बंद]"
+            },
+            "बाहर निकलें",
+        ),
+        "bn" => (
+            "STORM TORRENT খুলুন",
+            "টরেন্ট যোগ করুন",
+            "সব বিরতি দিন",
+            "সব পুনরায় শুরু করুন",
+            if alt_active {
+                "বিকল্প সীমা [চালু]"
+            } else {
+                "বিকল্প সীমা [বন্ধ]"
+            },
+            "প্রস্থান",
         ),
         "ja" => (
             "STORM TORRENT を開く",
@@ -276,6 +348,18 @@ fn menu_labels(
             },
             "終了",
         ),
+        "zh" => (
+            "打开 STORM TORRENT",
+            "添加种子",
+            "全部暂停",
+            "全部恢复",
+            if alt_active {
+                "备用速度限制 [开]"
+            } else {
+                "备用速度限制 [关]"
+            },
+            "退出",
+        ),
         "ko" => (
             "STORM TORRENT 열기",
             "토렌트 추가",
@@ -287,18 +371,6 @@ fn menu_labels(
                 "대체 속도 제한 [꺼짐]"
             },
             "종료",
-        ),
-        "hi" => (
-            "STORM TORRENT खोलें",
-            "टोरेंट जोड़ें",
-            "सभी रोकें",
-            "सभी फिर शुरू करें",
-            if alt_active {
-                "वैकल्पिक गति सीमा [चालू]"
-            } else {
-                "वैकल्पिक गति सीमा [बंद]"
-            },
-            "बाहर निकलें",
         ),
         _ => (
             "Open STORM TORRENT",
@@ -435,7 +507,7 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
     let shared = Arc::new(Mutex::new(TraySharedState {
         colors: theme_tray_colors(initial_theme, initial_accent),
         language: initial_lang.to_string(),
-        tooltip: format!("STORM TORRENT {}", env!("CARGO_PKG_VERSION")),
+        tooltip: "STORM TORRENT".to_string(),
         alt_speed_active: false,
     }));
     let shared_clone = Arc::clone(&shared);
@@ -445,8 +517,8 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
         .name("storm-torrent-tray".to_string())
         .spawn(move || unsafe {
             let hinstance = GetModuleHandleW(ptr::null());
-            let class_name = to_wide("STORM_TORRENT_TRAY_WND");
-            let menu_class_name = to_wide("STORM_TORRENT_TRAY_MENU_WND");
+            let class_name = to_wide("StormTorrentTrayClass");
+            let menu_class_name = to_wide("StormTorrentMenuClass");
 
             let wc = WNDCLASSW {
                 style: 0,
@@ -479,7 +551,7 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
-                to_wide("STORM TORRENT Tray").as_ptr(),
+                to_wide("STORM TORRENT").as_ptr(),
                 0,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -494,7 +566,7 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
             let menu_hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 menu_class_name.as_ptr(),
-                to_wide("STORM TORRENT Menu").as_ptr(),
+                to_wide("STORM TORRENT").as_ptr(),
                 WS_POPUP | WS_CLIPSIBLINGS,
                 0,
                 0,
@@ -515,10 +587,7 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY_ICON;
             nid.hIcon = hicon;
-            write_tip(
-                &mut nid,
-                &format!("STORM TORRENT {}", env!("CARGO_PKG_VERSION")),
-            );
+            write_tip(&mut nid, "STORM TORRENT");
 
             let ctx = Box::new(ThreadCtx {
                 on_action: Box::new(on_action),
@@ -960,5 +1029,35 @@ unsafe extern "system" fn tray_wnd_proc(
             0
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn has_disallowed_glyph(s: &str) -> bool {
+        s.chars().any(|c| {
+            matches!(c, '\u{2012}'..='\u{2015}')
+                || ('\u{1F300}'..='\u{1FAFF}').contains(&c)
+                || ('\u{2600}'..='\u{27BF}').contains(&c)
+        })
+    }
+
+    #[test]
+    fn tray_labels_cover_all_16_languages_without_emoji_or_dashes() {
+        let langs = [
+            "de", "en", "es", "fr", "it", "pt-BR", "pt", "vi", "be", "ru", "uk", "ur", "ar", "hi",
+            "bn", "ja", "zh", "ko",
+        ];
+        for lang in langs {
+            for alt in [false, true] {
+                let (open, add, pause, resume, alt_lbl, exit) = menu_labels(lang, alt);
+                for lbl in [open, add, pause, resume, alt_lbl, exit] {
+                    assert!(!lbl.trim().is_empty(), "empty label for {lang}");
+                    assert!(!has_disallowed_glyph(lbl), "disallowed glyph in {lang}: {lbl}");
+                }
+            }
+        }
     }
 }

@@ -420,12 +420,16 @@ pub struct AppSettings {
     pub auto_task_snapshot_keep: u32,
     #[serde(default = "default_true")]
     pub auto_task_snapshot_on_exit: bool,
+    #[serde(default)]
+    pub settings_modal_w: Option<u32>,
+    #[serde(default)]
+    pub settings_modal_h: Option<u32>,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            language: "en".to_string(),
+            language: crate::storage::detect_os_language(),
             theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
             font: "Inter".to_string(),
@@ -575,6 +579,8 @@ impl Default for AppSettings {
             auto_task_snapshot_interval_hours: default_auto_task_snapshot_interval_hours(),
             auto_task_snapshot_keep: default_auto_task_snapshot_keep(),
             auto_task_snapshot_on_exit: default_true(),
+            settings_modal_w: None,
+            settings_modal_h: None,
         }
     }
 }
@@ -864,6 +870,19 @@ pub struct UpdateInfo {
     pub notes: Option<String>,
     pub checked_at: Option<i64>,
     pub error: Option<String>,
+    pub title: String,
+    pub source: String,
+    pub asset_name: String,
+    pub asset_size: u64,
+    pub published_at: String,
+    pub sgw_download_url: String,
+    pub sgw_asset_name: String,
+    pub sgw_asset_size: u64,
+    pub sgw_release_url: String,
+    pub github_download_url: String,
+    pub github_asset_name: String,
+    pub github_asset_size: u64,
+    pub github_release_url: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

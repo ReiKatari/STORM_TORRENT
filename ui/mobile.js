@@ -276,6 +276,30 @@
     settingsDirty: false
   };
 
+  const MULTI_SCRIPT_FALLBACK = '"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Nastaliq Urdu", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif';
+  const FONT_STACKS = {
+    "Inter": `"Inter", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Plus Jakarta Sans": `"Plus Jakarta Sans", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Geist": `"Geist", "Inter", ${MULTI_SCRIPT_FALLBACK}`,
+    "Manrope": `"Manrope", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Outfit": `"Outfit", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Montserrat": `"Montserrat", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Rubik": `"Rubik", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Orbitron": `"Orbitron", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "JetBrains Mono": `"JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace`,
+    "Cascadia Code": `"Cascadia Code", "JetBrains Mono", Consolas, "Noto Sans Mono CJK SC", monospace`
+  };
+
+  function normalizeLang(l) {
+    if (typeof window.STORM_NORMALIZE_LANG === "function") return window.STORM_NORMALIZE_LANG(l);
+    return String(l || "").trim() || "en";
+  }
+
+  function detectDefaultLang() {
+    if (typeof window.STORM_DETECT_OS_LANG === "function") return window.STORM_DETECT_OS_LANG();
+    return normalizeLang(navigator.language || "en");
+  }
+
   const $ = (id) => document.getElementById(id);
   const mobileCardRefs = new WeakMap();
   let stormReducedMotionMq = null;
@@ -283,7 +307,7 @@
   let stormDrops = null;
 
   function tr(key, fallback) {
-    const lang = window.STORM_CURRENT_LANG || "en";
+    const lang = normalizeLang(window.STORM_CURRENT_LANG || detectDefaultLang());
     if (typeof window.STORM_TR === "function") {
       const val = window.STORM_TR(key, lang);
       if (val && val !== key) return val;
@@ -410,7 +434,16 @@
     }, 2800);
   }
 
-  function applyThemeAndAccent(theme, accent) {
+  function applyFont(fontId) {
+    const fonts = window.STORM_FONTS || [];
+    const entry = fonts.find((f) => f.id === fontId) || fonts[0];
+    const id = entry ? entry.id : (fontId || "Inter");
+    const fam = FONT_STACKS[id] || (entry && entry.family) || FONT_STACKS.Inter;
+    document.documentElement.style.setProperty("--font-family", fam);
+    renderSettingsPickers();
+  }
+
+  function applyThemeAndAccent(theme, accent, fontId) {
     const body = document.body;
     const validThemes = (window.STORM_THEMES || []).map((t) => t.id);
     const t = validThemes.includes(theme) ? theme : "midnight";
@@ -422,6 +455,8 @@
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute("content", acc);
 
+    if (fontId) applyFont(fontId);
+
     if (t === "storm") {
       startStormCanvas();
     } else {
@@ -432,12 +467,23 @@
   }
 
   function applyLanguage(lang) {
-    window.STORM_CURRENT_LANG = lang || "en";
+    const norm = normalizeLang(lang || detectDefaultLang());
+    window.STORM_CURRENT_LANG = norm;
+    document.documentElement.lang = norm;
+    document.documentElement.dir = (norm === "ar" || norm === "ur") ? "rtl" : "ltr";
+
     document.querySelectorAll("[data-i18n]").forEach((el) => {
-      el.textContent = tr(el.getAttribute("data-i18n"));
+      if (!el.dataset.i18nFallback) el.dataset.i18nFallback = el.textContent || "";
+      el.textContent = tr(el.getAttribute("data-i18n"), el.dataset.i18nFallback);
     });
     document.querySelectorAll("[data-m]").forEach((el) => {
       el.textContent = mtr(el.getAttribute("data-m"));
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      el.title = tr(el.getAttribute("data-i18n-title"), el.title || "");
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", tr(el.getAttribute("data-i18n-aria"), el.getAttribute("aria-label") || ""));
     });
     const searchEl = $("torrent-search");
     if (searchEl) searchEl.placeholder = tr("search_placeholder");
@@ -445,6 +491,7 @@
     if (urlsEl) urlsEl.placeholder = tr("add_magnet_placeholder");
     const saveEl = $("add-save-path");
     if (saveEl) saveEl.placeholder = tr("add_save_path");
+    stormSyncAllSelects();
     updateConnectionBadge(Boolean(state.appState));
     if (state.appState) {
       renderTorrents();
@@ -587,7 +634,7 @@
   async function bootstrap() {
     initStaticPickers();
     bindEvents();
-    applyLanguage(navigator.language?.slice(0, 2) || "en");
+    applyLanguage(detectDefaultLang());
 
     // Extract & immediately scrub #pin=... from URL hash so credentials never remain in URL/logs
     let hashPin = "";
@@ -632,13 +679,13 @@
       const infoRes = await fetch("/api/storm/info", { credentials: "same-origin" });
       if (infoRes.ok) {
         const info = await infoRes.json();
+        document.title = "STORM TORRENT";
         if (info.version) {
-          const titleStr = `STORM TORRENT ${info.version}`;
-          document.title = titleStr;
-          const hdrTitle = document.querySelector(".header-title");
-          if (hdrTitle) hdrTitle.textContent = titleStr;
-          const lgnTitle = document.querySelector(".login-title");
-          if (lgnTitle) lgnTitle.textContent = titleStr;
+          const cleanVer = String(info.version).replace(/^[vV]/, "");
+          const hdrVer = $("header-ver");
+          if (hdrVer) hdrVer.textContent = cleanVer;
+          const lgnVer = $("login-version");
+          if (lgnVer) lgnVer.textContent = cleanVer;
         }
         if (info.auth_required && !hashAuthOk) {
           state.authEnabled = true;
@@ -736,10 +783,11 @@
     if (data.settings) {
       const themeChanged = !prevSettings || prevSettings.theme !== data.settings.theme;
       const accentChanged = !prevSettings || prevSettings.accent !== data.settings.accent;
+      const fontChanged = !prevSettings || prevSettings.font !== data.settings.font;
       const langChanged = !prevSettings || prevSettings.language !== data.settings.language;
 
-      if (themeChanged || accentChanged) {
-        applyThemeAndAccent(data.settings.theme, data.settings.accent);
+      if (themeChanged || accentChanged || fontChanged) {
+        applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font);
       }
       if (langChanged) {
         applyLanguage(data.settings.language);
@@ -1322,6 +1370,7 @@
       }
       state.addCatDefaultApplied = true;
     }
+    stormSyncAllSelects();
   }
 
   async function handlePickedFile(file) {
@@ -1558,13 +1607,135 @@
   // Settings & STORM MINERVA
   // ============================================================================
 
+  function stormCloseSelectMenu() {
+    const old = document.getElementById("stormSelectPortal");
+    if (old) old.remove();
+    document.querySelectorAll(".storm-select-trigger.open").forEach((t) => t.classList.remove("open"));
+  }
+
+  function stormOpenSelectMenu(sel, trigger) {
+    const wasOpen = trigger.classList.contains("open");
+    stormCloseSelectMenu();
+    if (wasOpen || sel.disabled) return;
+    trigger.classList.add("open");
+
+    const portal = document.createElement("div");
+    portal.id = "stormSelectPortal";
+    portal.className = "ss-portal";
+
+    const card = document.createElement("div");
+    card.className = "ss-menu";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+
+    let headTitle = tr("select_option_title", "Select Option");
+    const row = sel.closest(".field-label, .field-block");
+    if (row) {
+      const lbl = row.querySelector("span, .field-head");
+      if (lbl && lbl.textContent.trim()) headTitle = lbl.textContent.trim();
+    }
+
+    const head = document.createElement("div");
+    head.className = "ss-head";
+    const hTitle = document.createElement("span");
+    hTitle.className = "ss-head-title";
+    hTitle.textContent = headTitle;
+    const hClose = document.createElement("button");
+    hClose.type = "button";
+    hClose.className = "storm-sq-btn storm-sq-sm storm-sq-close";
+    hClose.setAttribute("aria-label", tr("close_btn", "Close"));
+    hClose.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    hClose.onclick = (ev) => { ev.stopPropagation(); stormCloseSelectMenu(); };
+    head.appendChild(hTitle);
+    head.appendChild(hClose);
+    card.appendChild(head);
+
+    const listWrap = document.createElement("div");
+    listWrap.className = "ss-list";
+    listWrap.setAttribute("role", "listbox");
+
+    Array.from(sel.options || []).forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ss-item" + (opt.value === sel.value ? " active" : "");
+      btn.disabled = opt.disabled;
+      const sq = document.createElement("span");
+      sq.className = "ss-mark";
+      const lbl = document.createElement("span");
+      lbl.className = "ss-label";
+      lbl.textContent = opt.textContent || "";
+      btn.appendChild(sq);
+      btn.appendChild(lbl);
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (opt.disabled) return;
+        sel.value = opt.value;
+        const tLbl = trigger.querySelector(".ss-trig-label");
+        if (tLbl) tLbl.textContent = opt.textContent || "";
+        stormCloseSelectMenu();
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      listWrap.appendChild(btn);
+    });
+
+    card.appendChild(listWrap);
+    portal.appendChild(card);
+
+    let downOnPortal = false;
+    portal.addEventListener("pointerdown", (ev) => { downOnPortal = (ev.target === portal); });
+    portal.addEventListener("click", (ev) => {
+      if (downOnPortal && ev.target === portal) stormCloseSelectMenu();
+      downOnPortal = false;
+    });
+    document.body.appendChild(portal);
+
+    const activeEl = listWrap.querySelector(".ss-item.active");
+    if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+  }
+
+  function stormSyncAllSelects(root) {
+    (root || document).querySelectorAll("select.storm-select").forEach((sel) => {
+      if (sel.dataset.ssEnhanced === "1") {
+        const trig = sel.nextElementSibling;
+        if (trig && trig.classList.contains("storm-select-trigger")) {
+          const opt = sel.options[sel.selectedIndex] || sel.options[0];
+          const lbl = trig.querySelector(".ss-trig-label");
+          if (lbl) lbl.textContent = opt ? opt.textContent : "";
+          trig.disabled = sel.disabled;
+        }
+        return;
+      }
+      sel.dataset.ssEnhanced = "1";
+      const wrap = document.createElement("div");
+      wrap.className = "storm-select-wrap";
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      sel.classList.add("storm-select-native");
+
+      const trig = document.createElement("button");
+      trig.type = "button";
+      trig.className = "storm-select-trigger";
+      trig.disabled = sel.disabled;
+      const opt = sel.options[sel.selectedIndex] || sel.options[0];
+      trig.innerHTML = `<span class="ss-trig-label">${escapeHtml(opt ? opt.textContent : "")}</span>
+        <svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+      trig.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        stormOpenSelectMenu(sel, trig);
+      });
+      wrap.appendChild(trig);
+    });
+  }
+
   function initStaticPickers() {
     const langSel = $("set-language");
     if (langSel && window.STORM_LANGS) {
       langSel.innerHTML = window.STORM_LANGS.map(
-        (l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName)} (${escapeHtml(l.name)})</option>`
+        (l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName || l.label)}</option>`
       ).join("");
     }
+    stormSyncAllSelects();
     renderSettingsPickers();
   }
 
@@ -1573,6 +1744,7 @@
     const activeAccent = (
       getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6"
     ).toUpperCase();
+    const activeFont = state.appState?.settings?.font || "Inter";
 
     const tGrid = $("theme-grid");
     if (tGrid && window.STORM_THEMES) {
@@ -1594,11 +1766,24 @@
           style="background:${escapeHtml(a.hex)}"></button>`
       ).join("");
     }
+
+    const fGrid = $("font-grid");
+    if (fGrid && window.STORM_FONTS) {
+      fGrid.innerHTML = window.STORM_FONTS.map((f) => {
+        const fam = FONT_STACKS[f.id] || f.family;
+        return `
+        <button type="button" class="font-btn${f.id === activeFont ? " active" : ""}"
+          data-font="${escapeHtml(f.id)}" style="font-family:${escapeHtml(fam)}">
+          ${escapeHtml(f.name)}
+        </button>`;
+      }).join("");
+    }
   }
 
   function syncSettingsInputs(s) {
     if (!s) return;
-    $("set-language").value = s.language || "en";
+    $("set-language").value = normalizeLang(s.language || detectDefaultLang());
+    stormSyncAllSelects();
     $("set-dl-limit").value = s.dl_limit_kib ?? 0;
     $("set-ul-limit").value = s.up_limit_kib ?? 0;
     $("set-alt-dl-limit").value = s.alt_dl_limit_kib ?? 1024;
@@ -1718,9 +1903,17 @@
 
     // Sheet close & tabs
     $("sheet-close").addEventListener("click", closeDetailSheet);
-    $("detail-backdrop").addEventListener("click", (e) => {
-      if (e.target === $("detail-backdrop")) closeDetailSheet();
-    });
+    {
+      const bd = $("detail-backdrop");
+      let downOnBd = false;
+      bd.addEventListener("pointerdown", (e) => {
+        downOnBd = (e.target === bd);
+      });
+      bd.addEventListener("click", (e) => {
+        if (downOnBd && e.target === bd) closeDetailSheet();
+        downOnBd = false;
+      });
+    }
 
     document.querySelectorAll(".sheet-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
@@ -1830,6 +2023,42 @@
       const theme = state.appState?.settings?.theme || "midnight";
       applyThemeAndAccent(theme, accent);
       saveSettingsPatch({ accent });
+    });
+
+    const fGrid = $("font-grid");
+    if (fGrid) {
+      fGrid.addEventListener("click", (e) => {
+        const btn = e.target.closest(".font-btn");
+        if (!btn) return;
+        const font = btn.getAttribute("data-font");
+        if (!font) return;
+        if (state.appState && state.appState.settings) {
+          state.appState.settings.font = font;
+        }
+        applyFont(font);
+        saveSettingsPatch({ font });
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const sp = document.getElementById("stormSelectPortal");
+      if (sp) {
+        e.preventDefault();
+        stormCloseSelectMenu();
+        return;
+      }
+      const detBd = $("detail-backdrop");
+      if (detBd && !detBd.classList.contains("hidden")) {
+        e.preventDefault();
+        closeDetailSheet();
+        return;
+      }
+      const loginOv = $("login-overlay");
+      if (loginOv && !loginOv.classList.contains("hidden")) {
+        e.preventDefault();
+        showLoginOverlay(false);
+      }
     });
 
     ["set-dl-limit", "set-ul-limit", "set-alt-dl-limit", "set-alt-ul-limit", "set-alt-enabled"].forEach(

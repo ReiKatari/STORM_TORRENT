@@ -5,6 +5,22 @@
   const ACCENTS = window.STORM_ACCENTS || [];
   const FONTS = window.STORM_FONTS || [];
   const LANGS = window.STORM_LANGS || [];
+  const MULTI_SCRIPT_FALLBACK = '"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Nastaliq Urdu", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif';
+  const FONT_STACKS = {
+    "Inter": `"Inter", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Plus Jakarta Sans": `"Plus Jakarta Sans", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Geist": `"Geist", "Inter", ${MULTI_SCRIPT_FALLBACK}`,
+    "Manrope": `"Manrope", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Outfit": `"Outfit", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Montserrat": `"Montserrat", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Rubik": `"Rubik", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "Orbitron": `"Orbitron", "Segoe UI Variable", ${MULTI_SCRIPT_FALLBACK}`,
+    "JetBrains Mono": `"JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace`,
+    "Cascadia Code": `"Cascadia Code", "JetBrains Mono", Consolas, "Noto Sans Mono CJK SC", monospace`
+  };
+  const modalOpenStack = [];
+  let manualUpdateCheck = false;
+  let settingsResizeTimer = null;
 
   const EXTRA_TEXT = {
     ru: {
@@ -738,9 +754,35 @@
     return Math.max(0, Math.min(1, (Number(pct) || 0) / 100)).toFixed(4);
   }
 
+  function pushModalStack(id) {
+    if (!id) return;
+    const idx = modalOpenStack.indexOf(id);
+    if (idx !== -1) modalOpenStack.splice(idx, 1);
+    modalOpenStack.push(id);
+  }
+
+  function removeModalStack(id) {
+    if (!id) return;
+    const idx = modalOpenStack.indexOf(id);
+    if (idx !== -1) modalOpenStack.splice(idx, 1);
+  }
+
+  function getTopmostVisibleModal() {
+    for (let i = modalOpenStack.length - 1; i >= 0; i -= 1) {
+      const el = document.getElementById(modalOpenStack[i]);
+      if (el && !el.classList.contains("hidden") && !el.classList.contains("is-closing")) {
+        return el;
+      }
+    }
+    const visible = Array.from(document.querySelectorAll(".modal-backdrop:not(.hidden)"))
+      .filter((el) => !el.classList.contains("is-closing"));
+    return visible.length > 0 ? visible[visible.length - 1] : null;
+  }
+
   function closeModalAnimated(elOrId) {
     const modal = typeof elOrId === "string" ? document.getElementById(elOrId) : elOrId;
     if (!modal || modal.classList.contains("hidden") || modal.classList.contains("is-closing")) return;
+    removeModalStack(modal.id);
     const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReduced) {
       modal.classList.remove("is-closing");
@@ -770,8 +812,23 @@
     setTimeout(finish, 180);
   }
 
+  function normalizeLang(l) {
+    if (typeof window.STORM_NORMALIZE_LANG === "function") {
+      return window.STORM_NORMALIZE_LANG(l);
+    }
+    return String(l || "").trim() || "en";
+  }
+
+  function detectDefaultLang() {
+    if (typeof window.STORM_DETECT_OS_LANG === "function") {
+      return window.STORM_DETECT_OS_LANG();
+    }
+    return normalizeLang(navigator.language || "en");
+  }
+
   function currentLang() {
-    return (appState && appState.settings && appState.settings.language) || window.STORM_CURRENT_LANG || "ru";
+    const raw = (appState && appState.settings && appState.settings.language) || window.STORM_CURRENT_LANG || detectDefaultLang();
+    return normalizeLang(raw);
   }
 
   function formatNumber(n) {
@@ -810,12 +867,15 @@
     return key;
   }
 
-  function trEx(key) {
+  function trEx(key, fallback) {
     const lang = currentLang();
-    const bucket = lang === "ru" ? EXTRA_TEXT.ru : EXTRA_TEXT.en;
-    if (bucket && bucket[key]) return bucket[key];
     const shared = tr(key, "");
     if (shared && shared !== key) return shared;
+    const bucket = lang === "ru" ? EXTRA_TEXT.ru : (lang === "en" ? EXTRA_TEXT.en : null);
+    if (bucket && bucket[key]) return bucket[key];
+    if (fallback !== undefined && fallback !== null && String(fallback) !== "") {
+      return String(fallback);
+    }
     return (EXTRA_TEXT.en && EXTRA_TEXT.en[key]) || key;
   }
 
@@ -1239,6 +1299,88 @@
   // Custom Styled Dropdown Controller (.storm-dd)
   // =========================================================================
 
+  const popupHomeMap = new WeakMap();
+  let activeCenteredPopup = null;
+
+  function ensurePopupHead(el, titleText, onClose) {
+    let head = el.querySelector(":scope > .storm-popup-head");
+    if (!head) {
+      head = document.createElement("div");
+      head.className = "storm-popup-head";
+      head.innerHTML = `<span class="storm-popup-title"></span>
+        <button class="storm-sq-btn storm-sq-close" type="button" aria-label="${escapeHtml(trEx("close_btn", "Close"))}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>`;
+      el.insertBefore(head, el.firstChild);
+    }
+    const tEl = head.querySelector(".storm-popup-title");
+    if (tEl) tEl.textContent = titleText || trEx("select_option_title", "Select Option");
+    const cBtn = head.querySelector(".storm-sq-close");
+    if (cBtn) {
+      cBtn.setAttribute("aria-label", trEx("close_btn", "Close"));
+      cBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (typeof onClose === "function") onClose();
+      };
+    }
+  }
+
+  function closeCenteredPopupElement(targetEl) {
+    if (!activeCenteredPopup) return;
+    if (targetEl && activeCenteredPopup.el !== targetEl) return;
+    const { el, backdrop, onClose } = activeCenteredPopup;
+    activeCenteredPopup = null;
+    if (backdrop && backdrop.parentNode) backdrop.remove();
+    el.classList.remove("is-centered-popup");
+    el.classList.add("hidden");
+    const home = popupHomeMap.get(el);
+    if (home && home.parent && document.body.contains(home.parent)) {
+      if (home.nextSibling && home.nextSibling.parentNode === home.parent) {
+        home.parent.insertBefore(el, home.nextSibling);
+      } else {
+        home.parent.appendChild(el);
+      }
+    }
+    if (typeof onClose === "function") onClose();
+  }
+
+  function openCenteredPopupElement(el, titleText, onClose, skipHeader) {
+    if (!el) return;
+    if (activeCenteredPopup && activeCenteredPopup.el !== el) {
+      closeCenteredPopupElement();
+    }
+    if (!popupHomeMap.has(el) && el.parentNode) {
+      popupHomeMap.set(el, { parent: el.parentNode, nextSibling: el.nextSibling });
+    }
+    let backdrop = document.getElementById("stormPopupBackdrop");
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.id = "stormPopupBackdrop";
+      backdrop.className = "storm-popup-backdrop";
+      let downOnBd = false;
+      backdrop.addEventListener("pointerdown", (ev) => {
+        downOnBd = (ev.target === backdrop);
+      });
+      backdrop.addEventListener("click", (ev) => {
+        if (downOnBd && ev.target === backdrop) {
+          closeCenteredPopupElement();
+        }
+        downOnBd = false;
+      });
+      document.body.appendChild(backdrop);
+    }
+    if (!skipHeader) {
+      ensurePopupHead(el, titleText, () => closeCenteredPopupElement(el));
+    }
+    document.body.appendChild(el);
+    el.style.left = "";
+    el.style.top = "";
+    el.style.maxHeight = "";
+    el.classList.remove("hidden");
+    el.classList.add("is-centered-popup");
+    activeCenteredPopup = { el, backdrop, onClose };
+  }
+
   function closeAllCustomPopups(exceptRoot) {
     dropdownRegistry.forEach((ctrl) => {
       if (ctrl.root !== exceptRoot) ctrl.close();
@@ -1248,6 +1390,7 @@
     });
     const datMenu = document.getElementById("addDatMenu");
     if (datMenu && (!exceptRoot || !datMenu.closest(".storm-dd") || datMenu.closest(".storm-dd") !== exceptRoot)) {
+      closeCenteredPopupElement(datMenu);
       datMenu.classList.add("hidden");
     }
   }
@@ -1326,15 +1469,27 @@
       }
     }
 
+    function getPopupTitle() {
+      const row = selectEl.closest(".form-row, .add-v2-field, .detail-cat-inline, .add-rom-controls, .toolbar-group");
+      const lbl = row ? row.querySelector("label, .form-label, .add-v2-label") : null;
+      if (lbl && lbl.textContent.trim()) return lbl.textContent.trim();
+      return selectEl.getAttribute("aria-label") || selectEl.title || trEx("select_option_title", "Select Option");
+    }
+
     function open() {
       if (selectEl.disabled) return;
       closeAllCustomPopups(root);
+      closeColumnPickerPopover();
+      closeContextMenu();
       sync();
-      menu.classList.remove("hidden");
       root.classList.add("open");
       trigger.setAttribute("aria-expanded", "true");
       isOpen = true;
-      checkFlipUp();
+      openCenteredPopupElement(menu, getPopupTitle(), () => {
+        root.classList.remove("open", "drop-up");
+        trigger.setAttribute("aria-expanded", "false");
+        isOpen = false;
+      });
       const activeItem = menu.querySelector(".storm-dd-item.active") || menu.querySelector(".storm-dd-item");
       if (activeItem) {
         requestAnimationFrame(() => activeItem.scrollIntoView({ block: "nearest" }));
@@ -1343,10 +1498,11 @@
 
     function close() {
       if (!isOpen) return;
-      menu.classList.add("hidden");
+      isOpen = false;
       root.classList.remove("open", "drop-up");
       trigger.setAttribute("aria-expanded", "false");
-      isOpen = false;
+      closeCenteredPopupElement(menu);
+      menu.classList.add("hidden");
     }
 
     function sync() {
@@ -1518,7 +1674,7 @@
           .map((t) => `
             <span class="tag-chip">
               <span class="tag-chip-label">${escapeHtml(t)}</span>
-              <button class="tag-chip-remove" data-remove-tag="${escapeHtml(t)}" type="button" aria-label="Remove">×</button>
+              <button class="tag-chip-remove" data-remove-tag="${escapeHtml(t)}" type="button" aria-label="${escapeHtml(trEx("close_btn", "Close"))}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
             </span>`)
           .join("");
       }
@@ -1770,6 +1926,13 @@
     const maxW = Math.max(minW, vw - pad);
     const maxH = Math.max(minH, vh - pad);
 
+    const backendW = isSettings && appState && appState.settings ? Number(appState.settings.settings_modal_w) : 0;
+    const backendH = isSettings && appState && appState.settings ? Number(appState.settings.settings_modal_h) : 0;
+    if (isSettings && backendW > 0 && backendH > 0) {
+      card.style.width = `${Math.round(Math.max(minW, Math.min(maxW, backendW)))}px`;
+      card.style.height = `${Math.round(Math.max(minH, Math.min(maxH, backendH)))}px`;
+      return;
+    }
     const raw = localStorage.getItem(`storm_modal_size_${backdropId}`);
     if (raw) {
       try {
@@ -1800,6 +1963,7 @@
     restoreModalSize(backdropId);
     backdrop.classList.remove("is-closing");
     backdrop.classList.remove("hidden");
+    pushModalStack(backdropId);
     const card = backdrop.querySelector(".modal-card");
     requestAnimationFrame(() => clampModalCardToViewport(card));
   }
@@ -1929,12 +2093,20 @@
             card.classList.remove("is-resizing");
             if (didResize) {
               const finalRect = card.getBoundingClientRect();
+              const rw = Math.round(finalRect.width);
+              const rh = Math.round(finalRect.height);
               try {
                 localStorage.setItem(
                   `storm_modal_size_${modalId}`,
-                  JSON.stringify({ width: Math.round(finalRect.width), height: Math.round(finalRect.height) })
+                  JSON.stringify({ width: rw, height: rh })
                 );
               } catch (_) {}
+              if (modalId === "settingsModal" && appState && appState.settings) {
+                clearTimeout(settingsResizeTimer);
+                settingsResizeTimer = setTimeout(() => {
+                  updateSettingsPatch({ settings_modal_w: rw, settings_modal_h: rh });
+                }, 250);
+              }
             }
             if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
               renderVirtualFiles();
@@ -2259,7 +2431,8 @@
     const labelColor = isLight ? "#5a647a" : "#9cb0db";
 
     ctx.lineWidth = 1;
-    ctx.font = '600 10px "Inter", "Segoe UI", sans-serif';
+    const uiChartFont = getComputedStyle(document.documentElement).getPropertyValue("--font-family").trim() || "Segoe UI, sans-serif";
+    ctx.font = `600 10px ${uiChartFont}`;
     ctx.fillStyle = labelColor;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -2634,7 +2807,7 @@
 
     const fontEntry = FONTS.find((f) => f.id === settings.font) || FONTS[0];
     if (fontEntry) {
-      document.documentElement.style.setProperty("--font-family", fontEntry.family);
+      document.documentElement.style.setProperty("--font-family", FONT_STACKS[fontEntry.id] || fontEntry.family);
     }
 
     const rawScale = settings.ui_scale || "auto";
@@ -2646,8 +2819,10 @@
       document.documentElement.style.setProperty("--sidebar-width", `${sw}px`);
     }
 
-    window.STORM_CURRENT_LANG = settings.language || "ru";
-    document.documentElement.lang = window.STORM_CURRENT_LANG;
+    const normLang = normalizeLang(settings.language || detectDefaultLang());
+    window.STORM_CURRENT_LANG = normLang;
+    document.documentElement.lang = normLang;
+    document.documentElement.dir = (normLang === "ar" || normLang === "ur") ? "rtl" : "ltr";
 
     document.getElementById("btnCompact").classList.toggle("active", compact);
 
@@ -2668,7 +2843,15 @@
       if (!el.dataset.i18nFallback) {
         el.dataset.i18nFallback = el.textContent || "";
       }
-      if (k) el.textContent = tr(k, el.dataset.i18nFallback);
+      if (k) el.textContent = trEx(k, el.dataset.i18nFallback);
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-title");
+      if (k) el.title = trEx(k, el.title || "");
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-aria");
+      if (k) el.setAttribute("aria-label", trEx(k, el.getAttribute("aria-label") || ""));
     });
 
     const searchInp = document.getElementById("searchInput");
@@ -2696,12 +2879,12 @@
 
     const titleMap = [
       ["btnTitleAltSpeed", "speed_limit_toggle"],
-      ["btnTitleAdd", "add_torrent"],
       ["btnCompact", "tip_compact"],
+      ["btnOpenGuide", "tip_guide"],
       ["btnSettings", "tip_settings"],
       ["btnToggleMiniWidget", "btnMiniWidget"],
       ["btnWinMin", "tip_min"],
-      ["btnWinMax", "tip_max"],
+      ["btnWinMax", document.body.classList.contains("is-maximized") ? "tip_restore" : "tip_max"],
       ["btnWinClose", "tip_close"],
       ["btnPresetCategories", "preset_categories_btn"],
       ["btnToggleSidebar", "toggleSidebar"],
@@ -3043,7 +3226,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = appState.version || "2.3.1";
+    const ver = String(appState.version || "2.4.0").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -3092,10 +3275,11 @@
     const upd = appState.update_info;
     const updPill = document.getElementById("btnUpdatePill");
     if (updPill) {
-      if (upd && upd.update_available && upd.latest_version) {
+      const latestClean = upd && upd.latest_version ? String(upd.latest_version).replace(/^[vV]/, "") : "";
+      if (upd && upd.update_available && latestClean) {
         updPill.classList.remove("hidden");
         document.getElementById("updatePillText").textContent =
-          `${trEx("update_available")}: ${upd.latest_version}`;
+          `${trEx("update_available")}: ${latestClean}`;
       } else {
         updPill.classList.add("hidden");
       }
@@ -3233,31 +3417,17 @@
 
   function closeColumnPickerPopover() {
     const pop = document.getElementById("colPickerPopover");
-    if (pop) pop.classList.add("hidden");
+    if (!pop) return;
+    closeCenteredPopupElement(pop);
+    pop.classList.add("hidden");
   }
 
   function positionColPickerPopover() {
     const pop = document.getElementById("colPickerPopover");
-    const btn = document.getElementById("btnTableColumns");
-    if (!pop || !btn) return;
-    if (!colPickerPortaled && pop.parentNode !== document.body) {
-      document.body.appendChild(pop);
-      colPickerPortaled = true;
-    }
-    pop.classList.add("is-fixed-portal");
-    const rect = btn.getBoundingClientRect();
-    const popW = pop.offsetWidth || 230;
-    const popH = Math.min(pop.offsetHeight || 340, window.innerHeight - 16);
-    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.right - popW));
-    let top = rect.bottom + 6;
-    if (top + popH > window.innerHeight - 8 && rect.top - popH - 6 >= 8) {
-      top = rect.top - popH - 6;
-    } else if (top + popH > window.innerHeight - 8) {
-      top = Math.max(8, window.innerHeight - popH - 8);
-    }
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
-    pop.style.maxHeight = `${Math.max(160, window.innerHeight - Math.round(top) - 10)}px`;
+    if (!pop) return;
+    openCenteredPopupElement(pop, tr("colPickerTitle", "Колонки таблицы"), () => {
+      pop.classList.add("hidden");
+    }, true);
   }
 
   function closeInlineCategoryPopover() {
@@ -3457,7 +3627,7 @@
           return `
             <div class="sidebar-tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" role="button" tabindex="0">
               <span>${escapeHtml(tag)} (${cnt})</span>
-              <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" title="${escapeHtml(tr("btn_delete"))}">×</button>
+              <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" title="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
             </div>`;
         })
         .join("");
@@ -4851,15 +5021,16 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = appState.version || "2.3.1";
+    const ver = String(appState.version || "2.4.0").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
     const updTxt = document.getElementById("lblUpdateStatusText");
     if (updTxt) {
-      updTxt.textContent = upd.update_available && upd.latest_version
-        ? `${trEx("update_available")}: ${upd.latest_version}`
-        : (upd.checked_at ? trEx("up_to_date") : "");
+      const latestClean = upd.latest_version ? String(upd.latest_version).replace(/^[vV]/, "") : "";
+      updTxt.textContent = upd.update_available && latestClean
+        ? `${trEx("update_available")}: ${latestClean}`
+        : "";
     }
 
     // Automation live indicators
@@ -5071,7 +5242,8 @@
     // 10 Fonts
     document.getElementById("fontPills").innerHTML = FONTS.map((f) => {
       const act = (s.font || "Inter") === f.id;
-      return `<button class="font-pill ${act ? "active" : ""}" data-set-font="${escapeHtml(f.id)}" type="button" style="font-family:${f.family};">${escapeHtml(f.name)}</button>`;
+      const fam = FONT_STACKS[f.id] || f.family;
+      return `<button class="font-pill ${act ? "active" : ""}" data-set-font="${escapeHtml(f.id)}" type="button" style="font-family:${escapeHtml(fam)};">${escapeHtml(f.name)}</button>`;
     }).join("");
 
     // Downloads tab
@@ -5223,7 +5395,9 @@
     document.getElementById("setWindowsToasts").checked = s.windows_toast_notifications !== false;
     document.getElementById("setFloatingWidgetEnabled").checked = !!s.floating_widget_enabled;
     const opVal = Math.max(45, Math.min(100, Number(s.floating_widget_opacity) || 92));
-    document.getElementById("setFloatingWidgetOpacity").value = String(opVal);
+    const opRange = document.getElementById("setFloatingWidgetOpacity");
+    opRange.value = String(opVal);
+    syncRangeFill(opRange);
     document.getElementById("lblFloatingWidgetOpacityVal").textContent = `${opVal}%`;
     const fwSizeSel = document.getElementById("setFloatingWidgetSize");
     if (fwSizeSel) fwSizeSel.value = s.floating_widget_size || "standard";
@@ -7424,7 +7598,8 @@
     const gridColor = isLight ? "rgba(15, 23, 42, 0.1)" : "rgba(148, 163, 184, 0.14)";
     const lblColor = isLight ? "#475569" : "#94a3b8";
 
-    ctx.font = "600 10px Inter, sans-serif";
+    const statsChartFont = getComputedStyle(document.documentElement).getPropertyValue("--font-family").trim() || "Segoe UI, sans-serif";
+    ctx.font = `600 10px ${statsChartFont}`;
     ctx.strokeStyle = gridColor;
     ctx.fillStyle = lblColor;
     ctx.lineWidth = 1;
@@ -7480,8 +7655,348 @@
     ctx.restore();
   }
 
+  function syncRangeFill(el) {
+    if (!el || el.type !== "range") return;
+    const min = el.min !== "" ? Number(el.min) : 0;
+    const max = el.max !== "" ? Number(el.max) : 100;
+    const val = el.value !== "" ? Number(el.value) : min;
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.setProperty("--range-pct", `${pct.toFixed(2)}%`);
+  }
+
+  function syncAllRangeFills(root) {
+    (root || document).querySelectorAll('input[type="range"]').forEach((el) => {
+      syncRangeFill(el);
+      if (!el.dataset.rangeFillBound) {
+        el.dataset.rangeFillBound = "1";
+        el.addEventListener("input", () => syncRangeFill(el));
+      }
+    });
+  }
+
+  function selectLocalizedReleaseNotes(notes, lang) {
+    const raw = String(notes || "").trim();
+    if (!raw) return "";
+    const norm = normalizeLang(lang || "en");
+    const langMeta = LANGS.find((l) => l.code === norm);
+    const enMeta = LANGS.find((l) => l.code === "en");
+    const candidates = [
+      langMeta ? langMeta.nativeName : "",
+      langMeta ? langMeta.name : "",
+      norm,
+      norm.toLowerCase(),
+      norm.split("-")[0]
+    ].filter(Boolean);
+    const fallbackCandidates = [enMeta ? enMeta.nativeName : "English", "English", "en"];
+
+    const matchDetails = (targets) => {
+      const re = /<details[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
+      let m;
+      while ((m = re.exec(raw)) !== null) {
+        const sum = m[1].replace(/<[^>]+>/g, "").trim().toLowerCase();
+        for (let i = 0; i < targets.length; i += 1) {
+          const t = targets[i].toLowerCase();
+          if (sum === t || sum.includes(t)) return m[2].trim();
+        }
+      }
+      return "";
+    };
+
+    const hit = matchDetails(candidates);
+    if (hit) return hit;
+
+    const escaped = norm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const markerRe = new RegExp(`<!--\\s*lang:${escaped}\\s*-->([\\s\\S]*?)(?=<!--\\s*lang:|$)`, "i");
+    const mm = raw.match(markerRe);
+    if (mm && mm[1].trim()) return mm[1].trim();
+
+    // Legacy ## Language section headings
+    const secRe = /(?:^|\n)##\s+([^\n]+)\n([\s\S]*?)(?=\n##\s+|$)/g;
+    const sections = [];
+    let sm;
+    while ((sm = secRe.exec(raw)) !== null) {
+      sections.push({ head: sm[1].trim().toLowerCase(), body: sm[2].trim() });
+    }
+    if (sections.length > 1) {
+      for (let i = 0; i < candidates.length; i += 1) {
+        const cand = candidates[i].toLowerCase();
+        const found = sections.find((sec) => sec.head === cand || sec.head.includes(cand));
+        if (found && found.body) return found.body;
+      }
+      for (let i = 0; i < fallbackCandidates.length; i += 1) {
+        const cand = fallbackCandidates[i].toLowerCase();
+        const found = sections.find((sec) => sec.head === cand || sec.head.includes(cand));
+        if (found && found.body) return found.body;
+      }
+    }
+
+    const fb = matchDetails(fallbackCandidates);
+    if (fb) return fb;
+    return raw;
+  }
+
+  function renderReleaseMd(md, esc) {
+    const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let inList = false;
+    const inline = (txt) => {
+      let outTxt = esc(txt);
+      outTxt = outTxt.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      outTxt = outTxt.replace(/`([^`]+)`/g, "<code>$1</code>");
+      return outTxt;
+    };
+    const closeList = () => {
+      if (inList) {
+        out.push("</ul>");
+        inList = false;
+      }
+    };
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      if (/^#{1,4}\s+/.test(line)) {
+        closeList();
+        out.push(`<h4>${inline(line.replace(/^#{1,4}\s+/, ""))}</h4>`);
+      } else if (/^[-*]\s+/.test(line)) {
+        if (!inList) {
+          out.push("<ul>");
+          inList = true;
+        }
+        out.push(`<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`);
+      } else {
+        closeList();
+        out.push(`<p style="margin:4px 0">${inline(line)}</p>`);
+      }
+    }
+    closeList();
+    return out.join("");
+  }
+
+  function openUpdateModal(info) {
+    if (!info) return;
+    const card = document.getElementById("updateModalCard");
+    if (!card) return;
+    const lang = currentLang();
+    const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
+    const mdHtml = renderReleaseMd(locNotes, escapeHtml);
+    const curVer = String((appState && appState.version) || "2.4.0").replace(/^[vV]/, "");
+    const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
+
+    const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
+    const sgwName = info.sgw_asset_name || (info.source === "stormgamesworld" ? info.asset_name : "");
+    const sgwSize = Number(info.sgw_asset_size || (info.source === "stormgamesworld" ? info.asset_size : 0) || 0);
+    const sgwPage = info.sgw_release_url || "https://stormgamesworld.ru/programs?repo=STORM_TORRENT";
+
+    const ghUrl = info.github_download_url || (info.source === "github" ? info.download_url : "");
+    const ghName = info.github_asset_name || (info.source === "github" ? info.asset_name : "");
+    const ghSize = Number(info.github_asset_size || (info.source === "github" ? info.asset_size : 0) || 0);
+    const ghPage = info.github_release_url || (newVer ? `https://github.com/ReiKatari/STORM_TORRENT/releases/tag/${newVer}` : "https://github.com/ReiKatari/STORM_TORRENT/releases");
+
+    const hasSgw = Boolean(sgwUrl) || info.source === "stormgamesworld";
+    const hasGh = Boolean(ghUrl) || info.source === "github" || Boolean(info.release_url);
+    let selected = info.source === "github" && hasGh ? "github" : (hasSgw ? "storm" : "github");
+
+    let dateStr = "";
+    if (info.published_at) {
+      try {
+        const d = new Date(info.published_at);
+        if (!Number.isNaN(d.getTime())) {
+          dateStr = d.toLocaleDateString(lang === "pt" ? "pt-BR" : lang, { day: "2-digit", month: "short", year: "numeric" });
+        }
+      } catch (_) {}
+    }
+
+    const activeMeta = () => {
+      if (selected === "github") {
+        return {
+          label: "GitHub",
+          url: ghUrl || info.download_url || "",
+          name: ghName || info.asset_name || "",
+          size: ghSize || Number(info.asset_size || 0),
+          page: ghPage || info.release_url || ""
+        };
+      }
+      return {
+        label: "STORM GAMES WORLD",
+        url: sgwUrl || info.download_url || "",
+        name: sgwName || info.asset_name || "",
+        size: sgwSize || Number(info.asset_size || 0),
+        page: sgwPage || info.release_url || ""
+      };
+    };
+
+    const renderInner = () => {
+      const m = activeMeta();
+      const sizeStr = m.size > 0 ? formatBytes(m.size) : "";
+      return `
+        <div class="storm-upd-head">
+          <div class="storm-upd-icon-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          </div>
+          <div class="storm-upd-title-col">
+            <h3>${escapeHtml(trEx("update_available", "Update Available"))}</h3>
+            <span class="storm-upd-sub">STORM TORRENT</span>
+          </div>
+        </div>
+        <div class="modal-body storm-upd-body">
+          <div class="storm-upd-ver-card">
+            <div class="storm-upd-ver-col">
+              <span class="storm-upd-kicker">${escapeHtml(trEx("update_current_label", "CURRENT"))}</span>
+              <strong class="storm-upd-ver tabular">${escapeHtml(curVer)}</strong>
+            </div>
+            <div class="storm-upd-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </div>
+            <div class="storm-upd-ver-col right">
+              <span class="storm-upd-kicker">${escapeHtml(trEx("update_new_label", "NEW"))}</span>
+              <strong class="storm-upd-ver accent tabular">${escapeHtml(newVer || "-")}</strong>
+            </div>
+          </div>
+
+          <div class="upd-meta-chips">
+            <span class="storm-upd-chip active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${escapeHtml(m.label)}</span>
+            ${sizeStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span class="tabular">${escapeHtml(sizeStr)}</span></span>` : ""}
+            ${dateStr ? `<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${escapeHtml(dateStr)}</span>` : ""}
+          </div>
+
+          <div class="storm-upd-kicker" style="margin-top:2px;">${escapeHtml(trEx("update_whats_new", "What's New"))}</div>
+          <div class="upd-md">${mdHtml || "-"}</div>
+
+          <div class="storm-upd-kicker">${escapeHtml(trEx("update_source_label", "Download Mirror"))}</div>
+          <div class="storm-upd-mirrors">
+            <button class="storm-upd-mirror ${selected === "github" ? "active" : ""}" data-umir="github" type="button" ${!hasGh ? "disabled" : ""}>GitHub</button>
+            <button class="storm-upd-mirror ${selected === "storm" ? "active" : ""}" data-umir="storm" type="button" ${!hasSgw ? "disabled" : ""}>STORM GAMES WORLD</button>
+          </div>
+
+          <div id="updProgWrap" class="hidden storm-upd-prog">
+            <div class="progress-track"><div class="progress-fill" id="updProgBar" style="width:0%"></div></div>
+            <div id="updProgTxt" class="tabular" style="font-size:11.8px;margin-top:5px;color:var(--muted)"></div>
+          </div>
+
+          <button class="btn-3d btn-primary full-width storm-upd-cta" id="mUpdateNow" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>${escapeHtml(trEx("update_now", "Update"))}</span>
+          </button>
+
+          <div class="storm-upd-secondary">
+            <button class="btn-3d btn-ghost" id="mLater" type="button">${escapeHtml(trEx("update_later", "Later"))}</button>
+            <button class="btn-3d btn-ghost" id="mSkipVer" type="button">${escapeHtml(trEx("update_skip", "Skip"))}</button>
+          </div>
+
+          <button class="storm-upd-link-btn" id="mOpenRelPage" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            <span>${escapeHtml(trEx("update_open_page", "Open Release Page"))}</span>
+          </button>
+        </div>`;
+    };
+
+    const wire = () => {
+      card.querySelectorAll("[data-umir]").forEach((b) => {
+        b.onclick = () => {
+          if (b.disabled) return;
+          selected = b.dataset.umir;
+          card.innerHTML = renderInner();
+          wire();
+        };
+      });
+      const laterBtn = document.getElementById("mLater");
+      if (laterBtn) laterBtn.onclick = () => closeModalAnimated("updateModal");
+      const skipBtn = document.getElementById("mSkipVer");
+      if (skipBtn) skipBtn.onclick = () => {
+        try { localStorage.setItem("storm_skipped_ver", newVer); } catch (_) {}
+        closeModalAnimated("updateModal");
+      };
+      const relBtn = document.getElementById("mOpenRelPage");
+      if (relBtn) relBtn.onclick = () => sendIpc("open_url", { url: activeMeta().page });
+      const nowBtn = document.getElementById("mUpdateNow");
+      if (nowBtn) nowBtn.onclick = () => {
+        const m = activeMeta();
+        if (!m.url) {
+          sendIpc("open_url", { url: m.page });
+          return;
+        }
+        const wrap = document.getElementById("updProgWrap");
+        if (wrap) wrap.classList.remove("hidden");
+        nowBtn.disabled = true;
+        sendIpc("download_update", { url: m.url, asset_name: m.name });
+      };
+    };
+
+    card.innerHTML = renderInner();
+    openModal("updateModal");
+    wire();
+  }
+
+  function openUpdateInfoModal(mode, message) {
+    if (mode !== "error") return;
+    const card = document.getElementById("updateModalCard");
+    if (!card) return;
+    const bodyText = message ? String(message) : trEx("update_error_default", "Failed to check for updates.");
+    card.innerHTML = `
+      <div class="storm-upd-head">
+        <div class="storm-upd-icon-box err">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3>${escapeHtml(trEx("update_error_title", "Update Error"))}</h3>
+          <span class="storm-upd-sub">STORM TORRENT</span>
+        </div>
+      </div>
+      <div class="modal-body storm-upd-body">
+        <p class="modal-text" style="text-align:center;">${escapeHtml(bodyText)}</p>
+      </div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-ghost" id="mUpdErrClose" type="button" data-i18n="close_btn">${escapeHtml(trEx("close_btn", "Close"))}</button>
+        <button class="btn-3d btn-primary" id="mUpdErrRetry" type="button">${escapeHtml(trEx("update_retry", "Retry"))}</button>
+      </div>`;
+    openModal("updateModal");
+    const closeBtn = document.getElementById("mUpdErrClose");
+    if (closeBtn) closeBtn.onclick = () => closeModalAnimated("updateModal");
+    const retryBtn = document.getElementById("mUpdErrRetry");
+    if (retryBtn) retryBtn.onclick = () => {
+      closeModalAnimated("updateModal");
+      manualUpdateCheck = true;
+      sendIpc("check_updates", {});
+    };
+  }
+
+  function openExitConfirmModal() {
+    openModal("exitConfirmModal");
+  }
+
+  function renderGuideModalBody() {
+    const body = document.getElementById("guideModalBody");
+    if (!body || !window.STORM_GUIDE) return;
+    window.STORM_GUIDE.render(body, {
+      tr: trEx,
+      esc: escapeHtml,
+      jump: (target) => {
+        closeModalAnimated("guideModal");
+        if (target === "add") {
+          openAddModal("magnet");
+        } else if (target === "stats") {
+          openStatsModal();
+        } else if (target === "settings") {
+          openSettingsModal("appearance");
+        }
+      }
+    });
+  }
+
+  function openGuideModal() {
+    renderGuideModalBody();
+    openModal("guideModal");
+  }
+
   function closeContextMenu() {
-    document.getElementById("contextMenu").classList.add("hidden");
+    const menu = document.getElementById("contextMenu");
+    if (menu) {
+      closeCenteredPopupElement(menu);
+      menu.classList.add("hidden");
+    }
     contextTargetHash = null;
   }
 
@@ -8071,8 +8586,57 @@
     renderDiskSpaceMeter();
   };
 
+  window.__stormWindowState = function (payload) {
+    const isMax = !!(payload && (typeof payload === "object" ? payload.maximized : payload));
+    document.body.classList.toggle("is-maximized", isMax);
+    const maxBtn = document.getElementById("btnWinMax");
+    if (maxBtn) {
+      const tipKey = isMax ? "tip_restore" : "tip_max";
+      const tipTxt = trEx(tipKey, isMax ? "Restore" : "Maximize");
+      maxBtn.title = tipTxt;
+      maxBtn.setAttribute("aria-label", tipTxt);
+      maxBtn.innerHTML = isMax
+        ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="3" width="8" height="8" rx="1.2"/><path d="M3 5.5V12a1 1 0 0 0 1 1h6.5"/></svg>'
+        : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>';
+    }
+  };
+
   window.__stormSetMaximized = function (flag) {
-    document.body.classList.toggle("is-maximized", !!flag);
+    window.__stormWindowState({ maximized: !!flag });
+  };
+
+  window.__stormOpenExitConfirm = function () {
+    openExitConfirmModal();
+  };
+
+  window.__stormOnUpdateChecked = function (info) {
+    const isManual = manualUpdateCheck;
+    manualUpdateCheck = false;
+    if (info && (info.update_available || info.has_update)) {
+      if (appState) appState.update_info = info;
+      renderHeaderAndKpis();
+      openUpdateModal(info);
+    } else if (isManual && info && info.error) {
+      openUpdateInfoModal("error", info.error);
+    }
+  };
+
+  window.__stormUpdateDownload = function (downloaded, total, pct, status) {
+    const wrap = document.getElementById("updProgWrap");
+    if (wrap) wrap.classList.remove("hidden");
+    const bar = document.getElementById("updProgBar");
+    const txt = document.getElementById("updProgTxt");
+    const pNum = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (bar) bar.style.width = `${pNum}%`;
+    if (txt) {
+      const label = status || trEx("update_downloading", "Downloading update...");
+      txt.textContent = `${pNum}% (${label})`;
+    }
+  };
+
+  window.__stormOnUpdateError = function (errMsg) {
+    manualUpdateCheck = false;
+    openUpdateInfoModal("error", errMsg);
   };
 
   window.__stormDragOverlay = function (show) {
@@ -8264,6 +8828,9 @@
     if (e.button === 0 && e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
       sendIpc("window_drag", {});
     }
+    if (e.target.closest(".storm-popup-backdrop") || e.target.closest(".is-centered-popup")) {
+      return;
+    }
     if (!e.target.closest("#contextMenu")) {
       closeContextMenu();
     }
@@ -8315,7 +8882,12 @@
 
   document.getElementById("btnWinMin").addEventListener("click", () => sendIpc("window_minimize", {}));
   document.getElementById("btnWinMax").addEventListener("click", () => sendIpc("window_toggle_maximize", {}));
-  document.getElementById("btnWinClose").addEventListener("click", () => sendIpc("window_hide_to_tray", {}));
+  document.getElementById("btnWinClose").addEventListener("click", () => sendIpc("window_request_close", {}));
+  document.getElementById("btnExitCancel").addEventListener("click", () => closeModalAnimated("exitConfirmModal"));
+  document.getElementById("btnExitConfirm").addEventListener("click", () => {
+    closeModalAnimated("exitConfirmModal");
+    sendIpc("confirm_exit", {});
+  });
   document.getElementById("btnToggleSidebar").addEventListener("click", () => {
     const nextCollapsed = !document.body.classList.contains("sidebar-collapsed");
     document.body.classList.toggle("sidebar-collapsed", nextCollapsed);
@@ -8337,16 +8909,17 @@
     sendIpc("window_toggle_compact", {});
   });
   document.getElementById("btnTitleAltSpeed").addEventListener("click", () => sendIpc("toggle_alt_speed", {}));
-  document.getElementById("btnTitleAdd").addEventListener("click", () => openAddModal("magnet"));
   document.getElementById("btnToggleMiniWidget").addEventListener("click", () => sendIpc("toggle_floating_widget", {}));
+  document.getElementById("btnOpenGuide").addEventListener("click", openGuideModal);
   document.getElementById("btnSettings").addEventListener("click", () => openSettingsModal("appearance"));
   document.getElementById("runtimeBadgesBar").addEventListener("click", (e) => {
     const pill = e.target.closest("[data-runtime-tab]");
     if (pill) openSettingsModal(pill.getAttribute("data-runtime-tab") || "automation");
   });
   document.getElementById("btnUpdatePill").addEventListener("click", () => {
-    const url = appState && appState.update_info && (appState.update_info.release_url || appState.update_info.download_url);
-    if (url) sendIpc("open_url", { url });
+    if (appState && appState.update_info) {
+      openUpdateModal(appState.update_info);
+    }
   });
 
   // Sidebar navigation, categories, tags, MINERVA footer
@@ -8456,8 +9029,6 @@
     if (dir) sendIpc("open_folder", { path: dir });
   });
   document.getElementById("btnQuickPhoneQr").addEventListener("click", () => openSettingsModal("mobile"));
-  document.getElementById("btnQuickPresetCats").addEventListener("click", createHomeCategoriesPreset);
-  document.getElementById("btnQuickMinerva").addEventListener("click", () => openSettingsModal("minerva"));
 
   document.querySelectorAll("[data-speed-profile]").forEach((btn) => {
     btn.addEventListener("click", () => applySpeedProfile(btn.getAttribute("data-speed-profile")));
@@ -8498,7 +9069,6 @@
   document.getElementById("btnToolbarAddMagnet").addEventListener("click", () => openAddModal("magnet"));
   document.getElementById("btnEmptyAddFile").addEventListener("click", () => sendIpc("pick_torrent_file", {}));
   document.getElementById("btnEmptyAddMagnet").addEventListener("click", () => openAddModal("magnet"));
-  document.getElementById("btnEmptyRestoreTasks").addEventListener("click", () => openTaskSnapshotModal("restore"));
 
   function allTorrentHashes() {
     return ((appState && appState.torrents) || []).map((t) => t.hash).filter(Boolean);
@@ -8776,13 +9346,11 @@
     renderTorrentsList();
 
     const menu = document.getElementById("contextMenu");
-    menu.classList.remove("hidden");
-    const mw = menu.offsetWidth || 230;
-    const mh = menu.offsetHeight || 420;
-    const x = Math.min(e.clientX, window.innerWidth - mw - 10);
-    const y = Math.min(e.clientY, window.innerHeight - mh - 10);
-    menu.style.left = `${Math.max(6, x)}px`;
-    menu.style.top = `${Math.max(6, y)}px`;
+    closeAllCustomPopups();
+    closeColumnPickerPopover();
+    openCenteredPopupElement(menu, trEx("actions_menu_title", "Actions"), () => {
+      contextTargetHash = null;
+    });
   }
 
   document.getElementById("torrentCardsList").addEventListener("click", handleTorrentRowClick);
@@ -9842,10 +10410,15 @@
     const menu = document.getElementById("addDatMenu");
     const isHidden = menu.classList.contains("hidden");
     closeAllCustomPopups();
-    if (isHidden) menu.classList.remove("hidden");
+    if (isHidden) {
+      openCenteredPopupElement(menu, tr("rom_dat_btn", "DAT"), () => {
+        menu.classList.add("hidden");
+      });
+    }
   });
 
   document.getElementById("btnRomDatImport").addEventListener("click", () => {
+    closeCenteredPopupElement(document.getElementById("addDatMenu"));
     document.getElementById("addDatMenu").classList.add("hidden");
     sendIpc("import_dat_filter", {
       files: addFilesState.map((f) => ({
@@ -9858,6 +10431,7 @@
   });
 
   document.getElementById("btnRomDatExport").addEventListener("click", () => {
+    closeCenteredPopupElement(document.getElementById("addDatMenu"));
     document.getElementById("addDatMenu").classList.add("hidden");
     const selected = addFilesState.filter((f) => f.checked && f.priority > 0);
     const list = selected.length > 0 ? selected : addFilesState;
@@ -10373,6 +10947,7 @@
     sendIpc("toggle_floating_widget", { enabled: e.target.checked });
   });
   document.getElementById("setFloatingWidgetOpacity").addEventListener("input", (e) => {
+    syncRangeFill(e.target);
     const val = Math.max(45, Math.min(100, parseInt(e.target.value, 10) || 92));
     document.getElementById("lblFloatingWidgetOpacityVal").textContent = `${val}%`;
   });
@@ -10492,7 +11067,7 @@
       path_remaps: remaps
     });
   });
-  document.getElementById("btnCheckUpdates").addEventListener("click", () => sendIpc("check_updates", {}));
+  document.getElementById("btnCheckUpdates").addEventListener("click", () => { manualUpdateCheck = true; sendIpc("check_updates", {}); });
   document.getElementById("btnSystemPresetCategories").addEventListener("click", createHomeCategoriesPreset);
 
   document.getElementById("btnExportSettings").addEventListener("click", () => {
@@ -10502,7 +11077,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${(appState && appState.version) || "2.3.1"}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "2.4.0").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -10869,11 +11444,16 @@
   });
 
   document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+    let downOnBackdrop = false;
+    backdrop.addEventListener("pointerdown", (e) => {
+      downOnBackdrop = (e.target === backdrop);
+    });
     backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) {
+      if (downOnBackdrop && e.target === backdrop) {
         if (backdrop.id === "addModal") closeAddModal(false);
         else closeModalAnimated(backdrop);
       }
+      downOnBackdrop = false;
     });
   });
 
@@ -10926,9 +11506,75 @@
 
   // Keyboard Shortcuts: Ctrl+O, Ctrl+A, Space, Delete, ESC
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      closeAllModals();
+    if (e.key === "F1") {
+      e.preventDefault();
+      openGuideModal();
       return;
+    }
+    if (e.key === "Escape") {
+      if (activeCenteredPopup) {
+        closeCenteredPopupElement();
+        return;
+      }
+      const openDrop = document.querySelector(".storm-dd.open, .tag-picker.open");
+      const colPop = document.getElementById("colPickerPopover");
+      const datMenu = document.getElementById("addDatMenu");
+      const ctxMenu = document.getElementById("contextMenu");
+      const dropOverlay = document.getElementById("dropOverlay");
+      if (
+        openDrop ||
+        (colPop && !colPop.classList.contains("hidden")) ||
+        (datMenu && !datMenu.classList.contains("hidden")) ||
+        (ctxMenu && !ctxMenu.classList.contains("hidden")) ||
+        inlineCatPopoverEl
+      ) {
+        closeContextMenu();
+        closeAllCustomPopups();
+        closeColumnPickerPopover();
+        closeInlineCategoryPopover();
+        return;
+      }
+      if (dropOverlay && !dropOverlay.classList.contains("hidden")) {
+        dropOverlay.classList.add("hidden");
+        return;
+      }
+      const topModal = getTopmostVisibleModal();
+      if (topModal) {
+        if (topModal.id === "addModal") closeAddModal(false);
+        else closeModalAnimated(topModal);
+        return;
+      }
+      return;
+    }
+    const topGuide = getTopmostVisibleModal();
+    if (topGuide && topGuide.id === "guideModal" && window.STORM_GUIDE) {
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        window.STORM_GUIDE.step(1, document.getElementById("guideModalBody"), {
+          tr: trEx,
+          esc: escapeHtml,
+          jump: (target) => {
+            closeModalAnimated("guideModal");
+            if (target === "add") openAddModal("magnet");
+            else if (target === "stats") openStatsModal();
+            else if (target === "settings") openSettingsModal("appearance");
+          }
+        });
+        return;
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        window.STORM_GUIDE.step(-1, document.getElementById("guideModalBody"), {
+          tr: trEx,
+          esc: escapeHtml,
+          jump: (target) => {
+            closeModalAnimated("guideModal");
+            if (target === "add") openAddModal("magnet");
+            else if (target === "stats") openStatsModal();
+            else if (target === "settings") openSettingsModal("appearance");
+          }
+        });
+        return;
+      }
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
       e.preventDefault();
@@ -11107,6 +11753,7 @@
   editTagPicker = createTagPicker("editTagPicker");
   setDefaultTagPicker = createTagPicker("setDefaultTagPicker", (tags) => updateSettingsPatch({ default_tags: tags }));
   initResizableDraggableModals();
+  syncAllRangeFills();
   initCanvasResizeObservers();
   bindChartHover(document.getElementById("speedChart"));
   bindChartHover(document.getElementById("detailSpeedChart"));

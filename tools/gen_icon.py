@@ -367,7 +367,8 @@ def render_svg(page, svg: str) -> Image.Image:
 
 def build_ico(hi_res: Image.Image, tray_hi_res: Image.Image, out_ico: Path) -> None:
     """Pack crisp multi-layer ICO with PNG payloads for 16..256 px."""
-    sizes = [16, 24, 32, 48, 64, 128, 256]
+    from PIL import ImageFilter
+    sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
     entries = []
     payloads = []
     offset = 6 + 16 * len(sizes)
@@ -375,6 +376,8 @@ def build_ico(hi_res: Image.Image, tray_hi_res: Image.Image, out_ico: Path) -> N
     for s in sizes:
         src = tray_hi_res if s <= 24 else hi_res
         layer = src.resize((s, s), Image.Resampling.LANCZOS)
+        if s <= 48:
+            layer = layer.filter(ImageFilter.UnsharpMask(radius=0.6, percent=90, threshold=3))
         buf = BytesIO()
         layer.save(buf, format="PNG", optimize=True)
         data = buf.getvalue()
@@ -418,7 +421,7 @@ def main() -> None:
 
     icon_1024 = hi_res.resize((1024, 1024), Image.Resampling.LANCZOS)
     icon_128 = hi_res.resize((128, 128), Image.Resampling.LANCZOS)
-    logo_512 = logo_hi_res.resize((512, 512), Image.Resampling.LANCZOS)
+    logo_1024 = logo_hi_res.resize((1024, 1024), Image.Resampling.LANCZOS)
 
     out_1024 = ASSETS_DIR / "icon.png"
     out_128 = ASSETS_DIR / "icon_128.png"
@@ -427,7 +430,7 @@ def main() -> None:
 
     icon_1024.save(out_1024, format="PNG", optimize=True)
     icon_128.save(out_128, format="PNG", optimize=True)
-    logo_512.save(out_logo, format="PNG", optimize=True)
+    logo_1024.save(out_logo, format="PNG", optimize=True)
     build_ico(hi_res, tray_hi_res, out_ico)
 
     print(f"Generated: {out_1024} ({out_1024.stat().st_size} bytes)")

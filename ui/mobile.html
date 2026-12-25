@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#8B5CF6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>STORM TORRENT 2.3.1</title>
+  <title>STORM TORRENT</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/icon.png" />
   <link rel="apple-touch-icon" href="/icon.png" />
@@ -22,7 +22,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT 2.3.1</div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">2.4.0</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -64,7 +64,7 @@
       <div class="header-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="header-icon" />
         <div class="header-title-wrap">
-          <div class="header-title">STORM TORRENT 2.3.1</div>
+          <div class="header-title">STORM TORRENT</div>
           <div class="header-conn">
             <span id="conn-dot" class="pulse-dot"></span>
             <span id="conn-label" class="conn-label">LIVE</span>
@@ -85,7 +85,7 @@
           </span>
         </div>
 
-        <button type="button" id="btn-alt-speed" class="btn-icon-hdr" title="Alternative speed limits" aria-label="Alternative speed limits">
+        <button type="button" id="btn-alt-speed" class="btn-icon-hdr" data-i18n-title="speed_limit_toggle" data-i18n-aria="speed_limit_toggle" title="Alternative speed limits" aria-label="Alternative speed limits">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
         </button>
       </div>
@@ -284,6 +284,11 @@
             <div class="field-head" data-i18n="setting_accent">Accent Color</div>
             <div id="accent-grid" class="accent-grid"></div>
           </div>
+
+          <div class="field-block">
+            <div class="field-head" data-i18n="font_label">Font</div>
+            <div id="font-grid" class="font-grid"></div>
+          </div>
         </div>
 
         <div class="panel-card">
@@ -358,7 +363,7 @@
           <div id="sheet-name" class="sheet-title">Torrent</div>
           <div id="sheet-sub" class="sheet-sub tabular"></div>
         </div>
-        <button type="button" id="sheet-close" class="btn-icon-hdr" aria-label="Close">
+        <button type="button" id="sheet-close" class="btn-icon-hdr" data-i18n-aria="close_btn" aria-label="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
@@ -399,7 +404,9 @@
       <div id="media-player-box" class="media-player-box hidden">
         <div class="media-player-head">
           <span id="media-player-title" class="media-player-title"></span>
-          <button type="button" id="media-player-close" class="btn-subtle">Close</button>
+          <button type="button" id="media-player-close" class="storm-sq-btn storm-sq-sm storm-sq-close" data-i18n-aria="close_btn" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
         </div>
         <video id="media-video" controls playsinline class="media-video hidden"></video>
         <audio id="media-audio" controls class="media-audio hidden"></audio>

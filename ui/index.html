@@ -3,10 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>STORM TORRENT 2.3.1</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Rubik:wght@400;500;600;700;800&family=Orbitron:wght@500;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"/>
+  <title>STORM TORRENT</title>
   <link rel="stylesheet" href="/styles.css"/>
   <!--STORM_CSS-->
   <style>
@@ -1060,7 +1057,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 2.3.1</span>
+        <span class="title-text" id="titleText">STORM TORRENT 2.4.0</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1078,19 +1075,13 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">2.3.1</span>
+          <span id="updatePillText">2.4.0</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 14l4-4"/>
             <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
-          </svg>
-        </button>
-
-        <button class="tb-icon-btn" id="btnTitleAdd" type="button" title="Add Torrent">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14"/>
           </svg>
         </button>
 
@@ -1108,7 +1099,14 @@
           </svg>
         </button>
 
-        <button class="tb-icon-btn" id="btnSettings" type="button" title="Settings">
+        <button class="tb-icon-btn" id="btnOpenGuide" type="button" data-i18n-title="tip_guide" title="User Guide" aria-label="User Guide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+        </button>
+
+        <button class="tb-icon-btn" id="btnSettings" type="button" data-i18n-title="tip_settings" title="Settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -1126,7 +1124,7 @@
               <rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
             </svg>
           </button>
-          <button class="win-btn win-close" id="btnWinClose" type="button" aria-label="Hide to tray">
+          <button class="win-btn win-close" id="btnWinClose" type="button" data-i18n-title="tip_close" aria-label="Close">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
               <path d="M4 4l8 8M12 4l-8 8"/>
             </svg>
@@ -1401,7 +1399,7 @@
                 <option value="ratio" data-i18n="sort_ratio">По коэффициенту</option>
               </select>
 
-              <button class="btn-icon-sm" id="btnSortDir" type="button" title="Sort direction">
+              <button class="btn-icon-sm" id="btnSortDir" type="button" data-i18n-title="sort_label" title="Sort">
                 <svg id="sortDirIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M12 5v14M5 12l7 7 7-7"/>
                 </svg>
@@ -1536,7 +1534,7 @@
                     <span data-i18n="chart_upload">Отдача</span>:
                     <strong id="chartUlLive">0 Б/с</strong>
                   </span>
-                  <button class="btn-icon-sm" id="btnCollapseChart" type="button" title="Collapse Graph">
+                  <button class="btn-icon-sm" id="btnCollapseChart" type="button" data-i18n-title="toggleGraphBtn" title="Graph">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M4 10l4-4 4 4"/>
                     </svg>
@@ -1601,14 +1599,6 @@
                   </svg>
                   <span data-i18n="add_magnet">Добавить Magnet</span>
                 </button>
-                <button class="btn-3d btn-ghost btn-sm" id="btnEmptyRestoreTasks" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-                    <polyline points="3 3 3 8 8 8"/>
-                    <path d="M12 7v5l3 2"/>
-                  </svg>
-                  <span data-i18n="snap_empty_restore_btn">Восстановить из снимка задач</span>
-                </button>
               </div>
               <div class="home-quick-links" id="homeQuickLinks">
                 <button class="home-quick-link" id="btnQuickOpenDownloads" type="button">
@@ -1623,20 +1613,6 @@
                     <line x1="12" y1="18" x2="12.01" y2="18"/>
                   </svg>
                   <span data-i18n="quick_phone_qr">Подключить телефон по QR</span>
-                </button>
-                <button class="home-quick-link" id="btnQuickPresetCats" type="button">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 10.5L12 3l9 7.5"/>
-                    <path d="M5 10v10h14V10"/>
-                  </svg>
-                  <span data-i18n="quick_preset_cats">Создать домашние категории</span>
-                </button>
-                <button class="home-quick-link" id="btnQuickMinerva" type="button">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path d="M12 8v4l3 2"/>
-                  </svg>
-                  <span>STORM MINERVA</span>
                 </button>
               </div>
               <div class="home-shortcuts" id="homeShortcuts">
@@ -1665,7 +1641,7 @@
             </div>
             <div class="toolbar-group">
               <span class="pill-tag hidden" id="detailSelectedTitle"></span>
-              <button class="btn-icon-sm" id="btnToggleDrawer" type="button" title="Toggle Details Drawer">
+              <button class="btn-icon-sm" id="btnToggleDrawer" type="button" data-i18n-title="tab_general" title="Details">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M4 6l4 4 4-4"/>
                 </svg>
@@ -1871,7 +1847,7 @@
     <button class="btn-3d btn-emerald btn-sm" id="btnBulkStart" type="button" data-i18n="start_torrent">Запустить</button>
     <button class="btn-3d btn-ghost btn-sm" id="btnBulkPause" type="button" data-i18n="pause_torrent">Пауза</button>
     <button class="btn-3d btn-danger btn-sm" id="btnBulkDelete" type="button" data-i18n="remove_torrent">Удалить</button>
-    <button class="btn-icon-sm" id="btnBulkClear" type="button" title="Clear selection">
+    <button class="btn-icon-sm" id="btnBulkClear" type="button" data-i18n-title="addClearSelection" title="Clear selection">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
     </button>
   </div>
@@ -1881,7 +1857,7 @@
     <span id="clipboardMagnetText" data-i18n="clipboard_magnet_prompt">В буфере обмена обнаружена Magnet-ссылка. Добавить загрузку?</span>
     <span class="clipboard-banner-uri mono" id="clipboardMagnetUri"></span>
     <button class="btn-3d btn-primary btn-sm" id="btnClipboardAddMagnet" type="button" data-i18n="add_magnet">Добавить Magnet</button>
-    <button class="btn-icon-sm" id="btnClipboardDismiss" type="button" title="Dismiss">
+    <button class="btn-icon-sm" id="btnClipboardDismiss" type="button" data-i18n-title="close_btn" title="Close">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
     </button>
   </div>
@@ -1998,9 +1974,6 @@
         <div class="add-v2-head-actions">
           <button class="btn-icon-sm" id="btnResetAddModalSize" type="button" data-i18n-title="reset_modal_size" title="Сбросить размер окна" aria-label="Reset window size">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 1 1.4 3.5"/><path d="M3 4.5V8h3.5"/></svg>
-          </button>
-          <button class="btn-icon-sm" data-close-modal="addModal" type="button" aria-label="Close">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
           </button>
         </div>
       </div>
@@ -2392,9 +2365,6 @@
     <div class="modal-card modal-xl">
       <div class="modal-head">
         <h3 class="modal-title" data-i18n="settings_title">Настройки STORM TORRENT</h3>
-        <button class="btn-icon-sm" data-close-modal="settingsModal" type="button">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
 
       <div class="settings-tabs" id="settingsTabs">
@@ -2848,7 +2818,7 @@
                 <input type="checkbox" id="setDiskGuardEnabled"/>
                 <span class="sys-status-title" id="lblDiskGuardTitle">Защита диска</span>
               </label>
-              <span class="pill-tag" id="badgeDiskGuardLive">OK</span>
+              <span class="pill-tag" id="badgeDiskGuardLive" data-i18n="ok_btn">OK</span>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblDiskGuardMinGb">Минимальный запас свободного места (ГБ)</label>
@@ -3095,7 +3065,7 @@
                 <div class="url-copy-row">
                   <input class="storm-input" id="txtLocalWebUrl" type="text" readonly/>
                   <button class="btn-3d btn-ghost btn-sm" id="btnCopyLocalUrl" type="button" data-i18n="qr_copy_url">Копировать адрес</button>
-                  <button class="btn-3d btn-primary btn-sm" id="btnOpenLocalUrl" type="button">Open</button>
+                  <button class="btn-3d btn-primary btn-sm" id="btnOpenLocalUrl" type="button" data-i18n="status_open">Open</button>
                 </div>
               </div>
 
@@ -3104,7 +3074,7 @@
                 <div class="url-copy-row">
                   <input class="storm-input" id="txtLanWebUrl" type="text" readonly/>
                   <button class="btn-3d btn-ghost btn-sm" id="btnCopyLanUrl" type="button" data-i18n="qr_copy_url">Копировать адрес</button>
-                  <button class="btn-3d btn-primary btn-sm" id="btnOpenLanUrl" type="button">Open</button>
+                  <button class="btn-3d btn-primary btn-sm" id="btnOpenLanUrl" type="button" data-i18n="status_open">Open</button>
                 </div>
               </div>
             </div>
@@ -3176,7 +3146,7 @@
                 <span class="sys-status-desc" id="lblLongPathsDesc">Позволяет сохранять торренты с глубокой структурой папок без ошибок пути</span>
               </div>
               <div class="toolbar-group">
-                <span class="pill-tag" id="badgeLongPaths">OFF</span>
+                <span class="pill-tag" id="badgeLongPaths" data-i18n="status_off">OFF</span>
                 <button class="btn-3d btn-primary btn-sm" id="btnEnableLongPaths" type="button">Снять ограничение 260 символов</button>
               </div>
             </div>
@@ -3187,7 +3157,7 @@
                 <span class="sys-status-desc" id="lblFirewallDesc">Разрешить входящие и исходящие соединения BitTorrent и Веб-удалённого доступа</span>
               </div>
               <div class="toolbar-group">
-                <span class="pill-tag" id="badgeFirewall">OFF</span>
+                <span class="pill-tag" id="badgeFirewall" data-i18n="status_off">OFF</span>
                 <button class="btn-3d btn-ghost btn-sm" id="btnAddFirewall" type="button">Добавить исключения брандмауэра</button>
               </div>
             </div>
@@ -3198,7 +3168,7 @@
                 <span class="sys-status-desc" id="lblAssocDesc">Открывать ссылки magnet: и файлы .torrent в STORM TORRENT</span>
               </div>
               <div class="toolbar-group">
-                <span class="pill-tag" id="badgeAssoc">OFF</span>
+                <span class="pill-tag" id="badgeAssoc" data-i18n="status_off">OFF</span>
                 <button class="btn-3d btn-ghost btn-sm" id="btnRegisterAssoc" type="button">Зарегистрировать ассоциации</button>
               </div>
             </div>
@@ -3328,7 +3298,7 @@
 
           <div class="sys-status-row settings-box">
             <div class="toolbar-group">
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.3.1</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 2.4.0</span>
               <span class="card-sub" id="lblUpdateStatusText"></span>
             </div>
             <div class="toolbar-group" style="flex-wrap:wrap;">
@@ -3354,9 +3324,6 @@
     <div class="modal-card modal-sm">
       <div class="modal-head">
         <h3 class="modal-title" id="lblCategoryModalTitle">Создать категорию</h3>
-        <button class="btn-icon-sm" data-close-modal="categoryModal" type="button">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
       <form id="categoryForm" class="modal-form" style="text-align:left;">
         <input type="hidden" id="catOldName"/>
@@ -3384,9 +3351,6 @@
     <div class="modal-card modal-sm">
       <div class="modal-head">
         <h3 class="modal-title" id="renameModalTitle">Переименовать</h3>
-        <button class="btn-icon-sm" data-close-modal="renameModal" type="button">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
       <form id="renameForm" class="modal-form" style="text-align:left;">
         <input type="hidden" id="renameMode"/>
@@ -3422,9 +3386,6 @@
     <div class="modal-card modal-sm">
       <div class="modal-head">
         <h3 class="modal-title" data-i18n="confirm_delete_title">Удаление торрента</h3>
-        <button class="btn-icon-sm" data-close-modal="confirmDeleteModal" type="button">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
       <div class="modal-form" style="text-align:left;">
         <p class="modal-text" id="confirmDeleteDesc" data-i18n="confirm_delete_desc">Вы действительно хотите удалить выбранный торрент?</p>
@@ -3448,9 +3409,6 @@
     <div class="modal-card modal-lg create-torrent-modal">
       <div class="modal-head">
         <h3 class="modal-title" id="lblCreateTorrentTitle">Создать торрент (.torrent)</h3>
-        <button class="btn-icon-sm" data-close-modal="createTorrentModal" type="button" aria-label="Close">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
       <div class="modal-body modal-body-scroll">
         <div class="creator-layout-2col">
@@ -3522,7 +3480,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.3.1"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 2.4.0"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -3566,9 +3524,6 @@
         <div class="toolbar-group">
           <span class="pill-tag hidden" id="rssRefreshStatus"></span>
           <button class="btn-3d btn-ghost btn-sm" id="btnRssRefreshAll" type="button">Обновить все</button>
-          <button class="btn-icon-sm" data-close-modal="rssModal" type="button" aria-label="Close">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-          </button>
         </div>
       </div>
       <div class="rss-layout" style="padding:14px 18px;">
@@ -3697,9 +3652,6 @@
     <div class="modal-card modal-xl stats-modal">
       <div class="modal-head">
         <h3 class="modal-title" id="lblStatsModalTitle">Статистика за всё время</h3>
-        <button class="btn-icon-sm" data-close-modal="statsModal" type="button" aria-label="Close">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
       <div class="stats-body modal-body-scroll">
         <div class="stats-period-bar" id="statsPeriodBar">
@@ -3796,7 +3748,7 @@
           </div>
         </div>
       </div>
-      <div class="modal-actions modal-foot" style="justify-content:space-between;">
+      <div class="modal-actions modal-foot">
         <div class="toolbar-group">
           <button class="btn-3d btn-danger btn-sm" id="btnResetLifetimeStats" type="button">Сбросить статистику</button>
           <div class="toolbar-group hidden" id="statsResetConfirmRow">
@@ -3815,9 +3767,6 @@
     <div class="modal-card snapshot-modal-dialog">
       <div class="modal-head">
         <h3 class="modal-title" data-i18n="snap_modal_title">Снимки списка задач</h3>
-        <button class="btn-icon-sm" data-close-modal="taskSnapshotModal" type="button" aria-label="Close">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
       </div>
       <div class="modal-body modal-body-scroll" style="display:flex;flex-direction:column;gap:12px;">
         <div class="snapshot-tabs" id="snapshotTabs">
@@ -3907,10 +3856,51 @@
     </div>
   </div>
 
+  <!-- Interactive Guide Modal (Law 46) -->
+  <div class="modal-backdrop hidden" id="guideModal">
+    <div class="modal-card modal-xl guide-modal">
+      <div class="modal-head">
+        <h3 class="modal-title" id="guideModalTitle" data-i18n="guide_title">User Guide</h3>
+      </div>
+      <div class="modal-body modal-body-scroll" id="guideModalBody"></div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-primary" data-close-modal="guideModal" type="button" data-i18n="close_btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Canonical STORM Update Modal (Law 53) -->
+  <div class="modal-backdrop hidden" id="updateModal">
+    <div class="modal-card storm-upd-modal" id="updateModalCard"></div>
+  </div>
+
+  <!-- Exit Confirmation Modal (Law 10) -->
+  <div class="modal-backdrop hidden" id="exitConfirmModal">
+    <div class="modal-card modal-sm storm-upd-modal">
+      <div class="storm-upd-head">
+        <div class="storm-upd-icon-box err">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3 data-i18n="exit_confirm_title">Exit STORM TORRENT?</h3>
+          <span class="storm-upd-sub">STORM TORRENT</span>
+        </div>
+      </div>
+      <div class="modal-body storm-upd-body">
+        <p class="modal-text" id="exitConfirmBody" data-i18n="exit_confirm_body" style="text-align:center;">Active downloads and seeding will be paused and saved safely.</p>
+      </div>
+      <div class="modal-actions modal-foot">
+        <button class="btn-3d btn-ghost" id="btnExitCancel" type="button" data-i18n="cancel_btn">Cancel</button>
+        <button class="btn-3d btn-danger" id="btnExitConfirm" type="button" data-i18n="exit_confirm_btn">Exit</button>
+      </div>
+    </div>
+  </div>
+
   <div class="add-drag-ghost hidden" id="addDragGhost"></div>
 
   <script src="/i18n.js"></script>
   <script src="/one-g-one-r.js"></script>
+  <script src="/guide.js"></script>
   <script src="/app.js"></script>
   <!--STORM_JS-->
 </body>
