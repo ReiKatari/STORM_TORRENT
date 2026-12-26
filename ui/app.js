@@ -1108,10 +1108,10 @@
 
   function formatDuration(secs) {
     const s = Math.max(0, Math.floor(Number(secs) || 0));
-    const isRu = currentLang() === "ru";
-    const uD = isRu ? "д" : "d";
-    const uH = isRu ? "ч" : "h";
-    const uM = isRu ? "м" : "m";
+    const lc = currentLang();
+    const uD = (lc === "ru" || lc === "be" || lc === "uk") ? "д" : "d";
+    const uH = lc === "ru" ? "ч" : (lc === "be" || lc === "uk") ? "г" : "h";
+    const uM = (lc === "ru" || lc === "be") ? "м" : lc === "uk" ? "хв" : "m";
     const d = Math.floor(s / 86400);
     const h = Math.floor((s % 86400) / 3600);
     const m = Math.floor((s % 3600) / 60);
@@ -2878,7 +2878,8 @@
     const spacious = density === "spacious";
     const sbCollapsed = !!settings.sidebar_collapsed;
     const isMax = document.body.classList.contains("is-maximized");
-    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${isMax ? " is-maximized" : ""}`;
+    const isMobDrawer = document.body.classList.contains("mobile-drawer-open");
+    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
 
     const ribbon = document.getElementById("compactRibbon");
     if (ribbon) ribbon.classList.toggle("hidden", !compact);
@@ -2914,8 +2915,13 @@
     const scaleVal = rawScale === "auto" ? 1 : (parseInt(rawScale, 10) || 100) / 100;
     cachedUiScale = scaleVal;
     document.documentElement.style.setProperty("--ui-scale", String(scaleVal));
-    measuredCardGap = compact ? 6 : (dense ? 7 : 10);
-    measuredCardHeight = 0;
+    const nextGap = compact ? 6 : (dense ? 7 : 10);
+    const nextCardLayoutKey = `${compact}|${density}|${scaleVal}|${activeFontId}`;
+    if (measuredCardGap !== nextGap || window.__stormLastCardLayoutKey !== nextCardLayoutKey) {
+      measuredCardGap = nextGap;
+      measuredCardHeight = 0;
+      window.__stormLastCardLayoutKey = nextCardLayoutKey;
+    }
 
     if (!sidebarDragging && settings.sidebar_width) {
       const sw = Math.max(190, Math.min(440, Number(settings.sidebar_width) || 266));
@@ -3332,7 +3338,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -5406,7 +5412,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5634,7 +5640,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -5651,25 +5657,24 @@
 
     const sysCard = document.getElementById("aboutSysCard");
     if (sysCard) {
-      sysCard.innerHTML = `
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_version"))}</span><span class="about-sys-val tabular">${escapeHtml(ver)}</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><span class="about-sys-val">Windows x64</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><span class="about-sys-val">Rust + librqbit + WebView2</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><span class="about-sys-val">${escapeHtml(modeLabel)}</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><span class="about-sys-val">Windows DPAPI + .bak</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_torrents_count"))}</span><span class="about-sys-val tabular">${torrentsCount}</span></div>
-        <div class="about-sys-row span-2"><span class="about-sys-lbl">${escapeHtml(tr("sys_data_dir"))}</span><span class="about-sys-val mono">${escapeHtml(dataDir)}</span></div>`;
+      document.getElementById("aboutSysCard").innerHTML = `
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_version"))}</span><strong class="about-sys-val tabular">${escapeHtml(ver)}</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><strong class="about-sys-val">Windows x64</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><strong class="about-sys-val">Rust + librqbit</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><strong class="about-sys-val">${escapeHtml(modeLabel)}</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><strong class="about-sys-val">DPAPI + .bak</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_torrents_count"))}</span><strong class="about-sys-val tabular">${torrentsCount}</strong></div>`;
     }
   }
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.2").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
     const total = Array.isArray(appState.torrents) ? appState.torrents.length : 0;
-    const active = Array.isArray(appState.torrents) ? appState.torrents.filter((t) => (t.dl_bps || 0) > 0 || (t.up_bps || 0) > 0).length : 0;
+    const active = Array.isArray(appState.torrents) ? appState.torrents.filter((t) => (t.dl_speed_bps || 0) > 0 || (t.up_speed_bps || 0) > 0).length : 0;
     const sbSummary = document.getElementById("sbSummary");
     if (sbSummary) {
       sbSummary.textContent = `${tr("footer_torrents")}: ${total} (${active}) - DL ${formatSpeed(appState.total_dl_bps || 0)} - UL ${formatSpeed(appState.total_up_bps || 0)}`;
@@ -5928,7 +5933,7 @@
       mobile: "stabMobile",
       minerva: "stabMinerva",
       system: "stabSystem",
-      about: "stabAbout"
+      about: "spAbout"
     };
     document.querySelectorAll(".settings-panel").forEach((p) => {
       p.classList.toggle("active", p.id === tabIdMap[activeSettingsTab]);
@@ -8277,7 +8282,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.0.2").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.0.3").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -8299,7 +8304,7 @@
       try {
         const d = new Date(info.published_at);
         if (!Number.isNaN(d.getTime())) {
-          dateStr = d.toLocaleDateString(lang === "pt" ? "pt-BR" : lang, { day: "2-digit", month: "short", year: "numeric" });
+          dateStr = formatDateTime(Math.floor(d.getTime() / 1000)).split(" ")[0] || formatDateTime(Math.floor(d.getTime() / 1000));
         }
       } catch (_) {}
     }
@@ -9393,7 +9398,41 @@
     closeModalAnimated("exitConfirmModal");
     sendIpc("confirm_exit", {});
   });
+  let mobileDrawerOpen = false;
+  function setMobileDrawerOpen(open) {
+    mobileDrawerOpen = !!open;
+    document.body.classList.toggle("mobile-drawer-open", mobileDrawerOpen);
+    const sbBtn = document.getElementById("btnToggleSidebar");
+    if (sbBtn && window.innerWidth <= 860) {
+      sbBtn.classList.toggle("active", mobileDrawerOpen);
+    }
+  }
+  const sidebarScrimEl = document.getElementById("sidebarScrim");
+  if (sidebarScrimEl) {
+    sidebarScrimEl.addEventListener("click", () => setMobileDrawerOpen(false));
+  }
+  window.__stormOnBack = function () {
+    const openModalEl = document.querySelector(".modal-backdrop:not(.hidden)");
+    if (openModalEl && openModalEl.id) {
+      closeModalAnimated(openModalEl.id);
+      return true;
+    }
+    if (mobileDrawerOpen) {
+      setMobileDrawerOpen(false);
+      return true;
+    }
+    return false;
+  };
+  window.__stormHandleSseAction = function (msg) {
+    if (msg && msg.event === "action" && window.StormAndroid && typeof window.StormAndroid.onAction === "function") {
+      window.StormAndroid.onAction(String(msg.action || ""));
+    }
+  };
   document.getElementById("btnToggleSidebar").addEventListener("click", () => {
+    if (window.innerWidth <= 860) {
+      setMobileDrawerOpen(!mobileDrawerOpen);
+      return;
+    }
     const nextCollapsed = !document.body.classList.contains("sidebar-collapsed");
     document.body.classList.toggle("sidebar-collapsed", nextCollapsed);
     document.getElementById("btnToggleSidebar").classList.toggle("active", nextCollapsed);
@@ -11725,7 +11764,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.2").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.3").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

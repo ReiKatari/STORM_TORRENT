@@ -421,6 +421,12 @@ pub struct AppSettings {
     #[serde(default = "default_true")]
     pub auto_task_snapshot_on_exit: bool,
     #[serde(default)]
+    pub window_x: Option<i32>,
+    #[serde(default)]
+    pub window_y: Option<i32>,
+    #[serde(default)]
+    pub window_maximized: bool,
+    #[serde(default)]
     pub settings_modal_w: Option<u32>,
     #[serde(default)]
     pub settings_modal_h: Option<u32>,
@@ -612,6 +618,9 @@ impl Default for AppSettings {
             auto_task_snapshot_interval_hours: default_auto_task_snapshot_interval_hours(),
             auto_task_snapshot_keep: default_auto_task_snapshot_keep(),
             auto_task_snapshot_on_exit: default_true(),
+            window_x: None,
+            window_y: None,
+            window_maximized: false,
             settings_modal_w: None,
             settings_modal_h: None,
             font_default_v2_migrated: true,

@@ -12,7 +12,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,9 +27,12 @@ use tao::platform::windows::WindowExtWindows;
 use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
@@ -38,13 +41,17 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, EnumWindows, GetClassNameW, GetWindowTextW, IsIconic,
-    IsWindowVisible, MessageBoxW, SetForegroundWindow, ShowWindow, MB_ICONERROR, MB_OK,
-    MSGFLT_ALLOW, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+    CallWindowProcW, ChangeWindowMessageFilterEx, DefWindowProcW, EnumWindows, GetClassNameW,
+    GetWindowLongPtrW, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
+    IsIconic, IsWindowVisible, IsZoomed, MessageBoxW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowLongW, ShowWindow, GWL_STYLE, GWLP_WNDPROC, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
+    HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MB_ICONERROR, MB_OK, MSGFLT_ALLOW,
+    SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WM_NCHITTEST,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
 };
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{DragDropEvent, WebContext, WebView, WebViewBuilder};
@@ -73,6 +80,150 @@ mod embedded_guide {
 }
 
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+static ORIG_MAIN_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+
+unsafe extern "system" fn storm_snap_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        let x = (lparam & 0xFFFF) as i16 as i32;
+        let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+        let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        if GetWindowRect(hwnd, &mut rc) != 0 {
+            let dpi = GetDpiForWindow(hwnd).max(96) as f64;
+            let scale = dpi / 96.0;
+            let border = (6.0 * scale).round() as i32;
+            let zoomed = IsZoomed(hwnd) != 0;
+            if !zoomed {
+                let on_left = x >= rc.left && x < rc.left + border;
+                let on_right = x <= rc.right && x > rc.right - border;
+                let on_top = y >= rc.top && y < rc.top + border;
+                let on_bottom = y <= rc.bottom && y > rc.bottom - border;
+                if on_top && on_left { return HTTOPLEFT as LRESULT; }
+                if on_top && on_right { return HTTOPRIGHT as LRESULT; }
+                if on_bottom && on_left { return HTBOTTOMLEFT as LRESULT; }
+                if on_bottom && on_right { return HTBOTTOMRIGHT as LRESULT; }
+                if on_left { return HTLEFT as LRESULT; }
+                if on_right { return HTRIGHT as LRESULT; }
+                if on_top { return HTTOP as LRESULT; }
+                if on_bottom { return HTBOTTOM as LRESULT; }
+            }
+            // Native Windows 11 Snap Layouts hit-test over custom Maximize button (#btnWinMax)
+            let title_h = (40.0 * scale).round() as i32;
+            let max_right = rc.right - (36.0 * scale).round() as i32;
+            let max_left = rc.right - (72.0 * scale).round() as i32;
+            if y >= rc.top && y <= rc.top + title_h && x >= max_left && x <= max_right {
+                return HTMAXBUTTON as LRESULT;
+            }
+        }
+    }
+    let orig = ORIG_MAIN_WNDPROC.load(Ordering::SeqCst);
+    if orig != 0 {
+        let proc_fn: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+            std::mem::transmute(orig);
+        return CallWindowProcW(Some(proc_fn), hwnd, msg, wparam, lparam);
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+fn install_win11_snap_support(hwnd: isize) {
+    let win_hwnd = hwnd as HWND;
+    if win_hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        let style = GetWindowLongW(win_hwnd, GWL_STYLE) as u32;
+        let desired = style | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+        if desired != style {
+            SetWindowLongW(win_hwnd, GWL_STYLE, desired as i32);
+        }
+        let prev = GetWindowLongPtrW(win_hwnd, GWLP_WNDPROC);
+        if prev != 0 && prev != (storm_snap_wnd_proc as usize as isize) {
+            ORIG_MAIN_WNDPROC.store(prev, Ordering::SeqCst);
+            let _ = SetWindowLongPtrW(
+                win_hwnd,
+                GWLP_WNDPROC,
+                storm_snap_wnd_proc as usize as isize,
+            );
+        }
+    }
+}
+
+fn clamp_window_rect_to_work_area(
+    hwnd: isize,
+    desired_x: Option<i32>,
+    desired_y: Option<i32>,
+    desired_w: i32,
+    desired_h: i32,
+) -> (i32, i32, i32, i32) {
+    unsafe {
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            rcMonitor: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+            rcWork: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+            dwFlags: 0,
+        };
+        let hmon = if let (Some(x), Some(y)) = (desired_x, desired_y) {
+            let probe = RECT {
+                left: x,
+                top: y,
+                right: x + desired_w.max(760),
+                bottom: y + desired_h.max(540),
+            };
+            MonitorFromRect(&probe, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromWindow(hwnd as HWND, MONITOR_DEFAULTTONEAREST)
+        };
+        if !hmon.is_null() && GetMonitorInfoW(hmon, &mut mi) != 0 {
+            let work = mi.rcWork;
+            let work_w = (work.right - work.left).max(760);
+            let work_h = (work.bottom - work.top).max(540);
+            let w = desired_w.clamp(760, work_w);
+            let h = desired_h.clamp(540, work_h);
+            let max_x = (work.right - w).max(work.left);
+            let max_y = (work.bottom - h).max(work.top);
+            let x = desired_x
+                .map(|vx| vx.clamp(work.left, max_x))
+                .unwrap_or_else(|| work.left + ((work_w - w) / 2).max(0));
+            let y = desired_y
+                .map(|vy| vy.clamp(work.top, max_y))
+                .unwrap_or_else(|| work.top + ((work_h - h) / 2).max(0));
+            return (x, y, w, h);
+        }
+    }
+    (
+        desired_x.unwrap_or(64),
+        desired_y.unwrap_or(48),
+        desired_w.clamp(760, 3840),
+        desired_h.clamp(540, 2160),
+    )
+}
+
+fn capture_window_placement(hwnd: isize) -> Option<(i32, i32, u32, u32, bool)> {
+    let win_hwnd = hwnd as HWND;
+    if win_hwnd.is_null() {
+        return None;
+    }
+    unsafe {
+        let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+        wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        if GetWindowPlacement(win_hwnd, &mut wp) == 0 {
+            return None;
+        }
+        let maximized = wp.showCmd == SW_SHOWMAXIMIZED as u32 || IsZoomed(win_hwnd) != 0;
+        let rc = wp.rcNormalPosition;
+        let dpi = GetDpiForWindow(win_hwnd).max(96) as f64;
+        let scale = dpi / 96.0;
+        let w = ((rc.right - rc.left) as f64 / scale).round().clamp(760.0, 3840.0) as u32;
+        let h = ((rc.bottom - rc.top) as f64 / scale).round().clamp(540.0, 2160.0) as u32;
+        let _ = DWMWA_EXTENDED_FRAME_BOUNDS;
+        Some((rc.left, rc.top, w, h, maximized))
+    }
+}
 const WM_COPYGLOBALDATA_MSG: u32 = 0x0049;
 const WM_COPYDATA_MSG: u32 = 0x004A;
 const WM_DROPFILES_MSG: u32 = 0x0233;
@@ -295,9 +446,11 @@ fn acquire_single_instance_or_activate(cli_arg: Option<&str>) -> Option<SingleIn
                 }
                 if !http_delivered {
                     if let (Some(rt), Some(client)) = (&rt, &client) {
+                        let instance_id = storage::get_or_create_instance_id();
                         http_delivered = rt.block_on(async {
                             client
                                 .post(&url)
+                                .header("x-storm-instance", instance_id)
                                 .json(&body)
                                 .send()
                                 .await
@@ -1872,13 +2025,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
                 .unwrap_or_else(|| stored.asset_name.clone());
-            let notes = msg
-                .payload
-                .get("notes")
-                .and_then(|v| v.as_str())
-                .map(ToString::to_string)
-                .or(stored.notes.clone())
-                .unwrap_or_default();
+            // Security: always use server-fetched release notes for SHA-256 verification (never trust client JS payload).
+            let notes = stored.notes.clone().unwrap_or_default();
 
             if url.is_empty() || !updater::is_allowed_download_url(&url) {
                 ctrl.eval_js(
@@ -3298,6 +3446,12 @@ fn append_crash_log(entry: &str) -> std::path::PathBuf {
     if let Some(parent) = log_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    if let Ok(meta) = std::fs::metadata(&log_path) {
+        if meta.len() > 1024 * 1024 {
+            let rotated = storage::app_data_dir().join("crash.log.1");
+            let _ = std::fs::rename(&log_path, &rotated);
+        }
+    }
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -3431,15 +3585,21 @@ fn build_webview_with_retry(
                 }
                 DragDropEvent::Drop { paths, .. } => {
                     let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
-                    if let Some(torrent_path) = paths.into_iter().find(|p| {
-                        p.is_file()
-                            && p.extension()
-                                .and_then(|e| e.to_str())
-                                .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-                    }) {
+                    let torrent_paths: Vec<std::path::PathBuf> = paths
+                        .into_iter()
+                        .filter(|p| {
+                            p.is_file()
+                                && p.extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+                        })
+                        .collect();
+                    if !torrent_paths.is_empty() {
                         let c = dnd_ctrl.clone();
                         dnd_ctrl.rt.spawn_blocking(move || {
-                            dispatch_torrent_file_preview(&c, &torrent_path);
+                            for tp in torrent_paths {
+                                dispatch_torrent_file_preview(&c, &tp);
+                            }
                         });
                     }
                     true
@@ -3603,6 +3763,7 @@ fn main() {
     let mut wb = WindowBuilder::new()
         .with_title("STORM TORRENT")
         .with_decorations(false)
+        .with_resizable(true)
         .with_transparent(false)
         .with_visible(false)
         .with_inner_size(LogicalSize::new(init_w, init_h))
@@ -3627,13 +3788,23 @@ fn main() {
     let win_hwnd = window.hwnd();
 
     apply_dwm_attributes(win_hwnd, &settings.theme);
+    install_win11_snap_support(win_hwnd);
     enable_uipi_drag_and_drop(win_hwnd);
     if !settings.compact_mode {
-        let (sz, pos) =
-            compute_normal_geometry(&window, settings.window_width, settings.window_height);
-        window.set_inner_size(sz);
-        if let Some(p) = pos {
-            window.set_outer_position(p);
+        let scale = window.scale_factor().max(1.0);
+        let phys_w = (settings.window_width.clamp(760, 3840) as f64 * scale).round() as i32;
+        let phys_h = (settings.window_height.clamp(540, 2160) as f64 * scale).round() as i32;
+        let (cx, cy, cw, ch) = clamp_window_rect_to_work_area(
+            win_hwnd,
+            settings.window_x,
+            settings.window_y,
+            phys_w,
+            phys_h,
+        );
+        window.set_inner_size(tao::dpi::PhysicalSize::new(cw as u32, ch as u32));
+        window.set_outer_position(tao::dpi::PhysicalPosition::new(cx, cy));
+        if settings.window_maximized {
+            window.set_maximized(true);
         }
     }
 
@@ -3808,15 +3979,31 @@ fn main() {
                     if lw >= 760 && lh >= 540 {
                         let clamped_w = lw.clamp(760, 3840);
                         let clamped_h = lh.clamp(540, 2160);
+                        let placement = capture_window_placement(win_hwnd);
                         let changed = {
                             let mut s = ctrl
                                 .engine
                                 .settings
                                 .write()
                                 .unwrap_or_else(|e| e.into_inner());
-                            if s.window_width != clamped_w || s.window_height != clamped_h {
-                                s.window_width = clamped_w;
-                                s.window_height = clamped_h;
+                            let (nx, ny, nw, nh, nmax) = placement.unwrap_or((
+                                s.window_x.unwrap_or(64),
+                                s.window_y.unwrap_or(48),
+                                clamped_w,
+                                clamped_h,
+                                is_maximized,
+                            ));
+                            if s.window_width != nw
+                                || s.window_height != nh
+                                || s.window_x != Some(nx)
+                                || s.window_y != Some(ny)
+                                || s.window_maximized != nmax
+                            {
+                                s.window_x = Some(nx);
+                                s.window_y = Some(ny);
+                                s.window_width = nw;
+                                s.window_height = nh;
+                                s.window_maximized = nmax;
                                 true
                             } else {
                                 false
@@ -3848,9 +4035,80 @@ fn main() {
                 }
             }
             Event::WindowEvent {
+                event: WindowEvent::Moved(_),
+                ..
+            } => {
+                let is_compact = ctrl
+                    .engine
+                    .settings
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .compact_mode;
+                if !is_compact && !window.is_minimized() {
+                    if let Some((nx, ny, nw, nh, nmax)) = capture_window_placement(win_hwnd) {
+                        let changed = {
+                            let mut s = ctrl
+                                .engine
+                                .settings
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner());
+                            if s.window_x != Some(nx)
+                                || s.window_y != Some(ny)
+                                || s.window_maximized != nmax
+                            {
+                                s.window_x = Some(nx);
+                                s.window_y = Some(ny);
+                                s.window_width = nw;
+                                s.window_height = nh;
+                                s.window_maximized = nmax;
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if changed {
+                            let my_gen = ctrl
+                                .resize_save_gen
+                                .fetch_add(1, Ordering::SeqCst)
+                                .wrapping_add(1);
+                            let gen_ref = Arc::clone(&ctrl.resize_save_gen);
+                            let eng = Arc::clone(&ctrl.engine);
+                            ctrl.rt.spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(1200)).await;
+                                if gen_ref.load(Ordering::SeqCst) == my_gen {
+                                    let snapshot = eng
+                                        .settings
+                                        .read()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .clone();
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        let _ = storage::save_settings(&snapshot);
+                                    })
+                                    .await;
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if let Some((nx, ny, nw, nh, nmax)) = capture_window_placement(win_hwnd) {
+                    let mut s = ctrl
+                        .engine
+                        .settings
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if !s.compact_mode {
+                        s.window_x = Some(nx);
+                        s.window_y = Some(ny);
+                        s.window_width = nw;
+                        s.window_height = nh;
+                        s.window_maximized = nmax;
+                    }
+                }
                 let close_to_tray = ctrl
                     .engine
                     .settings
@@ -3870,10 +4128,19 @@ fn main() {
                     let _ = webview.evaluate_script(
                         "window.__stormSetHidden && window.__stormSetHidden(true);",
                     );
-                } else {
-                    let _ = webview.evaluate_script(
-                        "window.__stormOpenExitConfirm && window.__stormOpenExitConfirm();",
-                    );
+                } else if !ctrl.ui_ready.load(Ordering::SeqCst)
+                    || webview
+                        .evaluate_script(
+                            "window.__stormOpenExitConfirm && window.__stormOpenExitConfirm();",
+                        )
+                        .is_err()
+                {
+                    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
+                        ctrl.engine.graceful_shutdown();
+                    }
+                    ctrl.widget.close();
+                    ctrl.tray.destroy();
+                    *control_flow = ControlFlow::Exit;
                 }
             }
             Event::UserEvent(ue) => match ue {

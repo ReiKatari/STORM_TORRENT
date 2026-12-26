@@ -2884,3 +2884,88 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.55);
   cursor: pointer;
 }
+
+/* Law 67: Responsive Mobile Drawer, Scrim, Android Chrome Hiding, 320px Header & 44px Touch Targets */
+.sidebar-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  z-index: 55;
+}
+
+body.mobile-drawer-open .sidebar-scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+html.is-android .win-controls,
+html.is-android .resize-grip {
+  display: none !important;
+}
+
+.sb-right {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-header {
+  padding-top: calc(8px + max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px)));
+  padding-left: calc(10px + max(env(safe-area-inset-left, 0px), var(--android-inset-left, 0px)));
+  padding-right: calc(10px + max(env(safe-area-inset-right, 0px), var(--android-inset-right, 0px)));
+}
+
+.bottom-nav {
+  padding-bottom: calc(6px + max(env(safe-area-inset-bottom, 0px), var(--android-inset-bottom, 0px)));
+}
+
+.header-brand {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.header-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon-btn,
+.nav-item,
+.chip-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 860px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    background: var(--surface-solid);
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    z-index: 60;
+  }
+  body.mobile-drawer-open .sidebar {
+    transform: translateX(0);
+  }
+  [dir="rtl"] .sidebar {
+    left: auto;
+    right: 0;
+    transform: translateX(105%);
+  }
+  [dir="rtl"] body.mobile-drawer-open .sidebar {
+    transform: translateX(0);
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -474,7 +474,7 @@ function getPresetById(rawPreset = 'ru-eu-us-w-jp') {
 }
 
 function parseRomTitleInfo(rawFileName = '') {
-  const name = String(rawFileName || '').trim();
+  const name = String(rawFileName || '').split(/[\\/]/).pop().trim();
   const baseNoExt = name.replace(/\.[a-z0-9]{1,5}$/i, '');
 
   const isBetaOnly = BETA_ONLY_RE.test(baseNoExt);

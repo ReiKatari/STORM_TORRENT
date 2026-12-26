@@ -75,6 +75,7 @@ fn build_proxy_http_client() -> reqwest::Client {
 #[derive(Clone)]
 pub struct WebServerHandle {
     restart_tx: watch::Sender<u64>,
+    shutdown_flag: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl WebServerHandle {
@@ -92,6 +93,8 @@ impl WebServerHandle {
         on_settings_updated: Option<Arc<dyn Fn(&AppSettings) + Send + Sync>>,
     ) -> Self {
         let (restart_tx, mut restart_rx) = watch::channel(0u64);
+        let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let loop_shutdown_flag = shutdown_flag.clone();
         let state = Arc::new(WebState {
             engine: engine.clone(),
             sessions: RwLock::new(HashMap::new()),
@@ -108,6 +111,9 @@ impl WebServerHandle {
         let run_loop = async move {
             let mut consecutive_bind_failures: u32 = 0;
             loop {
+                if loop_shutdown_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
                 let (web_enabled, web_port, web_allow_lan) = {
                     let s = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
                     (s.web_enabled, s.web_port, s.web_allow_lan)
@@ -149,6 +155,9 @@ impl WebServerHandle {
                             state
                                 .engine
                                 .log("error", format!("Web server error on {addr}: {err}"));
+                        }
+                        if loop_shutdown_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                            break;
                         }
                         if restart_rx.has_changed().unwrap_or(false) {
                             let _ = restart_rx.borrow_and_update();
@@ -213,7 +222,10 @@ impl WebServerHandle {
                 .ok();
         }
 
-        Self { restart_tx }
+        Self {
+            restart_tx,
+            shutdown_flag,
+        }
     }
 
     pub fn restart(&self) {
@@ -223,6 +235,8 @@ impl WebServerHandle {
 
     #[allow(dead_code)]
     pub fn shutdown(&self) {
+        self.shutdown_flag
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         self.restart();
     }
 }
@@ -258,7 +272,13 @@ pub async fn start_embedded_android_server(
         })
         .await;
     });
-    Ok((port, WebServerHandle { restart_tx }))
+    Ok((
+        port,
+        WebServerHandle {
+            restart_tx,
+            shutdown_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        },
+    ))
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -339,8 +359,10 @@ fn is_allowed_cors_origin(origin: &str, minerva_host: Option<&str>) -> bool {
         Some(url::Host::Domain(domain)) => {
             let lower = domain.to_ascii_lowercase();
             if lower == "localhost"
+                || lower == "storm.localhost"
                 || lower == "stormgamesworld.ru"
                 || lower.ends_with(".stormgamesworld.ru")
+                || lower.ends_with(".ts.net")
             {
                 return true;
             }
@@ -352,7 +374,9 @@ fn is_allowed_cors_origin(origin: &str, minerva_host: Option<&str>) -> bool {
             }
             false
         }
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
+        Some(url::Host::Ipv4(ip)) => {
+            ip.is_loopback() || ip.is_private() || crate::discovery::is_cgnat_tailscale(ip)
+        }
         Some(url::Host::Ipv6(ip)) => {
             if ip.is_loopback() {
                 return true;
@@ -384,8 +408,28 @@ fn validate_remote_settings_update(
     }
     if new_settings.web_allow_lan != cur.web_allow_lan
         || new_settings.web_bypass_localhost != cur.web_bypass_localhost
+        || new_settings.web_enabled != cur.web_enabled
+        || new_settings.web_port != cur.web_port
+        || new_settings.web_username != cur.web_username
+        || new_settings.web_password != cur.web_password
+        || new_settings.web_pin != cur.web_pin
     {
-        return Err("Remote clients cannot modify web access boundary settings");
+        return Err("Remote clients cannot modify web server or credential settings");
+    }
+    if new_settings.start_with_windows != cur.start_with_windows
+        || new_settings.minerva_url != cur.minerva_url
+        || new_settings.auto_extract_archives != cur.auto_extract_archives
+        || new_settings.download_dir != cur.download_dir
+        || new_settings.temp_dir != cur.temp_dir
+        || new_settings.watch_dir != cur.watch_dir
+        || new_settings.proxy_enabled != cur.proxy_enabled
+        || new_settings.proxy_type != cur.proxy_type
+        || new_settings.proxy_host != cur.proxy_host
+        || new_settings.proxy_port != cur.proxy_port
+        || new_settings.proxy_username != cur.proxy_username
+        || new_settings.proxy_password_enc != cur.proxy_password_enc
+    {
+        return Err("Remote clients cannot modify host filesystem, startup, proxy, or extraction settings");
     }
     if (crate::network_guard::is_unc_path(&new_settings.ip_blocklist_url)
         && new_settings.ip_blocklist_url != cur.ip_blocklist_url)
@@ -528,8 +572,15 @@ impl WebState {
 
         if !settings.web_pin.is_empty() {
             if let Some(pin_hdr) = headers.get("x-storm-pin").and_then(|v| v.to_str().ok()) {
-                if ct_eq(pin_hdr.as_bytes(), settings.web_pin.as_bytes()) {
-                    return true;
+                let now = Instant::now();
+                let client_ip = peer_ip.ip();
+                if !self.is_login_rate_limited(client_ip, now) {
+                    if ct_eq(pin_hdr.as_bytes(), settings.web_pin.as_bytes()) {
+                        self.reset_login_failures(client_ip);
+                        return true;
+                    } else {
+                        self.record_login_failure(client_ip, now);
+                    }
                 }
             }
         }
@@ -629,10 +680,76 @@ impl WebState {
     }
 }
 
+fn is_allowed_request_host(host_header: &str) -> bool {
+    let trimmed = host_header.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    // Strip optional port while preserving bracketed IPv6 literals.
+    let host_only = if trimmed.starts_with('[') {
+        trimmed
+            .split(']')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('[')
+    } else {
+        trimmed.split(':').next().unwrap_or("")
+    };
+    let lower = host_only.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower == "storm.localhost"
+        || lower.ends_with(".local")
+        || lower.ends_with(".lan")
+        || lower.ends_with(".ts.net")
+        || lower == "stormgamesworld.ru"
+        || lower.ends_with(".stormgamesworld.ru")
+    {
+        return true;
+    }
+    if let Ok(ip) = lower.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                v4.is_loopback() || v4.is_private() || crate::discovery::is_cgnat_tailscale(v4)
+            }
+            IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+        };
+    }
+    false
+}
+
 async fn security_headers_middleware(
     req: axum::extract::Request,
     next: Next,
 ) -> Response {
+    let path = req.uri().path();
+    if path.starts_with("/api/") {
+        if let Some(host_val) = req.headers().get(axum::http::header::HOST).and_then(|v| v.to_str().ok()) {
+            if !is_allowed_request_host(host_val) {
+                return (StatusCode::FORBIDDEN, "Blocked untrusted Host header").into_response();
+            }
+        }
+        let is_mutating = matches!(
+            *req.method(),
+            Method::POST | Method::PUT | Method::DELETE | Method::PATCH
+        );
+        if is_mutating {
+            if let Some(origin_val) = req.headers().get(axum::http::header::ORIGIN).and_then(|v| v.to_str().ok()) {
+                if origin_val != "null" && !is_allowed_cors_origin(origin_val, None) {
+                    return (StatusCode::FORBIDDEN, "Blocked cross-origin API request").into_response();
+                }
+            }
+            if let Some(sfs) = req.headers().get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
+                let has_explicit_auth = req.headers().contains_key(AUTHORIZATION)
+                    || req.headers().contains_key("x-storm-token")
+                    || req.headers().contains_key("x-storm-pin")
+                    || req.headers().contains_key("x-storm-instance");
+                if sfs.eq_ignore_ascii_case("cross-site") && !has_explicit_auth {
+                    return (StatusCode::FORBIDDEN, "Blocked cross-site browser mutation").into_response();
+                }
+            }
+        }
+    }
+
     let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
     headers.insert(
@@ -646,6 +763,12 @@ async fn security_headers_middleware(
     headers.insert(
         HeaderName::from_static("referrer-policy"),
         HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        HeaderName::from_static("content-security-policy"),
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'self'",
+        ),
     );
     resp
 }
@@ -1114,10 +1237,20 @@ async fn qbit_auth_logout(
 async fn storm_open_arg(
     State(state): State<Arc<WebState>>,
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
     if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
+    let expected_inst = storage::get_or_create_instance_id();
+    let provided_inst = headers
+        .get("x-storm-instance")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("");
+    if !ct_eq_str(provided_inst, &expected_inst) {
         return forbidden();
     }
 
@@ -1293,7 +1426,10 @@ async fn qbit_set_preferences(
     }
     if let Some(v) = patch.get("save_path").and_then(|x| x.as_str()) {
         let trimmed = v.trim();
-        if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(trimmed) {
+        if !peer_ip.ip().is_loopback() {
+            return forbidden();
+        }
+        if crate::network_guard::is_unc_path(trimmed) {
             return forbidden();
         }
         s.download_dir = trimmed.to_string();
@@ -3359,6 +3495,20 @@ async fn storm_minerva_test(
     Json(TorrentEngine::minerva_status_json(&status)).into_response()
 }
 
+fn build_safe_stream_disposition(file_name: &str) -> String {
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let force_attachment = matches!(
+        ext.as_str(),
+        "svg" | "svgz" | "html" | "htm" | "xhtml" | "xml" | "js" | "mjs" | "swf" | "mhtml"
+    );
+    let mode = if force_attachment { "attachment" } else { "inline" };
+    format!("{mode}; filename=\"{}\"", sanitize_filename(file_name))
+}
+
 async fn storm_stream_file(
     State(state): State<Arc<WebState>>,
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
@@ -3377,7 +3527,7 @@ async fn storm_stream_file(
         };
 
     let mime = guess_mime_type(&file_name);
-    let disposition = format!("inline; filename=\"{}\"", sanitize_filename(&file_name));
+    let disposition = build_safe_stream_disposition(&file_name);
 
     if total_len == 0 {
         return Response::builder()
@@ -4021,7 +4171,9 @@ async fn storm_pair_redeem(
             (!s.web_password.is_empty(), !s.web_pin.is_empty())
         };
         if !has_pw && !has_pin {
-            true
+            // Security: require an active 6-digit pairing code to mint a permanent device token
+            // when neither password nor PIN is configured.
+            false
         } else if payload.pin.trim().is_empty() && payload.password.is_empty() {
             false
         } else {
@@ -4145,6 +4297,9 @@ async fn remote_profiles_save(
     Query(q): Query<HashMap<String, String>>,
     Json(payload): Json<SaveRemoteProfilePayload>,
 ) -> Response {
+    if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
@@ -4218,6 +4373,9 @@ async fn remote_profiles_delete(
     Query(q): Query<HashMap<String, String>>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
+    if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
@@ -4270,6 +4428,9 @@ async fn remote_connect(
     Query(q): Query<HashMap<String, String>>,
     Json(payload): Json<RemoteConnectPayload>,
 ) -> Response {
+    if !peer_ip.ip().is_loopback() {
+        return forbidden();
+    }
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
@@ -5088,5 +5249,32 @@ mod tests {
         assert!(red.has_token);
         assert!(red.has_pin);
         assert!(red.has_password);
+    }
+
+    #[test]
+    fn security_hardening_host_cors_and_stream_disposition() {
+        assert!(is_allowed_request_host("127.0.0.1:18090"));
+        assert!(is_allowed_request_host("localhost:18090"));
+        assert!(is_allowed_request_host("192.168.1.10:18090"));
+        assert!(is_allowed_request_host("100.64.12.34:18090"));
+        assert!(is_allowed_request_host("my-pc.tail123.ts.net:18090"));
+        assert!(!is_allowed_request_host("evil.attacker.com:18090"));
+
+        assert!(is_allowed_cors_origin("http://100.64.12.34:18090", None));
+        assert!(is_allowed_cors_origin("https://my-pc.tail123.ts.net", None));
+        assert!(!is_allowed_cors_origin("https://evil.example.com", None));
+
+        assert!(build_safe_stream_disposition("banner.svg").starts_with("attachment;"));
+        assert!(build_safe_stream_disposition("index.html").starts_with("attachment;"));
+        assert!(build_safe_stream_disposition("movie.mp4").starts_with("inline;"));
+
+        let cur = AppSettings::default();
+        let mut bad_pw = cur.clone();
+        bad_pw.web_password = "newpw".to_string();
+        assert!(validate_remote_settings_update(&cur, &bad_pw, &serde_json::json!({})).is_err());
+
+        let mut bad_dl = cur.clone();
+        bad_dl.download_dir = "C:\\Temp".to_string();
+        assert!(validate_remote_settings_update(&cur, &bad_dl, &serde_json::json!({})).is_err());
     }
 }

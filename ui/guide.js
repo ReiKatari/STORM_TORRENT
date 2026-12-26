@@ -14,7 +14,7 @@
       pins: [
         {
           n: 1, x: 10, y: 34, bx: 1, by: 10, bw: 17, bh: 78,
-          tKey: "guide_m1_t", tFallback: "Sidebar Filters & Categories",
+          tKey: "guide_m1_t", tFallback: "Sidebar Filters and Categories",
           dKey: "guide_m1_d", dFallback: "Filter transfers by state, custom categories, tags, and live STORM MINERVA health."
         },
         {
@@ -24,17 +24,17 @@
         },
         {
           n: 3, x: 58, y: 27, bx: 19, by: 19, bw: 80, bh: 23,
-          tKey: "guide_m3_t", tFallback: "KPI Cards & Speed Graph",
+          tKey: "guide_m3_t", tFallback: "KPI Cards and Speed Graph",
           dKey: "guide_m3_d", dFallback: "Monitor live download/upload rates, switch speed profiles, and inspect real-time spline charts."
         },
         {
           n: 4, x: 55, y: 74, bx: 19, by: 60, bw: 80, bh: 38,
-          tKey: "guide_m4_t", tFallback: "Torrent List & Details Drawer",
+          tKey: "guide_m4_t", tFallback: "Torrent List and Details Drawer",
           dKey: "guide_m4_d", dFallback: "Switch between cards and table views, resize columns, and inspect pieces, files, trackers, and logs."
         },
         {
           n: 5, x: 83, y: 5, bx: 76, by: 1, bw: 15, bh: 6,
-          tKey: "guide_m5_t", tFallback: "Compact Mode & Mini-Widget",
+          tKey: "guide_m5_t", tFallback: "Compact Mode and Mini-Widget",
           dKey: "guide_m5_d", dFallback: "Switch into compact mode or pin the floating mini-widget on top of other windows."
         }
       ]
@@ -50,7 +50,7 @@
       pins: [
         {
           n: 1, x: 20, y: 26, bx: 3, by: 14, bw: 32, bh: 24,
-          tKey: "guide_a1_t", tFallback: "Save Path & Recent Folders",
+          tKey: "guide_a1_t", tFallback: "Save Path and Recent Folders",
           dKey: "guide_a1_d", dFallback: "Choose destination folders, pick from recent paths, and check free disk space in real time."
         },
         {
@@ -60,12 +60,12 @@
         },
         {
           n: 3, x: 64, y: 66, bx: 37, by: 45, bw: 60, bh: 44,
-          tKey: "guide_a3_t", tFallback: "Interactive File Tree & Batch Rename",
+          tKey: "guide_a3_t", tFallback: "Interactive File Tree and Batch Rename",
           dKey: "guide_a3_d", dFallback: "Check files, set priorities, create virtual folders, drag items, and batch-rename paths."
         },
         {
           n: 4, x: 20, y: 68, bx: 3, by: 54, bw: 32, bh: 28,
-          tKey: "guide_a4_t", tFallback: "Content Layout & Stop Condition",
+          tKey: "guide_a4_t", tFallback: "Content Layout and Stop Condition",
           dKey: "guide_a4_d", dFallback: "Configure subfolder structure, stop triggers, categories, tags, and sequential order."
         }
       ]
@@ -81,7 +81,7 @@
       pins: [
         {
           n: 1, x: 50, y: 25, bx: 6, by: 14, bw: 88, bh: 22,
-          tKey: "guide_st1_t", tFallback: "Period Selector & Summary KPIs",
+          tKey: "guide_st1_t", tFallback: "Period Selector and Summary KPIs",
           dKey: "guide_st1_d", dFallback: "Switch 7, 14, or 30 day windows and review today, weekly, monthly, and all-time totals."
         },
         {
@@ -91,12 +91,12 @@
         },
         {
           n: 3, x: 30, y: 74, bx: 6, by: 66, bw: 44, bh: 18,
-          tKey: "guide_st3_t", tFallback: "Top Largest & Top Seeders",
+          tKey: "guide_st3_t", tFallback: "Top Largest and Top Seeders",
           dKey: "guide_st3_d", dFallback: "Quickly spot your largest downloads and most actively seeded transfers."
         },
         {
           n: 4, x: 70, y: 74, bx: 50, by: 66, bw: 44, bh: 18,
-          tKey: "guide_st4_t", tFallback: "Category & Drive Distribution",
+          tKey: "guide_st4_t", tFallback: "Category and Drive Distribution",
           dKey: "guide_st4_d", dFallback: "Analyze storage and bandwidth usage broken down by category and physical drive."
         }
       ]
@@ -104,7 +104,7 @@
     {
       id: "settings",
       titleKey: "guide_ch_settings",
-      titleFallback: "Settings & Automation",
+      titleFallback: "Settings and Automation",
       img: "/guide/settings.png",
       jumpAction: "settings",
       jumpKey: "guide_jump_settings",
@@ -112,22 +112,22 @@
       pins: [
         {
           n: 1, x: 50, y: 34, bx: 12, by: 20, bw: 76, bh: 30,
-          tKey: "guide_s1_t", tFallback: "Themes, Accents, Fonts & 16 Languages",
+          tKey: "guide_s1_t", tFallback: "Themes, Accents, Fonts and 16 Languages",
           dKey: "guide_s1_d", dFallback: "Personalize 9 themes, 13 accent colors, 10 UI fonts, scaling, and full RTL/LTR localization."
         },
         {
           n: 2, x: 36, y: 16, bx: 24, by: 12, bw: 26, bh: 7,
-          tKey: "guide_s2_t", tFallback: "Speed Limits, 7x24 Schedule & Game Mode",
+          tKey: "guide_s2_t", tFallback: "Speed Limits, 7x24 Schedule and Game Mode",
           dKey: "guide_s2_d", dFallback: "Paint weekly speed schedules and auto-throttle transfers when games or fullscreen apps run."
         },
         {
           n: 3, x: 64, y: 16, bx: 52, by: 12, bw: 20, bh: 7,
-          tKey: "guide_s3_t", tFallback: "Network, Encryption & VPN Kill Switch",
+          tKey: "guide_s3_t", tFallback: "Network, Encryption and VPN Kill Switch",
           dKey: "guide_s3_d", dFallback: "Configure MSE/PE encryption, bind to a VPN interface, enable Kill Switch, and test ports."
         },
         {
           n: 4, x: 76, y: 66, bx: 12, by: 52, bw: 76, bh: 32,
-          tKey: "guide_s4_t", tFallback: "Mobile PWA & Task Snapshots",
+          tKey: "guide_s4_t", tFallback: "Mobile PWA and Task Snapshots",
           dKey: "guide_s4_d", dFallback: "Pair your phone over LAN QR code and configure automatic portable task list backups."
         }
       ]

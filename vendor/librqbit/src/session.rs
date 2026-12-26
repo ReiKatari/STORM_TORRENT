@@ -436,6 +436,9 @@ pub struct SessionOptions {
     /// On OSX will use IP(V6)_BOUND_IF, on Linux will use SO_BINDTODEVICE.
     pub bind_device_name: Option<String>,
 
+    /// Modified by STORM TEAM: Explicit local IPv4 address for outgoing TCP and HTTP tracker binding (Windows VPN guard).
+    pub bind_local_ipv4: Option<std::net::Ipv4Addr>,
+
     /// Disable tracker communication
     pub disable_trackers: bool,
 
@@ -505,6 +508,7 @@ impl Default for SessionOptions {
         Self {
             dht: Some(DhtSessionConfig::default()),
             bind_device_name: None,
+            bind_local_ipv4: None,
             disable_trackers: false,
             fastresume: false,
             persistence: None,
@@ -739,6 +743,9 @@ impl Session {
                 } else {
                     #[allow(unused_mut)]
                     let mut b = reqwest::Client::builder();
+                    if let Some(ip) = opts.bind_local_ipv4 {
+                        b = b.local_address(std::net::IpAddr::V4(ip));
+                    }
                     #[cfg(not(windows))]
                     if let Some(bd) = opts.bind_device_name.as_ref() {
                         b = b.interface(bd);
@@ -758,6 +765,7 @@ impl Session {
                     socks_proxy_config: proxy_config,
                     utp_socket: listen_result.as_ref().and_then(|l| l.utp_socket.clone()),
                     bind_device: bind_device.clone(),
+                    bind_local_ipv4: opts.bind_local_ipv4,
                     ipv4_only: opts.ipv4_only,
                 })
                 .await

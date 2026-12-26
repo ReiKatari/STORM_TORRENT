@@ -577,12 +577,7 @@ impl TorrentEngine {
 
         let snap = session.stats_snapshot();
         let (notify_tx, _) = broadcast::channel(64);
-        let http_client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(8))
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .user_agent(automation::RSS_USER_AGENT)
-            .build()
-            .unwrap_or_default();
+        let http_client = build_engine_http_client(&settings);
         let local_http_client = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(Duration::from_secs(3))
@@ -1446,8 +1441,19 @@ impl TorrentEngine {
             }
         }
 
+        let kill_switch_now = self
+            .runtime_flags
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .vpn_kill_switch_active;
+        if kill_switch_now {
+            let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = meta.torrents.get_mut(&hash) {
+                entry.paused_by_kill_switch = true;
+            }
+        }
         let opts = AddTorrentOptions {
-            paused: false,
+            paused: kill_switch_now,
             overwrite: true,
             output_folder: Some(effective_output_folder.clone()),
             only_files,
@@ -4718,7 +4724,6 @@ impl TorrentEngine {
             let _ = automation::save_rss_store(&rss);
         }
         self.maybe_run_auto_snapshot(true);
-        self.maybe_run_auto_snapshot(true);
         let session_dir = storage::app_data_dir().join("session");
         let _ = backup_session_json(&session_dir);
     }
@@ -4756,6 +4761,9 @@ impl TorrentEngine {
         }
         if let Ok(mut pbytes) = self.peer_prev_bytes.write() {
             pbytes.retain(|(h, _), _| known.contains(h));
+        }
+        if let Ok(mut fcache) = self.torrent_file_meta_cache.write() {
+            fcache.retain(|h, _| known.contains(h));
         }
     }
 
@@ -7815,11 +7823,47 @@ impl TorrentEngine {
                 }
             }
         } else {
-            self.runtime_flags
-                .write()
-                .unwrap_or_else(|e| e.into_inner())
-                .disk_guard_triggered = false;
+            let was_triggered = {
+                let mut rf = self
+                    .runtime_flags
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                let prev = rf.disk_guard_triggered;
+                rf.disk_guard_triggered = false;
+                prev
+            };
             self.disk_guard_toast_sent.store(false, Ordering::SeqCst);
+            if was_triggered {
+                let mut to_resume_hashes: Vec<String> = Vec::new();
+                let meta_snap = {
+                    let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+                    for (h, entry) in meta.torrents.iter_mut() {
+                        if entry.paused_by_disk_guard {
+                            entry.paused_by_disk_guard = false;
+                            to_resume_hashes.push(h.clone());
+                        }
+                    }
+                    if to_resume_hashes.is_empty() {
+                        None
+                    } else {
+                        Some(meta.clone())
+                    }
+                };
+                if let Some(snap) = meta_snap {
+                    Self::spawn_save_meta(snap);
+                    let mut resumed = 0usize;
+                    for h in to_resume_hashes {
+                        if let Some((_, handle)) = self.find_handle(&h) {
+                            if self.session.unpause(&handle).await.is_ok() {
+                                resumed += 1;
+                            }
+                        }
+                    }
+                    if resumed > 0 {
+                        self.log("info", format!("Disk Guard: free space recovered, auto-resumed {resumed} torrent(s)"));
+                    }
+                }
+            }
         }
     }
 
@@ -8260,18 +8304,48 @@ impl TorrentEngine {
                     self.log("info", "All downloads completed: opened target folder");
                 }
                 "sleep" => {
-                    self.log("info", "All downloads completed: putting system to sleep");
-                    if let Err(err) = storage::trigger_power_action("sleep") {
-                        self.log("warn", format!("Failed to trigger sleep: {err:#}"));
+                    let has_async_post = settings.auto_move_completed
+                        || settings.auto_extract_archives
+                        || settings.post_download_cmd_enabled;
+                    if has_async_post {
+                        if let Some(eng) = self.self_weak.get().and_then(|w| w.upgrade()) {
+                            eng.log("info", "All downloads completed: waiting 15s for post-processing before sleep");
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_secs(15)).await;
+                                if let Err(err) = storage::trigger_power_action("sleep") {
+                                    eng.log("warn", format!("Failed to trigger sleep: {err:#}"));
+                                }
+                            });
+                        }
+                    } else {
+                        self.log("info", "All downloads completed: putting system to sleep");
+                        if let Err(err) = storage::trigger_power_action("sleep") {
+                            self.log("warn", format!("Failed to trigger sleep: {err:#}"));
+                        }
                     }
                 }
                 "shutdown" => {
-                    self.log(
-                        "info",
-                        "All downloads completed: scheduling system shutdown in 30s",
-                    );
-                    if let Err(err) = storage::trigger_power_action("shutdown") {
-                        self.log("warn", format!("Failed to trigger shutdown: {err:#}"));
+                    let has_async_post = settings.auto_move_completed
+                        || settings.auto_extract_archives
+                        || settings.post_download_cmd_enabled;
+                    if has_async_post {
+                        if let Some(eng) = self.self_weak.get().and_then(|w| w.upgrade()) {
+                            eng.log("info", "All downloads completed: waiting 15s for post-processing before shutdown");
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_secs(15)).await;
+                                if let Err(err) = storage::trigger_power_action("shutdown") {
+                                    eng.log("warn", format!("Failed to trigger shutdown: {err:#}"));
+                                }
+                            });
+                        }
+                    } else {
+                        self.log(
+                            "info",
+                            "All downloads completed: scheduling system shutdown in 30s",
+                        );
+                        if let Err(err) = storage::trigger_power_action("shutdown") {
+                            self.log("warn", format!("Failed to trigger shutdown: {err:#}"));
+                        }
                     }
                 }
                 _ => {}
@@ -8891,6 +8965,34 @@ pub(crate) fn resolve_boot_download_dir(configured: &str) -> (PathBuf, Option<St
     }
 }
 
+fn resolve_plaintext_proxy_password(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    if raw.starts_with("dpapi:") || raw.starts_with("v1:") {
+        // Never leak raw ciphertext into proxy URL if decryption fails.
+        storage::unprotect_secret(raw).unwrap_or_default()
+    } else {
+        raw.to_string()
+    }
+}
+
+fn build_engine_http_client(settings: &AppSettings) -> reqwest::Client {
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .user_agent(automation::RSS_USER_AGENT);
+    let proxy_pass = resolve_plaintext_proxy_password(&settings.proxy_password_enc);
+    if let Some(proxy_url) = network_guard::build_librqbit_proxy_url(settings, &proxy_pass) {
+        if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+            builder = builder.proxy(proxy);
+        }
+    } else if let Some(bind_ip) = network_guard::resolve_bind_ipv4(&settings.bind_interface) {
+        builder = builder.local_address(std::net::IpAddr::V4(bind_ip));
+    }
+    builder.build().unwrap_or_default()
+}
+
 pub(crate) fn build_session_options(
     settings: &AppSettings,
     listen_port: u16,
@@ -8901,8 +9003,12 @@ pub(crate) fn build_session_options(
     let kill_switch_isolated =
         bind_iface_configured && bind_ip.is_none() && settings.vpn_kill_switch;
 
+    let decrypted_proxy_pass = resolve_plaintext_proxy_password(&settings.proxy_password_enc);
+    let proxy_url = network_guard::build_librqbit_proxy_url(settings, &decrypted_proxy_pass);
+    let proxy_active = proxy_url.is_some();
+
     let dht_path = storage::app_data_dir().join("dht.json");
-    let dht = if !settings.enable_dht || kill_switch_isolated {
+    let dht = if !settings.enable_dht || kill_switch_isolated || proxy_active {
         None
     } else {
         match dht_mode {
@@ -8948,13 +9054,6 @@ pub(crate) fn build_session_options(
     #[cfg(windows)]
     let bind_device_name: Option<String> = None;
 
-    let decrypted_proxy_pass = if settings.proxy_password_enc.is_empty() {
-        String::new()
-    } else {
-        storage::unprotect_secret(&settings.proxy_password_enc)
-            .unwrap_or_else(|_| settings.proxy_password_enc.clone())
-    };
-    let proxy_url = network_guard::build_librqbit_proxy_url(settings, &decrypted_proxy_pass);
     let connect = Some(ConnectionOptions {
         proxy_url,
         enable_tcp: true,
@@ -8973,7 +9072,7 @@ pub(crate) fn build_session_options(
         None
     };
 
-    let listen = if kill_switch_isolated {
+    let listen = if kill_switch_isolated || proxy_active {
         None
     } else {
         Some(ListenerOptions {
@@ -8996,11 +9095,12 @@ pub(crate) fn build_session_options(
         }),
         dht,
         bind_device_name,
+        bind_local_ipv4: bind_ip,
         listen,
         connect,
         blocklist_url,
-        disable_local_service_discovery: !settings.enable_lsd || kill_switch_isolated,
-        ipv4_only: settings.ipv4_only,
+        disable_local_service_discovery: !settings.enable_lsd || kill_switch_isolated || proxy_active,
+        ipv4_only: settings.ipv4_only || bind_ip.is_some(),
         peer_limit: Some(settings.max_peers_per_torrent),
         concurrent_init_limit: Some(8),
         runtime_worker_threads: Some(16),
@@ -9266,10 +9366,14 @@ fn build_torrent_view_cached(
             }
         }
         TorrentStatsState::Paused => {
-            if stats.finished {
+            if tmeta.is_some_and(|m| m.paused_by_queue) {
+                if stats.finished {
+                    "queuedUP"
+                } else {
+                    "queuedDL"
+                }
+            } else if stats.finished {
                 "pausedUP"
-            } else if tmeta.is_some_and(|m| m.paused_by_queue) {
-                "queuedDL"
             } else {
                 "pausedDL"
             }
@@ -10977,7 +11081,14 @@ mod tests {
             opts.blocklist_url.as_deref(),
             Some("https://example.org/blocklist.p2p")
         );
-        assert_eq!(opts.dht.as_ref().and_then(|d| d.port), Some(0));
+        // When SOCKS5 proxy is active, non-proxied UDP leak transports (DHT, LSD, listener/uTP/UPnP) stay disabled.
+        assert!(opts.dht.is_none());
+        assert!(opts.disable_local_service_discovery);
+        assert!(opts.listen.is_none());
+        // Corrupt ciphertext must never be passed raw into proxy_url.
+        assert_eq!(resolve_plaintext_proxy_password("dpapi:corrupt_blob"), "");
+        assert_eq!(resolve_plaintext_proxy_password("v1:corrupt_blob"), "");
+        assert_eq!(resolve_plaintext_proxy_password("plain_pass"), "plain_pass");
     }
 
     #[test]

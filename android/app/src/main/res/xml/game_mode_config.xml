@@ -2,5 +2,5 @@
 <game-mode-config xmlns:android="http://schemas.android.com/apk/res/android"
     android:supportsBatteryGameMode="true"
     android:supportsPerformanceGameMode="true"
-    android:allowGameDownscaling="true"
+    android:allowGameDownscaling="false"
     android:allowGameFpsOverride="true" />

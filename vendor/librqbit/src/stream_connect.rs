@@ -1,4 +1,5 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+// Modified by STORM TEAM for STORM TORRENT (Windows bind_local_ipv4 socket binding).
+use std::{net::{Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use librqbit_dualstack_sockets::ConnectOpts;
@@ -71,6 +72,7 @@ pub(crate) struct StreamConnectorArgs {
     pub socks_proxy_config: Option<SocksProxyConfig>,
     pub utp_socket: Option<Arc<UtpSocketUdp>>,
     pub bind_device: Option<BindDevice>,
+    pub bind_local_ipv4: Option<Ipv4Addr>,
     pub ipv4_only: bool,
 }
 
@@ -139,6 +141,7 @@ pub(crate) struct StreamConnector {
     proxy_config: Option<SocksProxyConfig>,
     enable_tcp: bool,
     bind_device: Option<BindDevice>,
+    bind_local_ipv4: Option<Ipv4Addr>,
     utp_socket: Option<Arc<librqbit_utp::UtpSocketUdp>>,
     stats: ConnectStatsAtomic,
     ipv4_only: bool,
@@ -166,6 +169,7 @@ impl StreamConnector {
             enable_tcp: config.enable_tcp,
             utp_socket: config.utp_socket,
             bind_device: config.bind_device,
+            bind_local_ipv4: config.bind_local_ipv4,
             stats: Default::default(),
             ipv4_only: config.ipv4_only,
             connect_semaphore: Arc::new(tokio::sync::Semaphore::new(64)),
@@ -214,6 +218,20 @@ impl StreamConnector {
         .await
     }
 
+    async fn tcp_connect_bound_ipv4(
+        &self,
+        local_ip: Ipv4Addr,
+        addr: SocketAddr,
+    ) -> anyhow::Result<tokio::net::TcpStream> {
+        self.with_stat(ConnectionKind::Tcp, false, async move {
+            let sock = tokio::net::TcpSocket::new_v4()?;
+            sock.bind(SocketAddr::from((local_ip, 0)))?;
+            let stream = sock.connect(addr).await?;
+            Ok::<_, anyhow::Error>(stream)
+        })
+        .await
+    }
+
     pub fn stats(&self) -> &ConnectStatsAtomic {
         &self.stats
     }
@@ -245,6 +263,28 @@ impl StreamConnector {
             debug!(?addr, "connected through SOCKS5");
             return Ok((
                 ConnectionKind::Socks,
+                Box::new(r.into_vectored_compat()),
+                Box::new(w),
+            ));
+        }
+
+        // Strict Windows VPN interface IPv4 binding for outgoing TCP connections.
+        if let Some(local_ip) = self.bind_local_ipv4 {
+            if !addr.is_ipv4() {
+                return Err(Error::Anyhow(anyhow::anyhow!(
+                    "skipping non-IPv4 peer {} while bound to IPv4 interface {}",
+                    addr,
+                    local_ip
+                )));
+            }
+            let conn = self
+                .tcp_connect_bound_ipv4(local_ip, addr)
+                .await
+                .map_err(Error::Anyhow)?;
+            tune_tcp_stream(&conn);
+            let (r, w) = conn.into_split();
+            return Ok((
+                ConnectionKind::Tcp,
                 Box::new(r.into_vectored_compat()),
                 Box::new(w),
             ));

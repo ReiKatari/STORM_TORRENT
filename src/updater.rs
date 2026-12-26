@@ -312,28 +312,35 @@ pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
         }
     };
 
+    let chosen_ver = chosen.latest_version.as_deref().and_then(normalize_semver);
     if let Some(s) = sgw_opt {
-        chosen.sgw_download_url = s.download_url.unwrap_or_default();
-        chosen.sgw_asset_name = s.asset_name;
-        chosen.sgw_asset_size = s.asset_size;
-        chosen.sgw_release_url = s.release_url.unwrap_or_default();
-        if chosen.published_at.is_empty() {
-            chosen.published_at = s.published_at;
-        }
-        if chosen.notes.as_ref().is_none_or(|n| n.is_empty()) {
-            chosen.notes = s.notes;
+        let same_ver = s.latest_version.as_deref().and_then(normalize_semver) == chosen_ver;
+        if same_ver {
+            chosen.sgw_download_url = s.download_url.unwrap_or_default();
+            chosen.sgw_asset_name = s.asset_name;
+            chosen.sgw_asset_size = s.asset_size;
+            chosen.sgw_release_url = s.release_url.unwrap_or_default();
+            if chosen.published_at.is_empty() {
+                chosen.published_at = s.published_at;
+            }
+            if chosen.notes.as_ref().is_none_or(|n| n.is_empty()) {
+                chosen.notes = s.notes;
+            }
         }
     }
     if let Some(g) = gh_opt {
-        chosen.github_download_url = g.download_url.unwrap_or_default();
-        chosen.github_asset_name = g.asset_name;
-        chosen.github_asset_size = g.asset_size;
-        chosen.github_release_url = g.release_url.unwrap_or_default();
-        if chosen.published_at.is_empty() {
-            chosen.published_at = g.published_at;
-        }
-        if chosen.notes.as_ref().is_none_or(|n| n.is_empty()) {
-            chosen.notes = g.notes;
+        let same_ver = g.latest_version.as_deref().and_then(normalize_semver) == chosen_ver;
+        if same_ver {
+            chosen.github_download_url = g.download_url.unwrap_or_default();
+            chosen.github_asset_name = g.asset_name;
+            chosen.github_asset_size = g.asset_size;
+            chosen.github_release_url = g.release_url.unwrap_or_default();
+            if chosen.published_at.is_empty() {
+                chosen.published_at = g.published_at;
+            }
+            if chosen.notes.as_ref().is_none_or(|n| n.is_empty()) {
+                chosen.notes = g.notes;
+            }
         }
     }
     chosen
@@ -636,8 +643,25 @@ pub fn verify_authenticode(path: &std::path::Path) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn verify_authenticode(_path: &std::path::Path) -> bool {
-    true
+pub fn verify_authenticode(path: &std::path::Path) -> bool {
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 4];
+    if std::io::Read::read_exact(&mut f, &mut magic).is_err() {
+        return false;
+    }
+    // Verify expected container header (APK/ZIP PK\x03\x04) in addition to mandatory SHA-256.
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "apk" || ext == "zip" {
+        magic == [0x50, 0x4B, 0x03, 0x04]
+    } else {
+        false
+    }
 }
 
 pub async fn download_installer<F>(
@@ -716,11 +740,13 @@ where
     drop(file);
 
     let actual_hex = sha256_hex(&hasher.finalize());
-    if let Some(expected_hex) = extract_expected_sha256(notes, asset_name) {
-        if actual_hex != expected_hex {
-            let _ = std::fs::remove_file(&dest);
-            return Err("SHA-256 verification failed for downloaded update".to_string());
-        }
+    let Some(expected_hex) = extract_expected_sha256(notes, asset_name) else {
+        let _ = std::fs::remove_file(&dest);
+        return Err("Missing expected SHA-256 hash in release metadata (fail-closed)".to_string());
+    };
+    if actual_hex != expected_hex {
+        let _ = std::fs::remove_file(&dest);
+        return Err("SHA-256 verification failed for downloaded update".to_string());
     }
     if !verify_authenticode(&dest) {
         let _ = std::fs::remove_file(&dest);

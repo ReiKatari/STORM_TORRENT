@@ -28,8 +28,8 @@ android {
         applicationId = "com.storm.torrent"
         minSdk = 24
         targetSdk = 36
-        versionCode = 30002
-        versionName = "3.0.2"
+        versionCode = 30003
+        versionName = "3.0.3"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

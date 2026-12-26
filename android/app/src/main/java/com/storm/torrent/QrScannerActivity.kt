@@ -137,6 +137,8 @@ class QrScannerActivity : Activity() {
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var previewRequestBuilder: CaptureRequest.Builder? = null
+    private var previewSurface: Surface? = null
+    private var cameraPermRequested: Boolean = false
     private var imageReader: ImageReader? = null
     private var bgThread: HandlerThread? = null
     private var bgHandler: Handler? = null
@@ -217,7 +219,16 @@ class QrScannerActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
             }
-            startActivityForResult(pick, REQ_PICK_IMAGE)
+            try {
+                startActivityForResult(pick, REQ_PICK_IMAGE)
+            } catch (_: Throwable) {
+                val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                runCatching { startActivityForResult(Intent.createChooser(fallback, "Gallery"), REQ_PICK_IMAGE) }
+                    .onFailure { Toast.makeText(this, "No file picker available on device", Toast.LENGTH_SHORT).show() }
+            }
         }
         val cancelBtn = makeActionButton("Cancel", "#DF3BFF") {
             setResult(RESULT_CANCELED)
@@ -273,8 +284,11 @@ class QrScannerActivity : Activity() {
             } else {
                 textureView.surfaceTextureListener = surfaceListener
             }
-        } else {
+        } else if (!cameraPermRequested) {
+            cameraPermRequested = true
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+        } else {
+            statusLabel.text = "Camera unavailable - choose image from Gallery"
         }
     }
 
@@ -431,7 +445,10 @@ class QrScannerActivity : Activity() {
         val st = textureView.surfaceTexture ?: return
         val reader = imageReader ?: return
         st.setDefaultBufferSize(previewSize.width, previewSize.height)
-        val previewSurface = Surface(st)
+        runCatching { previewSurface?.release() }
+        val surface = Surface(st)
+        previewSurface = surface
+        val previewSurface = surface
 
         val builder = runCatching {
             camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
@@ -478,12 +495,18 @@ class QrScannerActivity : Activity() {
     }
 
     private fun closeCamera() {
+        torchEnabled = false
+        runCatching { captureSession?.stopRepeating() }
+        runCatching { captureSession?.abortCaptures() }
         runCatching { captureSession?.close() }
         captureSession = null
         runCatching { cameraDevice?.close() }
         cameraDevice = null
         runCatching { imageReader?.close() }
         imageReader = null
+        runCatching { previewSurface?.release() }
+        previewSurface = null
+        previewRequestBuilder = null
     }
 
     private fun configureTransform(viewW: Int, viewH: Int) {

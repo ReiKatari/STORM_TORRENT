@@ -3012,10 +3012,12 @@ impl PeerHandler {
     }
 
     fn send_metadata_piece(&self, piece_id: u32) -> anyhow::Result<()> {
+        // Modified by STORM TEAM: reply with BEP-9 UtMetadata::Reject instead of disconnecting peer when uncached.
         let data = self.state.metadata.info_bytes();
         let metadata_size = data.len();
         if metadata_size == 0 {
-            anyhow::bail!("metadata not cached in RAM")
+            let _ = self.tx.send(WriterRequest::UtMetadata(UtMetadata::Reject(piece_id)));
+            return Ok(());
         }
         let total_pieces: usize = (metadata_size as u64)
             .div_ceil(CHUNK_SIZE as u64)

@@ -866,7 +866,13 @@ fn extract_7z_archive(archive_path: &Path) -> Result<()> {
         .ok_or_else(|| anyhow!("7z.exe not found for {}", archive_path.display()))?;
 
     let mut list_cmd = Command::new(&seven_zip);
-    list_cmd.arg("l").arg("-slt").arg(archive_path);
+    list_cmd
+        .arg("l")
+        .arg("-slt")
+        .arg("-p-")
+        .arg("-bd")
+        .stdin(std::process::Stdio::null())
+        .arg(archive_path);
     #[cfg(target_os = "windows")]
     list_cmd.creation_flags(DETACHED_LOW_PRIO_FLAGS);
     let list_output = list_cmd
@@ -902,7 +908,9 @@ fn extract_7z_archive(archive_path: &Path) -> Result<()> {
         .arg(archive_path)
         .arg(&out_arg)
         .arg("-y")
-        .arg("-snl");
+        .arg("-p-")
+        .arg("-bd")
+        .stdin(std::process::Stdio::null());
     #[cfg(target_os = "windows")]
     ext_cmd.creation_flags(DETACHED_LOW_PRIO_FLAGS);
     let output = ext_cmd

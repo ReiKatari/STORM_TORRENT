@@ -1464,7 +1464,7 @@ namespace StormTorrent.Installer
                 "Add to Windows Start Menu and Apps List",
                 $"Add Windows Firewall Exceptions ({BitTorrentPort} TCP/UDP, {WebRemotePort} TCP)",
                 "Remove 260-char limit (MAX_PATH / LongPathsEnabled)",
-                $"Associate .torrent & magnet: with {AppDisplayName}",
+                $"Associate .torrent and magnet: with {AppDisplayName}",
                 "Register Unified Certificate STORM SERTIFICATE (SIGNATURE)",
                 $"Launch {AppDisplayName} after installation",
                 "Cancel", "Close", "Install", "Done",
@@ -2076,7 +2076,7 @@ namespace StormTorrent.Installer
             return Languages[1]; // en
         }
 
-        private static string? DetectExistingInstall()
+        internal static string? DetectExistingInstall()
         {
             foreach (var sub in new[] { UninstallSubKey, LegacyUninstallSubKey })
             {
@@ -2486,6 +2486,10 @@ namespace StormTorrent.Installer
             {
                 if (c.RightToLeft != rtl) c.RightToLeft = rtl;
             }
+            txtInstallPath.Left = lp.Rtl ? 136 : 4;
+            btnBrowse.Left = lp.Rtl ? 4 : 668;
+            btnInstall.Left = lp.Rtl ? 20 : 658;
+            btnCancel.Left = lp.Rtl ? 192 : 516;
             lblStatus.Left = lp.Rtl ? 84 : 4;
             lblPercent.Left = lp.Rtl ? 4 : 712;
             lblPercent.TextAlign = lp.Rtl ? ContentAlignment.TopLeft : ContentAlignment.TopRight;
@@ -2849,11 +2853,13 @@ namespace StormTorrent.Installer
             onProgress?.Invoke(35, "extract");
             var asm = Assembly.GetExecutingAssembly();
             string root = Path.GetFullPath(opts.TargetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            bool payloadFound = false;
             foreach (var name in asm.GetManifestResourceNames())
             {
                 if (!name.EndsWith("Payload.zip", StringComparison.OrdinalIgnoreCase)) continue;
                 using var s = asm.GetManifestResourceStream(name);
                 if (s == null) continue;
+                payloadFound = true;
                 using var zip = new ZipArchive(s, ZipArchiveMode.Read);
                 int total = Math.Max(1, zip.Entries.Count);
                 int done = 0;
@@ -2868,11 +2874,16 @@ namespace StormTorrent.Installer
                     try { entry.ExtractToFile(outPath, overwrite: true); }
                     catch (IOException)
                     {
-                        try { File.Move(outPath, outPath + ".old_storm", overwrite: true); entry.ExtractToFile(outPath, overwrite: true); } catch { }
+                        File.Move(outPath, outPath + ".old_storm", overwrite: true);
+                        entry.ExtractToFile(outPath, overwrite: true);
                     }
                     done++;
                     onProgress?.Invoke(35 + (int)((float)done / total * 45), "extract");
                 }
+            }
+            if (!payloadFound || !File.Exists(targetExe))
+            {
+                throw new InvalidOperationException("Embedded Payload.zip is missing or target executable failed to extract.");
             }
 
             string targetIco = Path.Combine(opts.TargetDir, "AppIcon.ico");
@@ -3229,8 +3240,10 @@ namespace StormTorrent.Installer
             }
             if (silent || autoRun)
             {
-                string target = InstallerForm.GetDefaultStandardPath(null);
-                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(target, false, true, true, true, true, true, true));
+                string? existing = InstallerForm.DetectExistingInstall();
+                string target = !string.IsNullOrWhiteSpace(existing) ? existing : InstallerForm.GetDefaultStandardPath(null);
+                bool isPortable = File.Exists(Path.Combine(target, ".portable"));
+                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(target, isPortable, true, true, true, true, true, true));
                 if (autoRun)
                 {
                     string exePath = Path.Combine(target, "STORM TORRENT.exe");

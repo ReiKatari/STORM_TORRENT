@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>STORM TORRENT</title>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
@@ -1058,7 +1058,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 3.0.2</span>
+        <span class="title-text" id="titleText">STORM TORRENT 3.0.3</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1076,7 +1076,7 @@
             <path d="M12 19V5"/>
             <path d="M5 12l7-7 7 7"/>
           </svg>
-          <span id="updatePillText">3.0.2</span>
+          <span id="updatePillText">3.0.3</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" title="Speed Limit">
@@ -1136,6 +1136,7 @@
 
     <!-- Workspace -->
     <div class="workspace">
+      <div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
       <!-- 266px Sidebar -->
       <aside class="sidebar" id="sidebar">
         <div class="brand-block">
@@ -1845,7 +1846,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.2</span>
+        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.3</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">LIVE</span>
       </div>
@@ -3307,7 +3308,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/><line x1="9" y1="1" x2="9" y2="4" stroke="var(--ico-cyan)"/><line x1="15" y1="1" x2="15" y2="4" stroke="var(--ico-cyan)"/><line x1="9" y1="20" x2="9" y2="23" stroke="var(--ico-cyan)"/><line x1="15" y1="20" x2="15" y2="23" stroke="var(--ico-cyan)"/><line x1="20" y1="9" x2="23" y2="9" stroke="var(--ico-cyan)"/><line x1="20" y1="14" x2="23" y2="14" stroke="var(--ico-cyan)"/><line x1="1" y1="9" x2="4" y2="9" stroke="var(--ico-cyan)"/><line x1="1" y1="14" x2="4" y2="14" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.2</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.3</span>
             </div>
             <div class="settings-grid">
               <label class="toggle-label">
@@ -3506,47 +3507,27 @@
           </div>
         </div>
 
-        <!-- 9. About (Canonical 3-Block STORM LIMITS Layout, Laws 59 & 61) -->
-        <div class="settings-panel" id="stabAbout">
+        <!-- 9. About (Canonical 3-Block Layout, Laws 59, 61, 66) -->
+        <div class="settings-panel" id="spAbout">
           <div class="about-header">
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="about-version-line" id="aboutVersion">3.0.2</div>
+              <div class="about-ver tabular" id="aboutVersion">3.0.3</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
               <div class="about-head-actions">
-                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-                  <span data-i18n="check_updates">Проверить обновления</span>
-                </button>
-                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://stormgamesworld.ru" type="button">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>
-                  <span>STORM GAMES WORLD</span>
-                </button>
-                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://github.com/ReiKatari/STORM_TORRENT" type="button">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>
-                  <span>GitHub</span>
-                </button>
+                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
+                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://stormgamesworld.ru/programs?repo=STORM_TORRENT" type="button">STORM GAMES WORLD</button>
+                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://github.com/ReiKatari/STORM_TORRENT" type="button">GitHub</button>
               </div>
             </div>
           </div>
 
-          <div class="about-card about-sys-wrap">
-            <div class="about-card-head">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="2" y="14" width="20" height="8" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><circle cx="6" cy="6" r="1.1" fill="var(--ico-emerald)" stroke="none"/><circle cx="6" cy="18" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>
-              <span data-i18n="about_sys_title">Параметры системы</span>
-            </div>
-            <div class="about-sys-card" id="aboutSysCard"></div>
-          </div>
+          <div class="about-sys-grid" id="aboutSysCard"></div>
 
-          <div class="about-card about-ack-card">
-            <strong class="about-ack-title">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/></svg>
-              <span data-i18n="ack_title">Благодарности и экосистема</span>
-            </strong>
-            <div class="about-ack-line" data-i18n="ack_engine">librqbit, протоколы BitTorrent (DHT, PEX, LSD, uTP, MSE/PE), ClrMamePro / No-Intro / Redump DAT</div>
-            <div class="about-ack-line" data-i18n="ack_rust">Rust, tokio, axum, tao, wry, reqwest, serde, qrcode, sysinfo, Windows DPAPI</div>
-            <div class="about-ack-line" data-i18n="ack_storm">STORM LIMITS, STORM READER, STORM MINERVA - STORM AURORA FLUID</div>
+          <div class="about-ack-card">
+            <strong data-i18n="ack_title">Благодарности и экосистема</strong>
+            <p data-i18n="ack_summary">Rust, librqbit, Tokio, Axum, tao/wry, ClrMamePro / No-Intro / Redump DAT, STORM LIMITS, STORM READER, STORM MINERVA - STORM AURORA FLUID.</p>
           </div>
         </div>
         </div>
@@ -3719,7 +3700,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.2"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.3"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>

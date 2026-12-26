@@ -64,64 +64,74 @@ pub extern "system" fn Java_com_storm_torrent_RustCore_startServer<'local>(
     };
     storage::set_android_paths(data_path.clone(), private_path, os_lang_str);
 
+    // Check existing runtime without holding Mutex across async startup
+    {
+        let slot = runtime_slot().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = slot.as_ref() {
+            let info = format!("{}:{}", existing.port, existing.token);
+            return rust_to_jstring(&mut env, &info);
+        }
+    }
+
+    let init_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<AndroidRuntime> {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .ok()?;
+
+        let mut settings = storage::load_settings();
+        let meta = storage::load_meta_store();
+
+        // Enforce mobile low-RAM defaults
+        if settings.write_cache_mib == 0 || settings.write_cache_mib > 16 {
+            settings.write_cache_mib = 16;
+        }
+        if settings.max_peers_per_torrent == 0 || settings.max_peers_per_torrent > 64 {
+            settings.max_peers_per_torrent = 64;
+        }
+        if settings.encryption_mode.trim().is_empty() {
+            settings.encryption_mode = "prefer".to_string();
+        }
+        if settings.download_dir.trim().is_empty() {
+            settings.download_dir = data_path.join("Downloads").to_string_lossy().to_string();
+        }
+        let _ = std::fs::create_dir_all(&settings.download_dir);
+
+        let engine = rt.block_on(TorrentEngine::new(settings, meta)).ok()?;
+
+        let mut raw_tok = [0u8; 32];
+        rand::rng().fill(&mut raw_tok);
+        let token: String = raw_tok.iter().map(|b| format!("{b:02x}")).collect();
+
+        let (port, web) = rt
+            .block_on(web::start_embedded_android_server(
+                Arc::clone(&engine),
+                token.clone(),
+            ))
+            .ok()?;
+
+        Some(AndroidRuntime {
+            rt,
+            engine,
+            web,
+            port,
+            token,
+        })
+    }));
+
+    let Ok(Some(new_rt)) = init_res else {
+        return rust_to_jstring(&mut env, "");
+    };
+
     let mut slot = runtime_slot().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(existing) = slot.as_ref() {
+        new_rt.web.shutdown();
         let info = format!("{}:{}", existing.port, existing.token);
         return rust_to_jstring(&mut env, &info);
     }
-
-    let rt = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(4)
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(_) => return rust_to_jstring(&mut env, ""),
-    };
-
-    let mut settings = storage::load_settings();
-    let meta = storage::load_meta_store();
-
-    // Enforce mobile low-RAM defaults
-    if settings.write_cache_mib == 0 || settings.write_cache_mib > 16 {
-        settings.write_cache_mib = 16;
-    }
-    if settings.max_peers_per_torrent == 0 || settings.max_peers_per_torrent > 64 {
-        settings.max_peers_per_torrent = 64;
-    }
-    if settings.encryption_mode.trim().is_empty() {
-        settings.encryption_mode = "prefer".to_string();
-    }
-    if settings.download_dir.trim().is_empty() {
-        settings.download_dir = data_path.join("Downloads").to_string_lossy().to_string();
-    }
-    let _ = std::fs::create_dir_all(&settings.download_dir);
-
-    let engine = match rt.block_on(TorrentEngine::new(settings, meta)) {
-        Ok(e) => e,
-        Err(_) => return rust_to_jstring(&mut env, ""),
-    };
-
-    let mut raw_tok = [0u8; 32];
-    rand::rng().fill(&mut raw_tok);
-    let token: String = raw_tok.iter().map(|b| format!("{b:02x}")).collect();
-
-    let (port, web) = match rt.block_on(web::start_embedded_android_server(
-        Arc::clone(&engine),
-        token.clone(),
-    )) {
-        Ok(pair) => pair,
-        Err(_) => return rust_to_jstring(&mut env, ""),
-    };
-
-    let result = format!("{port}:{token}");
-    *slot = Some(AndroidRuntime {
-        rt,
-        engine,
-        web,
-        port,
-        token,
-    });
+    let result = format!("{}:{}", new_rt.port, new_rt.token);
+    *slot = Some(new_rt);
     rust_to_jstring(&mut env, &result)
 }
 
@@ -166,28 +176,33 @@ pub extern "system" fn Java_com_storm_torrent_RustCore_addExternalUri<'local>(
         return JNI_FALSE;
     }
 
-    let slot = runtime_slot().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(runtime) = slot.as_ref() else {
-        return JNI_FALSE;
+    let (rt_handle, engine) = {
+        let slot = runtime_slot().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(runtime) = slot.as_ref() else {
+            return JNI_FALSE;
+        };
+        (runtime.rt.handle().clone(), Arc::clone(&runtime.engine))
     };
 
-    let lower = trimmed.to_ascii_lowercase();
-    let res = if lower.starts_with("magnet:")
-        || lower.starts_with("http://")
-        || lower.starts_with("https://")
-    {
-        runtime
-            .rt
-            .block_on(runtime.engine.add_torrent_url(&trimmed, AddTorrentRequest::default()))
-    } else if let Ok(bytes) = std::fs::read(&trimmed) {
-        runtime
-            .rt
-            .block_on(runtime.engine.add_torrent_bytes(bytes, AddTorrentRequest::default()))
-    } else {
-        return JNI_FALSE;
-    };
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("magnet:")
+            || lower.starts_with("http://")
+            || lower.starts_with("https://")
+        {
+            rt_handle
+                .block_on(engine.add_torrent_url(&trimmed, AddTorrentRequest::default()))
+                .is_ok()
+        } else if let Ok(bytes) = std::fs::read(&trimmed) {
+            rt_handle
+                .block_on(engine.add_torrent_bytes(bytes, AddTorrentRequest::default()))
+                .is_ok()
+        } else {
+            false
+        }
+    }));
 
-    if res.is_ok() {
+    if matches!(res, Ok(true)) {
         JNI_TRUE
     } else {
         JNI_FALSE

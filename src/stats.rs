@@ -6,7 +6,8 @@ use std::io::Write;
 #[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::Local;
@@ -31,6 +32,7 @@ pub struct StatsStore {
     dirty: bool,
     last_flush: Instant,
     flush_interval: Duration,
+    write_seq: Arc<AtomicU64>,
 }
 
 impl StatsStore {
@@ -50,10 +52,12 @@ impl StatsStore {
             dirty: true,
             last_flush: Instant::now(),
             flush_interval: Duration::from_secs(DEFAULT_FLUSH_INTERVAL_SECS),
+            write_seq: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn save(&mut self) -> Result<(), String> {
+        self.write_seq.fetch_add(1, Ordering::SeqCst);
         save_stats_to(&self.path, &self.data)?;
         self.dirty = false;
         self.last_flush = Instant::now();
@@ -90,10 +94,15 @@ impl StatsStore {
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
                 let path = self.path.clone();
                 let snapshot = self.data.clone();
+                let seq_arc = Arc::clone(&self.write_seq);
+                let my_seq = seq_arc.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
                 self.dirty = false;
                 self.last_flush = Instant::now();
                 handle.spawn_blocking(move || {
-                    let _ = save_stats_to(&path, &snapshot);
+                    // Skip stale snapshot if a newer save/flush was already queued.
+                    if seq_arc.load(Ordering::SeqCst) == my_seq {
+                        let _ = save_stats_to(&path, &snapshot);
+                    }
                 });
             } else {
                 let _ = self.save();

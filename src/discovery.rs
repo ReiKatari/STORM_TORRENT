@@ -63,7 +63,7 @@ pub fn detect_host_name() -> String {
         .unwrap_or_else(|| "STORM-PC".to_string())
 }
 
-fn is_cgnat_tailscale(ip: Ipv4Addr) -> bool {
+pub(crate) fn is_cgnat_tailscale(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
     o[0] == 100 && (o[1] & 0xC0) == 64
 }
@@ -321,8 +321,25 @@ pub fn normalize_http_base_url(raw: &str) -> Result<String, String> {
     let Some(host) = parsed.host_str() else {
         return Err("URL has no host".to_string());
     };
-    if host.eq_ignore_ascii_case("169.254.169.254") {
-        return Err("Blocked metadata IP host".to_string());
+    let host_lower = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if host_lower == "localhost" || host_lower.ends_with(".localhost") || host_lower == "0.0.0.0" {
+        return Err("Blocked loopback or unspecified host".to_string());
+    }
+    if let Ok(ip) = host_lower.parse::<IpAddr>() {
+        let blocked = match ip {
+            IpAddr::V4(v4) => v4.is_loopback() || v4.is_unspecified() || v4.is_link_local(),
+            IpAddr::V6(v6) => {
+                let seg0 = v6.segments()[0];
+                let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+                let mapped_blocked = v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_unspecified() || v4.is_link_local());
+                v6.is_loopback() || v6.is_unspecified() || is_link_local || mapped_blocked
+            }
+        };
+        if blocked {
+            return Err("Blocked loopback, unspecified, or link-local IP host".to_string());
+        }
     }
     let mut out = format!("{}://{}", parsed.scheme(), host);
     if let Some(port) = parsed.port() {
@@ -798,5 +815,10 @@ mod tests {
 
         assert!(parse_pairing_target("file:///etc/passwd").is_err());
         assert!(parse_pairing_target("http://169.254.169.254/latest").is_err());
+        assert!(parse_pairing_target("http://127.0.0.1:18090").is_err());
+        assert!(parse_pairing_target("http://localhost:18090").is_err());
+        assert!(parse_pairing_target("http://[::1]:18090").is_err());
+        assert!(parse_pairing_target("http://0.0.0.0:18090").is_err());
+        assert!(parse_pairing_target("http://[::ffff:127.0.0.1]:18090").is_err());
     }
 }

@@ -3,7 +3,9 @@ package com.storm.torrent
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.GameManager
+import android.content.ActivityNotFoundException
 import android.app.GameState
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -20,9 +22,14 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -50,6 +57,7 @@ class MainActivity : Activity() {
         private const val REQ_SCAN_QR = 2001
         private const val REQ_PICK_QR_IMAGE = 2002
         private const val REQ_PICK_TORRENT = 2003
+        private const val REQ_PICK_FOLDER = 2004
     }
 
     private lateinit var webView: WebView
@@ -144,13 +152,14 @@ class MainActivity : Activity() {
         ws.databaseEnabled = true
         ws.allowFileAccess = false
         ws.allowContentAccess = false
-        ws.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         ws.cacheMode = WebSettings.LOAD_DEFAULT
         ws.setSupportZoom(false)
         ws.builtInZoomControls = false
         ws.displayZoomControls = false
         ws.useWideViewPort = true
-        ws.loadWithOverviewMode = true
+        ws.loadWithOverviewMode = false
+        ws.textZoom = 100
         ws.mediaPlaybackRequiresUserGesture = false
 
         val cm = CookieManager.getInstance()
@@ -171,6 +180,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                view?.evaluateJavascript("document.documentElement.classList.add('is-android');", null)
                 pushSafeInsets()
             }
         }
@@ -443,10 +453,7 @@ class MainActivity : Activity() {
         thread {
             val local = copyUriToTorrentsDir(uri)
             if (local != null) {
-                val ok = runCatching { RustCore.addExternalUri(local.absolutePath) }.getOrDefault(false)
-                if (!ok) {
-                    runCatching { RustCore.addExternalUri(Uri.fromFile(local).toString()) }
-                }
+                runCatching { RustCore.addExternalUri(local.absolutePath) }
                 deliverExternalUriToWeb(local.absolutePath)
             }
         }
@@ -543,15 +550,252 @@ class MainActivity : Activity() {
                 thread {
                     val local = copyUriToTorrentsDir(uri)
                     if (local != null) {
-                        val ok = runCatching { RustCore.addExternalUri(local.absolutePath) }.getOrDefault(false)
-                        if (!ok) {
-                            runCatching { RustCore.addExternalUri(Uri.fromFile(local).toString()) }
-                        }
+                        runCatching { RustCore.addExternalUri(local.absolutePath) }
                         deliverExternalUriToWeb(local.absolutePath)
                     }
                 }
             }
+            REQ_PICK_FOLDER -> {
+                val uri = data.data ?: return
+                deliverPickedFolderToWeb(uri.path ?: activeDataDir().absolutePath)
+            }
         }
+    }
+
+    private fun deliverPickedFolderToWeb(path: String) {
+        if (!::webView.isInitialized) return
+        val escaped = JSONObject.quote(path)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__stormFolderPicked && window.__stormFolderPicked($escaped);",
+                null
+            )
+        }
+    }
+
+    private fun availableStorageRoots(): List<File> {
+        val roots = mutableListOf<File>()
+        val primary = Environment.getExternalStorageDirectory()
+        if (primary.exists() && primary.canRead()) roots.add(primary)
+        File("/storage").listFiles()?.forEach { f ->
+            if (f.isDirectory && f.canRead() &&
+                f.name != "emulated" && f.name != "self" &&
+                f.absolutePath != primary.absolutePath
+            ) {
+                roots.add(f)
+            }
+        }
+        if (roots.isEmpty()) roots.add(activeDataDir())
+        return roots
+    }
+
+    private fun launchSafeTorrentPicker() {
+        val openDoc = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")
+            )
+        }
+        try {
+            startActivityForResult(openDoc, REQ_PICK_TORRENT)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Fallback 1: ACTION_GET_CONTENT for MIUI/Redmi ROMs lacking DocumentsUI (Law 67)
+        } catch (_: Throwable) {
+        }
+        val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try {
+            startActivityForResult(Intent.createChooser(getContent, "STORM TORRENT"), REQ_PICK_TORRENT)
+            return
+        } catch (_: Throwable) {
+            // Fallback 2: Built-in native file browser for No-SAF devices
+        }
+        showBuiltinFileBrowser(forQrImage = false)
+    }
+
+    private fun launchSafeQrImagePicker() {
+        val openDoc = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(openDoc, REQ_PICK_QR_IMAGE)
+            return
+        } catch (_: ActivityNotFoundException) {
+        } catch (_: Throwable) {
+        }
+        val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(Intent.createChooser(getContent, "STORM TORRENT"), REQ_PICK_QR_IMAGE)
+            return
+        } catch (_: Throwable) {
+        }
+        showBuiltinFileBrowser(forQrImage = true)
+    }
+
+    private fun launchSafeFolderPicker() {
+        val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        try {
+            startActivityForResult(treeIntent, REQ_PICK_FOLDER)
+            return
+        } catch (_: ActivityNotFoundException) {
+        } catch (_: Throwable) {
+        }
+        showBuiltinFolderBrowser()
+    }
+
+    private fun showBuiltinFileBrowser(forQrImage: Boolean) {
+        val roots = availableStorageRoots()
+        var currentDir = roots.first()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 16, 24, 8)
+        }
+        val pathText = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, 0, 0, 12)
+        }
+        val rootsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+        }
+        val listWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(listWrap) }
+        container.addView(rootsRow)
+        container.addView(pathText)
+        container.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 760))
+
+        lateinit var dialog: AlertDialog
+        fun render() {
+            pathText.text = currentDir.absolutePath
+            listWrap.removeAllViews()
+            currentDir.parentFile?.takeIf { it.canRead() }?.let { parent ->
+                listWrap.addView(Button(this).apply {
+                    text = ".. (${parent.name.ifBlank { "/" }})"
+                    isAllCaps = false
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setOnClickListener { currentDir = parent; render() }
+                })
+            }
+            val children = currentDir.listFiles()
+                ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase(Locale.ROOT) }))
+                ?: emptyList()
+            for (f in children) {
+                if (f.isDirectory) {
+                    listWrap.addView(Button(this).apply {
+                        text = "[DIR] ${f.name}"
+                        isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setOnClickListener { currentDir = f; render() }
+                    })
+                } else {
+                    val lower = f.name.lowercase(Locale.ROOT)
+                    val okExt = if (forQrImage) {
+                        lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
+                    } else {
+                        lower.endsWith(".torrent")
+                    }
+                    if (!okExt) continue
+                    listWrap.addView(Button(this).apply {
+                        text = f.name
+                        isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setOnClickListener {
+                            dialog.dismiss()
+                            if (forQrImage) {
+                                thread {
+                                    val qrText = QrScannerActivity.decodeQrFromUri(contentResolver, Uri.fromFile(f))
+                                    if (!qrText.isNullOrBlank()) deliverQrResult(qrText)
+                                }
+                            } else {
+                                thread {
+                                    runCatching { RustCore.addExternalUri(f.absolutePath) }
+                                    deliverExternalUriToWeb(f.absolutePath)
+                                }
+                            }
+                        }
+                    })
+                }
+            }
+        }
+        roots.forEachIndexed { idx, r ->
+            rootsRow.addView(Button(this).apply {
+                text = if (idx == 0) "Storage" else r.name
+                isAllCaps = false
+                setOnClickListener { currentDir = r; render() }
+            })
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle(if (forQrImage) "QR Image" else "STORM TORRENT")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .create()
+        render()
+        dialog.show()
+    }
+
+    private fun showBuiltinFolderBrowser() {
+        val roots = availableStorageRoots()
+        var currentDir = roots.first()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 16, 24, 8)
+        }
+        val pathText = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, 0, 0, 12)
+        }
+        val listWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(listWrap) }
+        container.addView(pathText)
+        container.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 720))
+
+        fun render() {
+            pathText.text = currentDir.absolutePath
+            listWrap.removeAllViews()
+            currentDir.parentFile?.takeIf { it.canRead() }?.let { parent ->
+                listWrap.addView(Button(this).apply {
+                    text = ".. (${parent.name.ifBlank { "/" }})"
+                    isAllCaps = false
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setOnClickListener { currentDir = parent; render() }
+                })
+            }
+            currentDir.listFiles()
+                ?.filter { it.isDirectory && it.canRead() }
+                ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+                ?.forEach { dir ->
+                    listWrap.addView(Button(this).apply {
+                        text = "[DIR] ${dir.name}"
+                        isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setOnClickListener { currentDir = dir; render() }
+                    })
+                }
+        }
+        render()
+        AlertDialog.Builder(this)
+            .setTitle("STORM TORRENT")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("OK") { _, _ ->
+                deliverPickedFolderToWeb(currentDir.absolutePath)
+            }
+            .show()
     }
 
     private fun dispatchBackToWebView() {
@@ -560,7 +804,7 @@ class MainActivity : Activity() {
             return
         }
         webView.evaluateJavascript(
-            "(function(){ if (typeof window.__stormMobileBack === 'function' && window.__stormMobileBack()) return 'handled'; if (typeof window.__stormAndroidExitConfirm === 'function') { window.__stormAndroidExitConfirm(); return 'confirm'; } return 'exit'; })()"
+            "(function(){ if (typeof window.__stormOnBack === 'function' && window.__stormOnBack()) return 'handled'; if (typeof window.__stormMobileBack === 'function' && window.__stormMobileBack()) return 'handled'; if (typeof window.__stormAndroidExitConfirm === 'function') { window.__stormAndroidExitConfirm(); return 'confirm'; } return 'exit'; })()"
         ) { res ->
             val cleaned = res?.trim('"')
             if (cleaned != "handled" && cleaned != "confirm") {
@@ -596,27 +840,29 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun pickQrImage() {
-            runOnUiThread {
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                }
-                startActivityForResult(i, REQ_PICK_QR_IMAGE)
-            }
+            runOnUiThread { launchSafeQrImagePicker() }
         }
 
         @JavascriptInterface
         fun pickTorrentFile() {
+            runOnUiThread { launchSafeTorrentPicker() }
+        }
+
+        @JavascriptInterface
+        fun pickDownloadFolder() {
+            runOnUiThread { launchSafeFolderPicker() }
+        }
+
+        @JavascriptInterface
+        fun onAction(action: String) {
             runOnUiThread {
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(
-                        Intent.EXTRA_MIME_TYPES,
-                        arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")
-                    )
+                when (action.trim().lowercase(Locale.ROOT)) {
+                    "pick_torrent" -> launchSafeTorrentPicker()
+                    "pick_qr" -> launchSafeQrImagePicker()
+                    "pick_folder" -> launchSafeFolderPicker()
+                    "scan_qr" -> scanQr()
+                    "exit" -> exitApp()
                 }
-                startActivityForResult(i, REQ_PICK_TORRENT)
             }
         }
 

@@ -10,7 +10,8 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
     InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, SelectObject, SetBkMode, SetTextColor,
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT,
-    DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, HFONT, MONITORINFO,
+    DT_RIGHT, DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, HFONT,
+    MONITORINFO,
     MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -361,18 +362,6 @@ fn menu_labels(
                 "备用速度限制 [关]"
             },
             "退出",
-        ),
-        "ko" => (
-            "STORM TORRENT 열기",
-            "토렌트 추가",
-            "모두 일시중지",
-            "모두 재개",
-            if alt_active {
-                "대체 속도 제한 [켜짐]"
-            } else {
-                "대체 속도 제한 [꺼짐]"
-            },
-            "종료",
         ),
         _ => (
             "Open STORM TORRENT",
@@ -888,11 +877,21 @@ unsafe extern "system" fn menu_wnd_proc(
                             FillRect(mem_dc, &hover_rc, hbrush);
                             DeleteObject(hbrush);
 
-                            let bar_rc = RECT {
-                                left: 4,
-                                top: row.top + 6,
-                                right: 7,
-                                bottom: row.bottom - 6,
+                            let is_rtl = matches!(lang.as_str(), "ar" | "ur");
+                            let bar_rc = if is_rtl {
+                                RECT {
+                                    left: w - 7,
+                                    top: row.top + 6,
+                                    right: w - 4,
+                                    bottom: row.bottom - 6,
+                                }
+                            } else {
+                                RECT {
+                                    left: 4,
+                                    top: row.top + 6,
+                                    right: 7,
+                                    bottom: row.bottom - 6,
+                                }
                             };
                             let bbrush = CreateSolidBrush(colors.border);
                             FillRect(mem_dc, &bar_rc, bbrush);
@@ -911,20 +910,35 @@ unsafe extern "system" fn menu_wnd_proc(
 
                         let old_font =
                             SelectObject(mem_dc, if cmd == CMD_OPEN { font_bold } else { font_norm });
-                        let mut text_rc = RECT {
-                            left: 16,
-                            top: row.top,
-                            right: w - 12,
-                            bottom: row.bottom,
+                        let is_rtl = matches!(lang.as_str(), "ar" | "ur");
+                        let mut text_rc = if is_rtl {
+                            RECT {
+                                left: 12,
+                                top: row.top,
+                                right: w - 16,
+                                bottom: row.bottom,
+                            }
+                        } else {
+                            RECT {
+                                left: 16,
+                                top: row.top,
+                                right: w - 12,
+                                bottom: row.bottom,
+                            }
                         };
                         let mut wide_text = to_wide(text);
                         let char_len = (wide_text.len().saturating_sub(1)) as i32;
+                        let dt_flags = if is_rtl {
+                            DT_RIGHT | DT_RTLREADING | DT_VCENTER | DT_SINGLELINE
+                        } else {
+                            DT_LEFT | DT_VCENTER | DT_SINGLELINE
+                        };
                         DrawTextW(
                             mem_dc,
                             wide_text.as_mut_ptr(),
                             char_len,
                             &mut text_rc,
-                            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                            dt_flags,
                         );
                         SelectObject(mem_dc, old_font);
                     } else {

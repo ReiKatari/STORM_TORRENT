@@ -515,8 +515,11 @@ impl ManagedTorrent {
                 let paused = live.pause()?;
                 g.state = ManagedTorrentState::Paused(paused);
                 g.paused = true;
+                // Modified by STORM TEAM: keep compact metadata (<= 4 MiB) cached for BEP-9 after unpause.
                 if let Some(m) = self.metadata.load().as_ref() {
-                    m.clear_info_bytes();
+                    if m.info_bytes().len() > 4 * 1024 * 1024 {
+                        m.clear_info_bytes();
+                    }
                 }
                 self.state_change_notify.notify_waiters();
                 Ok(())
@@ -526,7 +529,9 @@ impl ManagedTorrent {
                 g.paused = true;
                 init.request_pause();
                 if let Some(m) = self.metadata.load().as_ref() {
-                    m.clear_info_bytes();
+                    if m.info_bytes().len() > 4 * 1024 * 1024 {
+                        m.clear_info_bytes();
+                    }
                 }
                 self.state_change_notify.notify_waiters();
                 Ok(())

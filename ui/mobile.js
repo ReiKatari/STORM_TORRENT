@@ -1159,6 +1159,34 @@
     openExitConfirmModal();
   };
 
+  let mobileDrawerOpen = false;
+  function setMobileDrawerOpen(open) {
+    mobileDrawerOpen = !!open;
+    document.body.classList.toggle("mobile-drawer-open", mobileDrawerOpen);
+  }
+  const mobileScrim = document.getElementById("sidebarScrim");
+  if (mobileScrim) {
+    mobileScrim.addEventListener("click", () => setMobileDrawerOpen(false));
+  }
+  window.__stormSafeInsets = (t, b, l, r) => {
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--android-inset-top", `${Math.max(0, Number(t) || 0)}px`);
+    rootStyle.setProperty("--android-inset-bottom", `${Math.max(0, Number(b) || 0)}px`);
+    rootStyle.setProperty("--android-inset-left", `${Math.max(0, Number(l) || 0)}px`);
+    rootStyle.setProperty("--android-inset-right", `${Math.max(0, Number(r) || 0)}px`);
+  };
+  window.__stormExternalUri = (uri) => {
+    if (uri && typeof fetchFullState === "function") {
+      fetchFullState();
+    }
+  };
+  window.__stormOnBack = () => {
+    if (mobileDrawerOpen) {
+      setMobileDrawerOpen(false);
+      return true;
+    }
+    return typeof window.__stormMobileBack === "function" ? window.__stormMobileBack() : false;
+  };
   window.__stormMobileBack = () => {
     const sp = document.getElementById("stormSelectPortal");
     if (sp) {
@@ -1349,6 +1377,10 @@
     es.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);
+        if (data && data.event === "action" && window.StormAndroid && typeof window.StormAndroid.onAction === "function") {
+          window.StormAndroid.onAction(String(data.action || ""));
+          return;
+        }
         onStateUpdate(data);
       } catch (_) {}
     };
@@ -1388,6 +1420,16 @@
     const prevSettings = state.appState?.settings;
     state.appState = data;
     updateConnectionBadge(true);
+    if (state.isAndroidApp && window.StormAndroid && typeof window.StormAndroid.setForegroundActive === "function") {
+      const torrents = Array.isArray(data.torrents) ? data.torrents : [];
+      const activeCount = torrents.filter((t) => t.state === "downloading" || t.state === "metadata" || (t.dl_speed_bps || 0) > 0 || (t.up_speed_bps || 0) > 0).length;
+      const key = `${activeCount > 0}|${activeCount}`;
+      if (state._lastFgKey !== key) {
+        state._lastFgKey = key;
+        const summary = activeCount > 0 ? `${activeCount} active - ${formatSpeed(data.total_dl_bps || 0)} / ${formatSpeed(data.total_up_bps || 0)}` : "";
+        try { window.StormAndroid.setForegroundActive(activeCount > 0, summary); } catch (_) {}
+      }
+    }
 
     if (data.settings) {
       const themeChanged = !prevSettings || prevSettings.theme !== data.settings.theme;
