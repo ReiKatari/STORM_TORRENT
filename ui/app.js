@@ -20,8 +20,27 @@
     "Cascadia Code": `"Cascadia Code", "Cascadia Mono", "Courier New", "Noto Sans Mono CJK SC", monospace`
   };
   const previewHover = { theme: null, accent: null, font: null };
-  function accentForegroundColor(hex) {
-    return String(hex || "").toUpperCase() === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  const ACCENT_BUTTON_GRADIENTS = {
+    "#8B5CF6": { top: "#7c3aed", bot: "#6d28d9" },
+    "#06B6D4": { top: "#0e7490", bot: "#155e75" },
+    "#3B82F6": { top: "#2563eb", bot: "#1d4ed8" },
+    "#6366F1": { top: "#4f46e5", bot: "#4338ca" },
+    "#14B8A6": { top: "#0f766e", bot: "#115e59" },
+    "#10B981": { top: "#047857", bot: "#065f46" },
+    "#84CC16": { top: "#4d7c0f", bot: "#3f6212" },
+    "#F59E0B": { top: "#b45309", bot: "#92400e" },
+    "#F97316": { top: "#c2410c", bot: "#9a3412" },
+    "#EF4444": { top: "#dc2626", bot: "#b91c1c" },
+    "#F43F5E": { top: "#e11d48", bot: "#be123c" },
+    "#EC4899": { top: "#db2777", bot: "#be185d" },
+    "#E2E8F0": { top: "#475569", bot: "#334155" }
+  };
+  function resolveAccentButtonGradient(hex) {
+    const key = String(hex || "#8B5CF6").trim().toUpperCase();
+    return ACCENT_BUTTON_GRADIENTS[key] || ACCENT_BUTTON_GRADIENTS["#8B5CF6"];
+  }
+  function accentForegroundColor(_hex) {
+    return "#ffffff";
   }
   function normalizeFontId(raw) {
     const t = String(raw || "").trim();
@@ -819,10 +838,18 @@
     const modal = typeof elOrId === "string" ? document.getElementById(elOrId) : elOrId;
     if (!modal || modal.classList.contains("hidden") || modal.classList.contains("is-closing")) return;
     removeModalStack(modal.id);
+    const restoreFocus = () => {
+      const prev = modalReturnFocus.get(modal.id);
+      modalReturnFocus.delete(modal.id);
+      if (prev && typeof prev.focus === "function" && document.contains(prev)) {
+        try { prev.focus({ preventScroll: true }); } catch (_) {}
+      }
+    };
     const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReduced) {
       modal.classList.remove("is-closing");
       modal.classList.add("hidden");
+      restoreFocus();
       return;
     }
     modal.classList.add("is-closing");
@@ -834,6 +861,7 @@
       modal.removeEventListener("animationend", onEnd);
       modal.classList.remove("is-closing");
       modal.classList.add("hidden");
+      restoreFocus();
     };
     const onEnd = (ev) => {
       if (
@@ -2038,15 +2066,30 @@
     }
   }
 
+  const modalReturnFocus = new Map();
+  function focusableInModal(el) {
+    if (!el) return [];
+    return Array.from(el.querySelectorAll('button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter((n) => n.offsetParent !== null);
+  }
   function openModal(backdropId) {
     const backdrop = document.getElementById(backdropId);
     if (!backdrop) return;
+    if (document.activeElement && document.activeElement !== document.body && !backdrop.contains(document.activeElement)) {
+      modalReturnFocus.set(backdropId, document.activeElement);
+    }
     restoreModalSize(backdropId);
     backdrop.classList.remove("is-closing");
     backdrop.classList.remove("hidden");
     pushModalStack(backdropId);
     const card = backdrop.querySelector(".modal-card");
-    requestAnimationFrame(() => clampModalCardToViewport(card));
+    requestAnimationFrame(() => {
+      clampModalCardToViewport(card);
+      const focusables = focusableInModal(card || backdrop);
+      if (focusables.length > 0 && !backdrop.contains(document.activeElement)) {
+        focusables[0].focus({ preventScroll: true });
+      }
+    });
   }
 
   function initResizableDraggableModals() {
@@ -2310,7 +2353,7 @@
     }
   }
 
-  function drawStormFrame(canvas, ctx, animate) {
+  function drawStormFrame(canvas, ctx, animate, dtScale) {
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
     if (canvas.width !== w || canvas.height !== h) {
@@ -2318,7 +2361,8 @@
       canvas.height = h;
     }
     ensureStormParticles(w, h);
-    if (animate) stormTime += 0.012;
+    const step = typeof dtScale === "number" && Number.isFinite(dtScale) ? Math.min(2.5, Math.max(0.2, dtScale)) : 1;
+    if (animate) stormTime += 0.012 * step;
 
     ctx.clearRect(0, 0, w, h);
 
@@ -2345,8 +2389,8 @@
     for (let i = 0; i < stormParticles.length; i += 1) {
       const p = stormParticles[i];
       if (animate) {
-        p.x += p.vx;
-        p.y += p.vy;
+        p.x += p.vx * step;
+        p.y += p.vy * step;
         if (p.x > w + 10) p.x = -10;
         if (p.y > h + 10) {
           p.y = -10;
@@ -2401,17 +2445,25 @@
 
     if (stormRafId !== null) return;
 
-    const tick = () => {
+    let lastTs = 0;
+    const tick = (ts) => {
       if (!document.body.classList.contains("theme-storm")) {
         stopStormCanvas();
         return;
       }
       if (stormReducedMotionMq && stormReducedMotionMq.matches) {
         stormRafId = null;
-        drawStormFrame(canvas, ctx, false);
+        drawStormFrame(canvas, ctx, false, 1);
         return;
       }
-      drawStormFrame(canvas, ctx, true);
+      if (document.hidden) {
+        lastTs = 0;
+        stormRafId = requestAnimationFrame(tick);
+        return;
+      }
+      const dtMs = lastTs > 0 ? Math.min(64, Math.max(4, ts - lastTs)) : 16.667;
+      lastTs = ts;
+      drawStormFrame(canvas, ctx, true, dtMs / 16.667);
       stormRafId = requestAnimationFrame(tick);
     };
 
@@ -2894,9 +2946,12 @@
     if (sbBtn) sbBtn.classList.toggle("active", sbCollapsed);
 
     const accent = settings.accent || "#8B5CF6";
+    const btnGrad = resolveAccentButtonGradient(accent);
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
-    document.documentElement.style.setProperty("--accent-fg", accentForegroundColor(accent));
+    document.documentElement.style.setProperty("--accent-fg", "#ffffff");
+    document.documentElement.style.setProperty("--s-btn-top", btnGrad.top);
+    document.documentElement.style.setProperty("--s-btn-bot", btnGrad.bot);
 
     const activeFontId = normalizeFontId(settings.font);
     const fontEntry = FONTS.find((f) => f.id === activeFontId) || FONTS[0];
@@ -2924,7 +2979,7 @@
     }
 
     if (!sidebarDragging && settings.sidebar_width) {
-      const sw = Math.max(190, Math.min(440, Number(settings.sidebar_width) || 266));
+      const sw = Math.max(190, Math.min(440, Number(settings.sidebar_width) || 204));
       document.documentElement.style.setProperty("--sidebar-width", `${sw}px`);
     }
 
@@ -3338,7 +3393,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.4").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -4405,11 +4460,17 @@
         if (viewMode === "table") {
           el = document.createElement("tr");
           el.setAttribute("data-hash", t.hash);
+          el.setAttribute("tabindex", "0");
+          el.setAttribute("role", "row");
+          el.setAttribute("aria-selected", isSel ? "true" : "false");
           el.className = isSel ? (isMulti ? "selected multi-selected" : "selected") : "";
           el.innerHTML = tableRowInnerHtml(t, visibleCols);
         } else {
           el = document.createElement("article");
           el.setAttribute("data-hash", t.hash);
+          el.setAttribute("tabindex", "0");
+          el.setAttribute("role", "option");
+          el.setAttribute("aria-selected", isSel ? "true" : "false");
           el.className = isSel ? (isMulti ? "torrent-card selected multi-selected" : "torrent-card selected") : "torrent-card";
           el.innerHTML = cardInnerHtml(t);
         }
@@ -4417,6 +4478,7 @@
       } else {
         el.classList.toggle("selected", isSel);
         el.classList.toggle("multi-selected", isMulti && isSel);
+        el.setAttribute("aria-selected", isSel ? "true" : "false");
         if (forcePatch) {
           if (viewMode === "table") patchTorrentTableRow(el, t);
           else patchTorrentCard(el, t);
@@ -5412,7 +5474,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.4").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5621,9 +5683,12 @@
     preview.style.setProperty("--prev-text", themeObj.text || "#f8fafc");
     preview.style.setProperty("--prev-muted", themeObj.muted || "#b5a9d8");
     preview.style.setProperty("--prev-border", themeObj.border || "rgba(139, 92, 246, 0.30)");
+    const prevBtnGrad = resolveAccentButtonGradient(accentHex);
     preview.style.setProperty("--prev-accent", accentHex);
     preview.style.setProperty("--prev-accent-rgb", hexToRgbTuple(accentHex));
-    preview.style.setProperty("--prev-accent-fg", accentForegroundColor(accentHex));
+    preview.style.setProperty("--prev-accent-fg", "#ffffff");
+    preview.style.setProperty("--prev-btn-top", prevBtnGrad.top);
+    preview.style.setProperty("--prev-btn-bot", prevBtnGrad.bot);
     preview.style.setProperty("--prev-font", FONT_STACKS[fontObj.id] || fontObj.family);
 
     const fontSample = document.getElementById("previewFontSample");
@@ -5640,7 +5705,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.4").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -5669,7 +5734,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.4").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
@@ -5708,11 +5773,22 @@
     document.getElementById("setUiDensity").value = s.ui_density || "comfortable";
     document.getElementById("setAlwaysOnTop").checked = !!s.always_on_top;
 
-    // 9 Themes
-    document.getElementById("themeChips").innerHTML = THEMES.map((t) => {
+    const setEcoEl = document.getElementById("setEcosystemSync");
+    if (setEcoEl) setEcoEl.checked = s.ecosystem_profile_sync !== false;
+
+    // 9 Themes (STORM HYPER VELVET 2.0.0 uniform auto-sizing icon tile grid)
+    const tcEl = document.getElementById("themeChips");
+    tcEl.innerHTML = THEMES.map((t) => {
       const act = (s.theme || "midnight") === t.id;
-      return `<button class="theme-chip ${act ? "active" : ""}" data-set-theme="${escapeHtml(t.id)}" type="button"><span class="theme-swatch" style="background:${escapeHtml(t.swatch)};"></span>${escapeHtml(t.name)}</button>`;
+      return `<button class="theme-chip hv-icon-tile hv-facet-field ${act ? "active selected" : ""}" data-set-theme="${escapeHtml(t.id)}" type="button"><span class="theme-swatch hv-icon-well" style="background:${escapeHtml(t.swatch)};"></span><span class="hv-icon-label-slot"><span class="hv-icon-label">${escapeHtml(t.name)}</span></span></button>`;
     }).join("");
+    if (window.StormUniformIconGrid) {
+      if (!tcEl._hvGridObserver) {
+        tcEl._hvGridObserver = window.StormUniformIconGrid.observe(tcEl, { maxLines: 3 });
+      } else {
+        requestAnimationFrame(() => window.StormUniformIconGrid.sync(tcEl, { maxLines: 3 }));
+      }
+    }
 
     // 13 Accents
     const curAcc = String(s.accent || "#8B5CF6").toUpperCase();
@@ -8282,7 +8358,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.0.3").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.0.4").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -11255,6 +11331,8 @@
   document.getElementById("setViewMode").addEventListener("change", (e) => updateSettingsPatch({ view_mode: e.target.value }));
   document.getElementById("setUiDensity").addEventListener("change", (e) => updateSettingsPatch({ ui_density: e.target.value }));
   document.getElementById("setAlwaysOnTop").addEventListener("change", (e) => updateSettingsPatch({ always_on_top: e.target.checked }));
+  const setEcoSyncBtn = document.getElementById("setEcosystemSync");
+  if (setEcoSyncBtn) setEcoSyncBtn.addEventListener("change", (e) => updateSettingsPatch({ ecosystem_profile_sync: e.target.checked }));
 
   document.getElementById("btnBrowseDownloadDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_download_dir" }));
   document.getElementById("btnBrowseWatchDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_watch_dir" }));
@@ -11764,7 +11842,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.3").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.4").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -12473,4 +12551,66 @@
       }
     }, delayMs);
   });
+
+  // STORM HYPER VELVET 2.0.0: Modal Focus Trap, Keyboard List Navigation & Radial Energy Ripple
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") {
+      const topModal = getTopmostVisibleModal();
+      if (topModal) {
+        const focusables = focusableInModal(topModal.querySelector(".modal-card") || topModal);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !topModal.contains(document.activeElement))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (document.activeElement === last || !topModal.contains(document.activeElement))) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+      return;
+    }
+    const row = document.activeElement && document.activeElement.closest && document.activeElement.closest("[data-hash]");
+    if (!row || getTopmostVisibleModal()) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      const items = Array.from(document.querySelectorAll("#torrentList [data-hash], #torrentTableBody [data-hash]"));
+      const idx = items.indexOf(row);
+      if (idx === -1 || !items.length) return;
+      e.preventDefault();
+      let nextIdx = idx;
+      if (e.key === "ArrowDown") nextIdx = Math.min(items.length - 1, idx + 1);
+      else if (e.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = items.length - 1;
+      const target = items[nextIdx];
+      if (target) {
+        target.focus({ preventScroll: false });
+        target.click();
+      }
+    } else if (e.key === "Enter" || e.key === " ") {
+      if (document.activeElement === row) {
+        e.preventDefault();
+        row.click();
+      }
+    }
+  });
+
+  document.addEventListener("pointerdown", (e) => {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const btn = e.target && e.target.closest && e.target.closest(".btn-3d, .hv-btn");
+    if (!btn || btn.disabled) return;
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 1.15;
+    const rip = document.createElement("span");
+    rip.className = "hv-ripple";
+    rip.style.width = `${size}px`;
+    rip.style.height = `${size}px`;
+    rip.style.left = `${e.clientX - rect.left - size / 2}px`;
+    rip.style.top = `${e.clientY - rect.top - size / 2}px`;
+    btn.appendChild(rip);
+    setTimeout(() => rip.remove(), 460);
+  }, { passive: true });
+
 })();

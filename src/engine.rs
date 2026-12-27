@@ -292,12 +292,14 @@ impl TorrentEngine {
             }
         }
 
-        // Tier 2: Ephemeral port 0, cleared bind_interface (unless kill switch engaged), proxy, blocklist
+        // Tier 2: Ephemeral port 0; NEVER silently drop VPN Kill Switch binding or active Proxy (fail-closed)
         let mut safe_t2 = settings.clone();
-        if !vpn_kill_switch_boot_engaged {
+        if !vpn_kill_switch_boot_engaged && !settings.vpn_kill_switch {
             safe_t2.bind_interface.clear();
         }
-        safe_t2.proxy_enabled = false;
+        if !settings.proxy_enabled {
+            safe_t2.proxy_enabled = false;
+        }
         safe_t2.ip_blocklist_enabled = false;
         if session_opt.is_none() {
             let mut opts_t2 = build_session_options(&safe_t2, 0, tier1_dht);
@@ -7557,7 +7559,13 @@ impl TorrentEngine {
                     for (h, entry) in meta.torrents.iter_mut() {
                         if entry.paused_by_kill_switch {
                             entry.paused_by_kill_switch = false;
-                            list.push(h.clone());
+                            if !entry.paused_by_disk_guard
+                                && !entry.paused_by_queue
+                                && !entry.paused_by_game_mode
+                                && !entry.paused_by_schedule
+                            {
+                                list.push(h.clone());
+                            }
                         }
                     }
                     let snap = if list.is_empty() {
@@ -7840,7 +7848,13 @@ impl TorrentEngine {
                     for (h, entry) in meta.torrents.iter_mut() {
                         if entry.paused_by_disk_guard {
                             entry.paused_by_disk_guard = false;
-                            to_resume_hashes.push(h.clone());
+                            if !entry.paused_by_kill_switch
+                                && !entry.paused_by_queue
+                                && !entry.paused_by_game_mode
+                                && !entry.paused_by_schedule
+                            {
+                                to_resume_hashes.push(h.clone());
+                            }
                         }
                     }
                     if to_resume_hashes.is_empty() {
@@ -8387,6 +8401,34 @@ impl TorrentEngine {
 
         // Queueing limits (ALWAYS skip force_start torrents!)
         if !settings.queueing_enabled {
+            let mut to_release = Vec::new();
+            let snap = {
+                let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+                let mut changed = false;
+                for (h, entry) in meta.torrents.iter_mut() {
+                    if entry.paused_by_queue {
+                        entry.paused_by_queue = false;
+                        changed = true;
+                        if !entry.paused_by_kill_switch
+                            && !entry.paused_by_disk_guard
+                            && !entry.paused_by_game_mode
+                            && !entry.paused_by_schedule
+                        {
+                            to_release.push(h.clone());
+                        }
+                    }
+                }
+                if changed { Some(meta.clone()) } else { None }
+            };
+            if let Some(s) = snap {
+                Self::spawn_save_meta(s);
+            }
+            if !to_release.is_empty() {
+                let handles = self.resolve_handles(&to_release);
+                for (_, handle) in handles {
+                    let _ = self.session.unpause(&handle).await;
+                }
+            }
             return;
         }
 
@@ -8983,7 +9025,7 @@ fn build_engine_http_client(settings: &AppSettings) -> reqwest::Client {
         .redirect(reqwest::redirect::Policy::limited(10))
         .user_agent(automation::RSS_USER_AGENT);
     let proxy_pass = resolve_plaintext_proxy_password(&settings.proxy_password_enc);
-    if let Some(proxy_url) = network_guard::build_librqbit_proxy_url(settings, &proxy_pass) {
+    if let Some(proxy_url) = network_guard::build_proxy_url(settings, &proxy_pass) {
         if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
             builder = builder.proxy(proxy);
         }
@@ -9082,7 +9124,7 @@ pub(crate) fn build_session_options(
                 ListenerMode::TcpOnly
             },
             listen_addr,
-            enable_upnp_port_forwarding: settings.enable_upnp,
+            enable_upnp_port_forwarding: settings.enable_upnp && bind_ip.is_none(),
             ipv4_only: settings.ipv4_only || bind_ip.is_some(),
             ..Default::default()
         })

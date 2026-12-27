@@ -56,7 +56,7 @@ use windows_sys::Win32::UI::Shell::{
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-use crate::models::{AppSettings, EngineMetaStore, PairedDevice, RemotePcProfile};
+use crate::models::{AppSettings, EcosystemProfile, EngineMetaStore, PairedDevice, RemotePcProfile};
 
 #[derive(Debug, Clone)]
 struct AndroidPaths {
@@ -329,12 +329,122 @@ fn str_to_wide(s: &str) -> Vec<u16> {
         .collect()
 }
 
+pub fn ecosystem_profile_path() -> PathBuf {
+    #[cfg(test)]
+    {
+        let dir = std::env::temp_dir()
+            .join(format!("storm_ecosystem_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        return dir.join("ecosystem_profile.json");
+    }
+    #[cfg(not(test))]
+    {
+        if let Some(paths) = ANDROID_PATHS.get() {
+            let _ = fs::create_dir_all(&paths.private_dir);
+            return paths.private_dir.join("ecosystem_profile.json");
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let dir = std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("STORM");
+            let _ = fs::create_dir_all(&dir);
+            dir.join("ecosystem_profile.json")
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let dir = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("STORM");
+            let _ = fs::create_dir_all(&dir);
+            dir.join("ecosystem_profile.json")
+        }
+    }
+}
+
+fn is_canonical_storm_theme(t: &str) -> bool {
+    matches!(
+        t.trim().to_ascii_lowercase().as_str(),
+        "midnight" | "night" | "dark" | "day" | "fantasy" | "cyberpunk" | "warhammer" | "elemental" | "storm"
+    )
+}
+
+fn is_valid_hex_accent(a: &str) -> bool {
+    let s = a.trim();
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn load_ecosystem_profile_from(path: &Path) -> Option<EcosystemProfile> {
+    read_and_parse_json::<EcosystemProfile>(path).ok()
+}
+
+pub fn save_ecosystem_profile_to(path: &Path, settings: &AppSettings) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let prof = EcosystemProfile {
+        theme: Some(settings.theme.clone()),
+        accent: Some(settings.accent.clone()),
+        font: Some(settings.font.clone()),
+        language: Some(settings.language.clone()),
+        ui_scale: Some(settings.ui_scale.clone()),
+        updated_by: Some("STORM TORRENT".to_string()),
+        updated_at: Some(chrono::Utc::now().timestamp()),
+    };
+    write_json_atomic(path, &prof)
+}
+
+pub fn apply_ecosystem_profile_to_settings(settings: &mut AppSettings, prof: &EcosystemProfile) {
+    if !settings.ecosystem_profile_sync {
+        return;
+    }
+    if let Some(ref t) = prof.theme {
+        if is_canonical_storm_theme(t) {
+            settings.theme = t.trim().to_ascii_lowercase();
+        }
+    }
+    if let Some(ref a) = prof.accent {
+        if is_valid_hex_accent(a) {
+            settings.accent = a.trim().to_ascii_uppercase();
+        }
+    }
+    if let Some(ref f) = prof.font {
+        if !f.trim().is_empty() {
+            settings.font = crate::models::normalize_font_name(f);
+        }
+    }
+    if let Some(ref l) = prof.language {
+        if !l.trim().is_empty() {
+            settings.language = normalize_language_code(l);
+        }
+    }
+    if let Some(ref sc) = prof.ui_scale {
+        let trimmed = sc.trim();
+        if matches!(trimmed, "auto" | "75" | "85" | "100" | "115" | "125" | "150" | "175" | "200") {
+            settings.ui_scale = trimmed.to_string();
+        }
+    }
+}
+
 pub fn load_settings() -> AppSettings {
-    load_settings_in_dir(&app_data_dir())
+    let mut settings = load_settings_in_dir(&app_data_dir());
+    if settings.ecosystem_profile_sync {
+        if let Some(prof) = load_ecosystem_profile_from(&ecosystem_profile_path()) {
+            apply_ecosystem_profile_to_settings(&mut settings, &prof);
+        }
+    }
+    settings
 }
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
-    save_settings_in_dir(&app_data_dir(), settings)
+    save_settings_in_dir(&app_data_dir(), settings)?;
+    if settings.ecosystem_profile_sync {
+        let _ = save_ecosystem_profile_to(&ecosystem_profile_path(), settings);
+    }
+    Ok(())
 }
 
 pub fn load_meta_store() -> EngineMetaStore {
@@ -1912,6 +2022,44 @@ pub fn build_logiqx_dat_xml(collection_name: &str, files: &[(String, u64)]) -> S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ecosystem_profile_roundtrip_syncs_appearance_fields() {
+        let dir = std::env::temp_dir().join(format!(
+            "storm_eco_prof_test_{}_{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let prof_path = dir.join("ecosystem_profile.json");
+
+        let mut src = AppSettings::default();
+        src.theme = "storm".to_string();
+        src.accent = "#06B6D4".to_string();
+        src.font = "JetBrains Mono".to_string();
+        src.language = "ja".to_string();
+        src.ui_scale = "115".to_string();
+
+        save_ecosystem_profile_to(&prof_path, &src).expect("save ecosystem profile");
+        let loaded = load_ecosystem_profile_from(&prof_path).expect("load ecosystem profile");
+        assert_eq!(loaded.updated_by.as_deref(), Some("STORM TORRENT"));
+
+        let mut dst = AppSettings::default();
+        apply_ecosystem_profile_to_settings(&mut dst, &loaded);
+        assert_eq!(dst.theme, "storm");
+        assert_eq!(dst.accent, "#06B6D4");
+        assert_eq!(dst.font, "JetBrains Mono");
+        assert_eq!(dst.language, "ja");
+        assert_eq!(dst.ui_scale, "115");
+
+        let mut disabled = AppSettings::default();
+        disabled.ecosystem_profile_sync = false;
+        disabled.theme = "day".to_string();
+        apply_ecosystem_profile_to_settings(&mut disabled, &loaded);
+        assert_eq!(disabled.theme, "day");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 

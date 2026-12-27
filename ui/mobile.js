@@ -256,8 +256,27 @@
     "JetBrains Mono": `"JetBrains Mono", "Consolas", "Noto Sans Mono CJK SC", monospace`,
     "Cascadia Code": `"Cascadia Code", "Cascadia Mono", "Courier New", "Noto Sans Mono CJK SC", monospace`
   };
-  function accentForegroundColor(hex) {
-    return String(hex || "").toUpperCase() === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  const ACCENT_BUTTON_GRADIENTS = {
+    "#8B5CF6": { top: "#7c3aed", bot: "#6d28d9" },
+    "#06B6D4": { top: "#0e7490", bot: "#155e75" },
+    "#3B82F6": { top: "#2563eb", bot: "#1d4ed8" },
+    "#6366F1": { top: "#4f46e5", bot: "#4338ca" },
+    "#14B8A6": { top: "#0f766e", bot: "#115e59" },
+    "#10B981": { top: "#047857", bot: "#065f46" },
+    "#84CC16": { top: "#4d7c0f", bot: "#3f6212" },
+    "#F59E0B": { top: "#b45309", bot: "#92400e" },
+    "#F97316": { top: "#c2410c", bot: "#9a3412" },
+    "#EF4444": { top: "#dc2626", bot: "#b91c1c" },
+    "#F43F5E": { top: "#e11d48", bot: "#be123c" },
+    "#EC4899": { top: "#db2777", bot: "#be185d" },
+    "#E2E8F0": { top: "#475569", bot: "#334155" }
+  };
+  function resolveAccentButtonGradient(hex) {
+    const key = String(hex || "#8B5CF6").trim().toUpperCase();
+    return ACCENT_BUTTON_GRADIENTS[key] || ACCENT_BUTTON_GRADIENTS["#8B5CF6"];
+  }
+  function accentForegroundColor(_hex) {
+    return "#ffffff";
   }
   function normalizeFontId(raw) {
     const t = String(raw || "").trim();
@@ -437,9 +456,12 @@
     body.className = `theme-${t}`;
 
     const acc = accent || "#8B5CF6";
+    const btnGrad = resolveAccentButtonGradient(acc);
     document.documentElement.style.setProperty("--accent", acc);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
-    document.documentElement.style.setProperty("--accent-fg", accentForegroundColor(acc));
+    document.documentElement.style.setProperty("--accent-fg", "#ffffff");
+    document.documentElement.style.setProperty("--s-btn-top", btnGrad.top);
+    document.documentElement.style.setProperty("--s-btn-bot", btnGrad.bot);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute("content", acc);
 
@@ -467,6 +489,18 @@
     });
     document.querySelectorAll("[data-m]").forEach((el) => {
       el.textContent = mtr(el.getAttribute("data-m"));
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-title");
+      if (k) el.title = tr(k, el.title || "");
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-aria");
+      if (k) el.setAttribute("aria-label", tr(k, el.getAttribute("aria-label") || ""));
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-placeholder");
+      if (k) el.placeholder = tr(k, el.placeholder || "");
     });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => {
       el.title = tr(el.getAttribute("data-i18n-title"), el.title || "");
@@ -504,7 +538,7 @@
   }
 
   // Storm Canvas animation (for theme-storm)
-  function drawMobileStormFrame(canvas, ctx, animate) {
+  function drawMobileStormFrame(canvas, ctx, animate, dtScale) {
     const w = window.innerWidth || 390;
     const h = window.innerHeight || 844;
     if (canvas.width !== w || canvas.height !== h) {
@@ -529,7 +563,8 @@
       ctx.moveTo(px, py);
       ctx.lineTo(px - 3, py + d.len);
       if (animate) {
-        d.y += d.spd;
+        const step = typeof dtScale === "number" && Number.isFinite(dtScale) ? Math.min(2.5, Math.max(0.2, dtScale)) : 1;
+        d.y += d.spd * step;
         if (d.y > 1.05) {
           d.y = -0.05;
           d.x = Math.random();
@@ -580,17 +615,25 @@
 
     if (state.stormAnimId) return;
 
-    function frame() {
+    let lastTs = 0;
+    function frame(ts) {
       if (!document.body.classList.contains("theme-storm")) {
         stopStormCanvas();
         return;
       }
       if (stormReducedMotionMq && stormReducedMotionMq.matches) {
         state.stormAnimId = null;
-        drawMobileStormFrame(canvas, ctx, false);
+        drawMobileStormFrame(canvas, ctx, false, 1);
         return;
       }
-      drawMobileStormFrame(canvas, ctx, true);
+      if (document.hidden) {
+        lastTs = 0;
+        state.stormAnimId = requestAnimationFrame(frame);
+        return;
+      }
+      const dtMs = lastTs > 0 ? Math.min(64, Math.max(4, ts - lastTs)) : 16.667;
+      lastTs = ts;
+      drawMobileStormFrame(canvas, ctx, true, dtMs / 16.667);
       state.stormAnimId = requestAnimationFrame(frame);
     }
     state.stormAnimId = requestAnimationFrame(frame);
@@ -986,18 +1029,41 @@
       }
     }
 
-    // Standalone Web PWA fallback (localStorage + direct cross-origin URL)
+    // Standalone Web PWA fallback (exchange pairing code via /api/storm/pair/redeem when provided)
     const parsedUrl = String(payload.url || payload.address || "").trim().replace(/\/+$/, "");
     if (!parsedUrl) {
       showPcConnectError(tr("pc_test_fail"));
       return null;
     }
+    let resolvedToken = payload.token || "";
+    let resolvedMode = payload.auth_mode || (payload.code || payload.pin ? "code" : "none");
+    let resolvedName = payload.name || payload.host_name || parsedUrl;
+    if (!resolvedToken && (payload.code || payload.pin)) {
+      try {
+        const rRes = await fetch(`${parsedUrl}/api/storm/pair/redeem`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: String(payload.code || payload.pin || "").trim(),
+            device_name: "Web Browser PWA"
+          })
+        });
+        if (rRes.ok) {
+          const rData = await rRes.json();
+          if (rData && rData.token) {
+            resolvedToken = rData.token;
+            resolvedMode = "token";
+            if (!payload.name && rData.host_name) resolvedName = rData.host_name;
+          }
+        }
+      } catch (_) {}
+    }
     const prof = normalizeProfile({
       id: `pwa_${Date.now()}`,
-      name: payload.name || payload.host_name || parsedUrl,
+      name: resolvedName,
       url: parsedUrl,
-      auth_mode: payload.auth_mode || (payload.code || payload.pin ? "code" : "none"),
-      token: payload.token || payload.code || payload.pin || ""
+      auth_mode: resolvedMode,
+      token: resolvedToken || payload.code || payload.pin || ""
     });
     const list = readPwaProfiles().filter((x) => x.url !== prof.url);
     list.unshift(prof);
@@ -1271,15 +1337,18 @@
 
     updateModeSwitchUi();
 
-    // Extract & immediately scrub #pin=... from URL hash so credentials never remain in URL/logs
+    // Extract & immediately scrub #pin=... or #pair=... from URL hash so credentials never remain in URL/logs
     let hashPin = "";
+    let hashPair = "";
     try {
       const rawHash = window.location.hash || "";
       if (rawHash) {
         const hashParams = new URLSearchParams(rawHash.startsWith("#") ? rawHash.slice(1) : rawHash);
         const pinParam = hashParams.get("pin");
-        if (pinParam) {
-          hashPin = pinParam.trim();
+        const pairParam = hashParams.get("pair");
+        if (pinParam || pairParam) {
+          if (pinParam) hashPin = pinParam.trim();
+          if (pairParam) hashPair = pairParam.trim();
           if (window.history && typeof window.history.replaceState === "function") {
             window.history.replaceState(null, "", window.location.pathname + window.location.search);
           } else {
@@ -1290,7 +1359,37 @@
     } catch (_) {}
 
     let hashAuthOk = false;
-    if (hashPin) {
+    if (hashPair) {
+      try {
+        const redeemRes = await fetch("/api/storm/pair/redeem", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: hashPair, device_name: "Web Browser PWA" })
+        });
+        if (redeemRes.ok) {
+          const redeemed = await redeemRes.json();
+          if (redeemed && redeemed.token) {
+            const selfUrl = window.location.origin;
+            const prof = normalizeProfile({
+              id: redeemed.device_id || `pwa_${Date.now()}`,
+              name: redeemed.host_name || "STORM TORRENT PC",
+              url: selfUrl,
+              auth_mode: "token",
+              token: redeemed.token
+            });
+            const list = readPwaProfiles().filter((x) => x.url !== prof.url);
+            list.unshift(prof);
+            writePwaProfiles(list);
+            state.remoteProfiles = list;
+            state.activeProfile = prof;
+            hashAuthOk = true;
+            showLoginOverlay(false);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!hashAuthOk && hashPin) {
       try {
         const params = new URLSearchParams();
         params.set("pin", hashPin);
@@ -2401,11 +2500,14 @@
     if (tGrid && window.STORM_THEMES) {
       tGrid.innerHTML = window.STORM_THEMES.map(
         (t) => `
-        <button type="button" class="theme-btn${t.id === activeTheme ? " active" : ""}" data-theme="${escapeHtml(t.id)}">
-          <i class="theme-swatch" style="background:${escapeHtml(t.swatch)}"></i>
-          <span>${escapeHtml(t.name)}</span>
+        <button type="button" class="theme-btn hv-icon-tile hv-facet-field${t.id === activeTheme ? " active selected" : ""}" data-theme="${escapeHtml(t.id)}">
+          <i class="theme-swatch hv-icon-well" style="background:${escapeHtml(t.swatch)}"></i>
+          <span class="hv-icon-label-slot"><span class="hv-icon-label">${escapeHtml(t.name)}</span></span>
         </button>`
       ).join("");
+      if (window.StormUniformIconGrid) {
+        requestAnimationFrame(() => window.StormUniformIconGrid.sync(tGrid, { maxLines: 3 }));
+      }
     }
 
     const aGrid = $("accent-grid");

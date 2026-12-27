@@ -2831,24 +2831,45 @@ namespace StormTorrent.Installer
             }
 
             string targetExe = Path.Combine(opts.TargetDir, ExeName);
-            string targetCer = Path.Combine(opts.TargetDir, "STORM_SERTIFICATE.cer");
-
             if (opts.InstallCert)
             {
                 onProgress?.Invoke(22, "cert");
-                ExtractResource("STORM_SERTIFICATE.cer", targetCer);
-                if (File.Exists(targetCer))
+                try
                 {
-                    try
+                    var certAsm = Assembly.GetExecutingAssembly();
+                    foreach (var rName in certAsm.GetManifestResourceNames())
                     {
-                        using var cert = X509CertificateLoader.LoadCertificateFromFile(targetCer);
-                        using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
-                        store.Open(OpenFlags.ReadWrite);
-                        store.Add(cert);
+                        if (!rName.EndsWith("STORM_SERTIFICATE.cer", StringComparison.OrdinalIgnoreCase)) continue;
+                        using var cs = certAsm.GetManifestResourceStream(rName);
+                        if (cs == null) continue;
+                        using var ms = new MemoryStream();
+                        cs.CopyTo(ms);
+                        byte[] certBytes = ms.ToArray();
+                        if (certBytes.Length > 0)
+                        {
+                            using var cert = X509CertificateLoader.LoadCertificate(certBytes);
+                            if (cert.Subject.Contains("STORM TEAM", StringComparison.OrdinalIgnoreCase))
+                            {
+                                using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
+                                store.Open(OpenFlags.ReadWrite);
+                                store.Add(cert);
+                            }
+                        }
+                        break;
                     }
-                    catch { }
+                }
+                catch { }
+            }
+
+            // Clean up any leftover *.old_storm files from earlier in-place upgrades
+            try
+            {
+                foreach (var oldFile in Directory.GetFiles(opts.TargetDir, "*.old_storm", SearchOption.AllDirectories))
+                {
+                    try { File.Delete(oldFile); } catch { }
                 }
             }
+            catch { }
 
             onProgress?.Invoke(35, "extract");
             var asm = Assembly.GetExecutingAssembly();

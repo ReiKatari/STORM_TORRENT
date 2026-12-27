@@ -36,7 +36,7 @@ fn default_window_height() -> u32 {
 }
 
 fn default_sidebar_width() -> u32 {
-    266
+    204
 }
 
 fn default_torrent_management_mode() -> String {
@@ -434,6 +434,26 @@ pub struct AppSettings {
     pub font_default_v2_migrated: bool,
     #[serde(default)]
     pub skipped_update_version: Option<String>,
+    #[serde(default = "default_true")]
+    pub ecosystem_profile_sync: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EcosystemProfile {
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub font: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub ui_scale: Option<String>,
+    #[serde(default)]
+    pub updated_by: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<i64>,
 }
 
 pub fn normalize_font_name(font: &str) -> String {
@@ -625,6 +645,7 @@ impl Default for AppSettings {
             settings_modal_h: None,
             font_default_v2_migrated: true,
             skipped_update_version: None,
+            ecosystem_profile_sync: true,
         }
     }
 }
@@ -1538,7 +1559,8 @@ mod tests {
         assert!(parsed.recent_save_paths.is_empty());
         assert_eq!(parsed.window_width, 1280);
         assert_eq!(parsed.window_height, 820);
-        assert_eq!(parsed.sidebar_width, 266);
+        assert_eq!(parsed.sidebar_width, 204);
+        assert!(parsed.ecosystem_profile_sync);
         assert!(parsed.remember_last_save_path);
         assert!(parsed.last_save_path.is_empty());
         assert!(parsed.default_category.is_empty());

@@ -47,7 +47,7 @@ use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, She
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, ChangeWindowMessageFilterEx, DefWindowProcW, EnumWindows, GetClassNameW,
     GetWindowLongPtrW, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
-    IsIconic, IsWindowVisible, IsZoomed, MessageBoxW, SetForegroundWindow, SetWindowLongPtrW,
+    IsIconic, IsZoomed, MessageBoxW, SetForegroundWindow, SetWindowLongPtrW,
     SetWindowLongW, ShowWindow, GWL_STYLE, GWLP_WNDPROC, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
     HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MB_ICONERROR, MB_OK, MSGFLT_ALLOW,
     SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WM_NCHITTEST,
@@ -73,6 +73,7 @@ const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_ONE_G_ONE_R_JS: &str = include_str!("../ui/one-g-one-r.js");
+const UI_UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
 
 mod embedded_guide {
@@ -142,12 +143,12 @@ fn install_win11_snap_support(hwnd: isize) {
             SetWindowLongW(win_hwnd, GWL_STYLE, desired as i32);
         }
         let prev = GetWindowLongPtrW(win_hwnd, GWLP_WNDPROC);
-        if prev != 0 && prev != (storm_snap_wnd_proc as usize as isize) {
+        if prev != 0 && prev != (storm_snap_wnd_proc as *const () as usize as isize) {
             ORIG_MAIN_WNDPROC.store(prev, Ordering::SeqCst);
             let _ = SetWindowLongPtrW(
                 win_hwnd,
                 GWLP_WNDPROC,
-                storm_snap_wnd_proc as usize as isize,
+                storm_snap_wnd_proc as *const () as usize as isize,
             );
         }
     }
@@ -363,9 +364,7 @@ fn is_auxiliary_storm_window_class(class_name: &str) -> bool {
 fn activate_existing_main_window() -> bool {
     let mut activated = false;
     unsafe extern "system" fn enum_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
-        if IsWindowVisible(hwnd) == 0 {
-            return 1;
-        }
+        // Do not skip hidden windows so a tray-minimized STORM TORRENT main window wakes cleanly (Law 68)
         let mut class_buf = [0u16; 128];
         let class_len = GetClassNameW(hwnd, class_buf.as_mut_ptr(), class_buf.len() as i32);
         if class_len > 0 {
@@ -3442,6 +3441,11 @@ fn snapshot_selected_hash(cell: &RefCell<Option<String>>) -> Option<String> {
 }
 
 fn append_crash_log(entry: &str) -> std::path::PathBuf {
+    static CRASH_LOG_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    let _guard = CRASH_LOG_LOCK
+        .get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let log_path = storage::app_data_dir().join("crash.log");
     if let Some(parent) = log_path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -3449,6 +3453,7 @@ fn append_crash_log(entry: &str) -> std::path::PathBuf {
     if let Ok(meta) = std::fs::metadata(&log_path) {
         if meta.len() > 1024 * 1024 {
             let rotated = storage::app_data_dir().join("crash.log.1");
+            let _ = std::fs::remove_file(&rotated);
             let _ = std::fs::rename(&log_path, &rotated);
         }
     }
@@ -3554,6 +3559,10 @@ fn build_webview_with_retry(
                     "/guide.js" => (
                         "application/javascript; charset=utf-8",
                         embedded_guide::UI_GUIDE_JS.as_bytes().to_vec(),
+                    ),
+                    "/storm_uniform_icon_grid.js" => (
+                        "application/javascript; charset=utf-8",
+                        UI_UNIFORM_ICON_GRID_JS.as_bytes().to_vec(),
                     ),
                     "/app.js" => (
                         "application/javascript; charset=utf-8",

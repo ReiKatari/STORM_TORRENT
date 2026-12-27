@@ -44,6 +44,7 @@ const MOBILE_HTML: &str = include_str!("../ui/mobile.html");
 const MOBILE_CSS: &str = include_str!("../ui/mobile.css");
 const MOBILE_JS: &str = include_str!("../ui/mobile.js");
 const I18N_JS: &str = include_str!("../ui/i18n.js");
+const UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
 const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
 const GUIDE_ADD_PNG: &[u8] = include_bytes!("../assets/guide/add.png");
@@ -742,7 +743,7 @@ async fn security_headers_middleware(
                 let has_explicit_auth = req.headers().contains_key(AUTHORIZATION)
                     || req.headers().contains_key("x-storm-token")
                     || req.headers().contains_key("x-storm-pin")
-                    || req.headers().contains_key("x-storm-instance");
+                    || (path == "/api/storm/open-arg" && req.headers().contains_key("x-storm-instance"));
                 if sfs.eq_ignore_ascii_case("cross-site") && !has_explicit_auth {
                     return (StatusCode::FORBIDDEN, "Blocked cross-site browser mutation").into_response();
                 }
@@ -808,6 +809,7 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/mobile.js", get(serve_js))
         .route("/i18n.js", get(serve_i18n))
         .route("/guide.js", get(serve_guide_js))
+        .route("/storm_uniform_icon_grid.js", get(serve_uniform_icon_grid_js))
         .route("/icon.png", get(serve_icon))
         .route("/guide/main.png", get(serve_guide_main))
         .route("/guide/add.png", get(serve_guide_add))
@@ -1088,6 +1090,13 @@ async fn serve_i18n() -> impl IntoResponse {
     (
         [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
         I18N_JS,
+    )
+}
+
+async fn serve_uniform_icon_grid_js() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        UNIFORM_ICON_GRID_JS,
     )
 }
 
@@ -4931,13 +4940,38 @@ async fn handle_remote_proxy(
     let status = StatusCode::from_u16(upstream_resp.status().as_u16())
         .unwrap_or(StatusCode::BAD_GATEWAY);
     let mut resp_builder = Response::builder().status(status);
-    for hdr_name in [
-        "content-type",
-        "content-disposition",
-        "accept-ranges",
-        "content-range",
-        "content-length",
-    ] {
+    let mut forced_download = false;
+    if let Some(ct_val) = upstream_resp.headers().get("content-type").and_then(|v| v.to_str().ok()) {
+        let ct_low = ct_val.trim().to_ascii_lowercase();
+        let is_active_script_or_markup = ct_low.starts_with("text/html")
+            || ct_low.starts_with("application/xhtml")
+            || ct_low.starts_with("image/svg")
+            || ct_low.starts_with("text/javascript")
+            || ct_low.starts_with("application/javascript")
+            || ct_low.starts_with("text/xml")
+            || ct_low.starts_with("application/xml");
+        if is_active_script_or_markup {
+            forced_download = true;
+            resp_builder = resp_builder.header(
+                axum::http::header::CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            );
+        } else if let Ok(hv) = HeaderValue::from_str(ct_val) {
+            resp_builder = resp_builder.header(axum::http::header::CONTENT_TYPE, hv);
+        }
+    }
+    if forced_download {
+        resp_builder = resp_builder.header(
+            axum::http::header::CONTENT_DISPOSITION,
+            HeaderValue::from_static("attachment"),
+        );
+    } else if let Some(cd_val) = upstream_resp.headers().get("content-disposition").and_then(|v| v.to_str().ok()) {
+        let clean_cd: String = cd_val.chars().filter(|c| !c.is_control()).collect();
+        if let Ok(hv) = HeaderValue::from_str(&clean_cd) {
+            resp_builder = resp_builder.header(axum::http::header::CONTENT_DISPOSITION, hv);
+        }
+    }
+    for hdr_name in ["accept-ranges", "content-range", "content-length"] {
         if let Some(val) = upstream_resp.headers().get(hdr_name) {
             if let (Ok(hn), Ok(hv)) = (
                 HeaderName::from_bytes(hdr_name.as_bytes()),

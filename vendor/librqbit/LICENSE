@@ -1,0 +1,14 @@
+Apache License, Version 2.0
+Copyright (c) Igor Katson and librqbit contributors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at:
+    http://www.apache.org/licenses/LICENSE-2.0
+
+STORM TEAM Modification Notice (Apache-2.0 Section 4(b)):
+This vendored copy of librqbit 9.1.0 includes targeted STORM TORRENT patches:
+- src/mse.rs: Message Stream Encryption (MSE/PE) policy integration
+- src/session.rs: bind_local_ipv4 propagation, UDP tracker proxy leak guard
+- src/stream_connect.rs: Windows local IPv4 interface binding for peer sockets
+- src/torrent_state/live/peers/mod.rs: BEP-9 ut_metadata negotiation stability

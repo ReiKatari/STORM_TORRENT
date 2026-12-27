@@ -120,6 +120,7 @@ pub struct Session {
     pub(crate) connector: Arc<StreamConnector>,
     reqwest_client: reqwest::Client,
     udp_tracker_client: UdpTrackerClient,
+    proxy_active: bool,
     disable_trackers: bool,
 
     // Lifecycle management
@@ -794,6 +795,7 @@ impl Session {
                 None
             };
 
+            let proxy_active = opts.connect.as_ref().and_then(|c| c.proxy_url.as_ref()).is_some();
             let udp_tracker_client = UdpTrackerClient::new(token.clone(), bind_device.as_ref())
                 .await
                 .context("error creating UDP tracker client")?;
@@ -837,6 +839,7 @@ impl Session {
                 )),
                 global_peer_semaphore: Arc::new(tokio::sync::Semaphore::new(500)),
                 udp_tracker_client,
+                proxy_active,
                 ratelimits: Limits::new(opts.ratelimits),
                 ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers,
@@ -1658,6 +1661,9 @@ impl Session {
             info_hash,
             session: self.clone(),
         };
+        if self.proxy_active {
+            trackers.retain(|u| !u.scheme().eq_ignore_ascii_case("udp"));
+        }
         let tracker_rx = TrackerComms::start(
             info_hash,
             self.peer_id,

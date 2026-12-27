@@ -905,11 +905,12 @@ fn extract_7z_archive(archive_path: &Path) -> Result<()> {
     let mut ext_cmd = Command::new(&seven_zip);
     ext_cmd
         .arg("x")
-        .arg(archive_path)
-        .arg(&out_arg)
         .arg("-y")
         .arg("-p-")
         .arg("-bd")
+        .arg(&out_arg)
+        .arg("--")
+        .arg(archive_path)
         .stdin(std::process::Stdio::null());
     #[cfg(target_os = "windows")]
     ext_cmd.creation_flags(DETACHED_LOW_PRIO_FLAGS);
@@ -1021,14 +1022,24 @@ pub fn split_windows_command_line(input: &str) -> Vec<String> {
 
 fn is_batch_script_program(program: &str) -> bool {
     let lower = program.trim().to_ascii_lowercase();
-    lower.ends_with(".bat") || lower.ends_with(".cmd")
+    if lower.ends_with(".bat") || lower.ends_with(".cmd") || lower.ends_with(".ps1") || lower.ends_with(".vbs") {
+        return true;
+    }
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&lower);
+    matches!(
+        base,
+        "cmd" | "cmd.exe" | "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe" | "wscript" | "wscript.exe" | "cscript" | "cscript.exe" | "mshta" | "mshta.exe"
+    )
 }
 
 fn has_unsafe_batch_metachar(val: &str) -> bool {
     val.chars().any(|c| {
         matches!(
             c,
-            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | '\r' | '\n' | '\0'
+            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | ';' | '`' | '$' | '\r' | '\n' | '\0'
         )
     })
 }
@@ -2035,6 +2046,30 @@ fn wildcard_or_substr_match(pattern: &str, haystack: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn powershell_interpreter_rejects_shell_metacharacters() {
+        let res = build_post_download_command_args(
+            "powershell.exe -NoProfile -Command Write-Host %N",
+            "game;calc.exe",
+            "C:\\Downloads\\game",
+            "C:\\Downloads",
+            "abc123",
+            "games",
+            &[],
+        );
+        assert!(res.is_err(), "PowerShell interpreter must reject ';' metacharacter in %N");
+        let ok = build_post_download_command_args(
+            "powershell.exe -NoProfile -File C:\\Tools\\notify.ps1 %N",
+            "Clean Release 2026",
+            "C:\\Downloads\\Clean",
+            "C:\\Downloads",
+            "abc123",
+            "games",
+            &[],
+        );
+        assert!(ok.is_ok(), "Clean %N without shell metacharacters must succeed");
+    }
+
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
     use zip::write::SimpleFileOptions;

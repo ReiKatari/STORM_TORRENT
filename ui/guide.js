@@ -54,14 +54,14 @@
           dKey: "guide_a1_d", dFallback: "Choose destination folders, pick from recent paths, and check free disk space in real time."
         },
         {
-          n: 2, x: 64, y: 34, bx: 37, by: 27, bw: 60, bh: 16,
-          tKey: "guide_a2_t", tFallback: "1G1R / 1GAR / DAT ROM Filters",
-          dKey: "guide_a2_d", dFallback: "Automatically filter ROM sets by region priority, exclude prototypes/betas, or match DAT files."
+          n: 2, x: 64, y: 66, bx: 37, by: 45, bw: 60, bh: 44,
+          tKey: "guide_a2_t", tFallback: "Interactive File Tree and Batch Rename",
+          dKey: "guide_a2_d", dFallback: "Check files, set priorities, create virtual folders, drag items, and batch-rename paths."
         },
         {
-          n: 3, x: 64, y: 66, bx: 37, by: 45, bw: 60, bh: 44,
-          tKey: "guide_a3_t", tFallback: "Interactive File Tree and Batch Rename",
-          dKey: "guide_a3_d", dFallback: "Check files, set priorities, create virtual folders, drag items, and batch-rename paths."
+          n: 3, x: 64, y: 34, bx: 37, by: 27, bw: 60, bh: 16,
+          tKey: "guide_a3_t", tFallback: "1G1R / 1GAR / DAT ROM Filters",
+          dKey: "guide_a3_d", dFallback: "Automatically filter ROM sets by region priority, exclude prototypes/betas, or match DAT files."
         },
         {
           n: 4, x: 20, y: 68, bx: 3, by: 54, bw: 32, bh: 28,
@@ -113,7 +113,7 @@
         {
           n: 1, x: 50, y: 34, bx: 12, by: 20, bw: 76, bh: 30,
           tKey: "guide_s1_t", tFallback: "Themes, Accents, Fonts and 16 Languages",
-          dKey: "guide_s1_d", dFallback: "Personalize 9 themes, 13 accent colors, 10 UI fonts, scaling, and full RTL/LTR localization."
+          dKey: "guide_s1_d", dFallback: "Personalize 9 themes, 13 accent colors, 11 UI fonts, scaling, and full RTL/LTR localization."
         },
         {
           n: 2, x: 36, y: 16, bx: 24, by: 12, bw: 26, bh: 7,
@@ -137,6 +137,7 @@
   const Guide = {
     chapterIdx: 0,
     pinIdx: 0,
+    searchQuery: "",
 
     render(root, helpers) {
       if (!root || !helpers) return;
@@ -157,6 +158,9 @@
           <button class="btn-3d btn-primary btn-sm" id="btnGuideJump" type="button">${esc(t(ch.jumpKey, ch.jumpFallback))}</button>
         </div>
 
+        <div class="guide-search-row" style="margin:6px 0 8px;">
+          <input class="storm-input" id="guideSearchInput" type="search" value="${esc(this.searchQuery || "")}" placeholder="${esc(t("guide_search_placeholder", "Search guide chapters and steps..."))}" aria-label="${esc(t("guide_search_placeholder", "Search guide"))}" style="width:100%;" />
+        </div>
         <div class="guide-tabs">
           ${CHAPTERS.map((c, i) => `<button class="guide-tab ${i === this.chapterIdx ? "active" : ""}" data-gch="${i}" type="button">${esc(t(c.titleKey, c.titleFallback))}</button>`).join("")}
         </div>
@@ -227,6 +231,32 @@
         this.pinIdx = (this.pinIdx - 1 + ch.pins.length) % ch.pins.length;
         this.render(root, helpers);
       };
+      const searchInp = root.querySelector("#guideSearchInput");
+      if (searchInp) {
+        const applyGuideFilter = (qRaw) => {
+          const q = String(qRaw || "").trim().toLowerCase();
+          this.searchQuery = qRaw || "";
+          root.querySelectorAll(".guide-step-card").forEach((card) => {
+            const match = !q || (card.textContent || "").toLowerCase().includes(q);
+            card.style.display = match ? "" : "none";
+          });
+          if (q) {
+            const matchedChIdx = CHAPTERS.findIndex((c) =>
+              t(c.titleKey, c.titleFallback).toLowerCase().includes(q) ||
+              c.pins.some((p) => (t(p.tKey, p.tFallback) + " " + t(p.dKey, p.dFallback)).toLowerCase().includes(q))
+            );
+            if (matchedChIdx >= 0 && matchedChIdx !== this.chapterIdx) {
+              this.chapterIdx = matchedChIdx;
+              this.pinIdx = 0;
+              this.render(root, helpers);
+              const reInp = root.querySelector("#guideSearchInput");
+              if (reInp) { reInp.focus(); reInp.setSelectionRange(reInp.value.length, reInp.value.length); }
+            }
+          }
+        };
+        if (this.searchQuery) applyGuideFilter(this.searchQuery);
+        searchInp.addEventListener("input", (ev) => applyGuideFilter(ev.target.value));
+      }
       const next = root.querySelector("#btnGuideNext");
       if (next) next.onclick = () => {
         this.pinIdx = (this.pinIdx + 1) % ch.pins.length;

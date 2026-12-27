@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#8B5CF6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -24,7 +24,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.3</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.4</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -76,12 +76,12 @@
 
       <div class="header-actions">
         <div class="speed-pill tabular" id="header-speed-pill">
-          <span class="sp-dl" title="Download">
+          <span class="sp-dl" data-i18n-title="filter_downloading" title="Download">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
             <span id="hdr-dl">0 B/s</span>
           </span>
           <span class="sp-sep">|</span>
-          <span class="sp-ul" title="Upload">
+          <span class="sp-ul" data-i18n-title="filter_seeding" title="Upload">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
             <span id="hdr-ul">0 B/s</span>
           </span>
@@ -267,11 +267,11 @@
           <h2 class="panel-title" data-i18n="statsTitle">Lifetime Statistics</h2>
           <div class="mobile-stats-grid tabular">
             <div class="mobile-stat-box">
-              <div class="stat-label" data-i18n="statsAllTimeDl">All-Time DL</div>
+              <div class="stat-label" data-i18n="statsAllTimeDl">All-Time Downloaded</div>
               <div class="stat-value" id="st-life-dl">0 B</div>
             </div>
             <div class="mobile-stat-box">
-              <div class="stat-label" data-i18n="statsAllTimeUl">All-Time UL</div>
+              <div class="stat-label" data-i18n="statsAllTimeUl">All-Time Uploaded</div>
               <div class="stat-value" id="st-life-ul">0 B</div>
             </div>
             <div class="mobile-stat-box">
@@ -283,11 +283,11 @@
               <div class="stat-value" id="st-life-completed">0</div>
             </div>
             <div class="mobile-stat-box">
-              <div class="stat-label" data-i18n="statsPeakDl">Peak DL</div>
+              <div class="stat-label" data-i18n="statsPeakDl">Peak Download</div>
               <div class="stat-value" id="st-life-peak-dl">0 B/s</div>
             </div>
             <div class="mobile-stat-box">
-              <div class="stat-label" data-i18n="statsPeakUl">Peak UL</div>
+              <div class="stat-label" data-i18n="statsPeakUl">Peak Upload</div>
               <div class="stat-value" id="st-life-peak-ul">0 B/s</div>
             </div>
           </div>
@@ -309,7 +309,7 @@
 
           <div class="field-block">
             <div class="field-head" data-i18n="setting_theme">Theme</div>
-            <div id="theme-grid" class="theme-grid"></div>
+            <div id="theme-grid" class="theme-grid hv-icon-grid"></div>
           </div>
 
           <div class="field-block">
@@ -330,19 +330,19 @@
           </h2>
           <div class="form-grid-2">
             <label class="field-label">
-              <span data-i18n="setting_dl_limit">DL Limit (KiB/s)</span>
+              <span data-i18n="setting_dl_limit">Download Limit (KiB/s)</span>
               <input id="set-dl-limit" type="number" min="0" class="storm-input" />
             </label>
             <label class="field-label">
-              <span data-i18n="setting_ul_limit">UL Limit (KiB/s)</span>
+              <span data-i18n="setting_ul_limit">Upload Limit (KiB/s)</span>
               <input id="set-ul-limit" type="number" min="0" class="storm-input" />
             </label>
             <label class="field-label">
-              <span data-i18n="setting_alt_dl_limit">Alt DL (KiB/s)</span>
+              <span data-i18n="setting_alt_dl_limit">Alternative Download (KiB/s)</span>
               <input id="set-alt-dl-limit" type="number" min="0" class="storm-input" />
             </label>
             <label class="field-label">
-              <span data-i18n="setting_alt_ul_limit">Alt UL (KiB/s)</span>
+              <span data-i18n="setting_alt_ul_limit">Alternative Upload (KiB/s)</span>
               <input id="set-alt-ul-limit" type="number" min="0" class="storm-input" />
             </label>
           </div>
@@ -368,7 +368,7 @@
             <img src="/icon.png" alt="STORM TORRENT" class="mobile-about-icon" width="48" height="48" />
             <div>
               <div class="mobile-about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="mobile-about-ver" id="settings-version">3.0.3</div>
+              <div class="mobile-about-ver" id="settings-version">3.0.4</div>
             </div>
           </div>
           <p class="mobile-about-desc" data-i18n="about_desc">Ultra-light, fast BitTorrent client for Windows and Android powered by Rust and librqbit.</p>
@@ -529,7 +529,7 @@
           <div class="muted-note" data-i18n="pc_code_hint">Откройте Настройки -> Мобильный доступ на ПК</div>
           <label class="field-label">
             <span data-i18n="pc_manual_name_label">Название профиля ПК</span>
-            <input type="text" id="pc-code-name" class="storm-input" placeholder="Home PC" />
+            <input type="text" id="pc-code-name" class="storm-input" data-i18n-placeholder="pc_manual_name_placeholder" placeholder="Home PC" />
           </label>
           <button type="button" id="btn-pc-code-connect" class="btn-3d btn-primary btn-sm full-width" data-i18n="pc_connect_btn">Подключить</button>
         </div>
@@ -542,7 +542,7 @@
           </label>
           <label class="field-label">
             <span data-i18n="pc_manual_name_label">Название профиля ПК</span>
-            <input type="text" id="pc-manual-name" class="storm-input" placeholder="Home PC" />
+            <input type="text" id="pc-manual-name" class="storm-input" data-i18n-placeholder="pc_manual_name_placeholder" placeholder="Home PC" />
           </label>
           <label class="field-label">
             <span data-i18n="pc_auth_mode_label">Способ входа</span>
@@ -621,6 +621,7 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script src="/i18n.js"></script>
+  <script src="/storm_uniform_icon_grid.js"></script>
   <script src="/mobile.js"></script>
 </body>
 </html>
