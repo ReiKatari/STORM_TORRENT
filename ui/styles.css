@@ -758,20 +758,56 @@ body.theme-day .sidebar {
   gap: 14px;
 }
 
-/* Custom 8px Scrollbar with clearance */
+/* Custom 9px Vertical & Horizontal Scrollbars (Law 72) */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
 }
+
+::-webkit-scrollbar:vertical {
+  width: 9px;
+}
+
+::-webkit-scrollbar:horizontal {
+  height: 9px;
+}
+
 ::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(var(--accent-rgb), 0.35);
+  background: var(--scroll-track);
   border-radius: 999px;
+  border: 1px solid var(--s-border);
+  box-shadow: inset 1px 1px 3px var(--s-shadow-soft);
 }
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--scroll-thumb), var(--surface-solid));
+  border: 1.5px solid var(--scroll-thumb-border);
+  box-shadow: inset 0 1px 0 var(--s-hi);
+}
+
+::-webkit-scrollbar-thumb:horizontal {
+  background: linear-gradient(90deg, var(--scroll-thumb), var(--surface-solid));
+}
+
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(var(--accent-rgb), 0.65);
+  background: var(--accent);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--s-btn-bot);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--scroll-track);
 }
 
 @keyframes fadeSlideIn {
@@ -1959,7 +1995,10 @@ body.theme-day .file-progress-track {
   white-space: nowrap;
 }
 
-.sub-table th.num,
+.sub-table th.num {
+  text-align: center;
+}
+
 .sub-table td.num {
   text-align: right;
 }
@@ -2077,7 +2116,7 @@ body.theme-day .log-viewer {
   margin: 4px 6px;
 }
 
-/* Drag-and-Drop Overlay */
+/* Drag-and-Drop Overlay (Law 71: pointer-events: none prevents hijacking internal vfile DnD) */
 .drop-overlay {
   position: fixed;
   inset: 0;
@@ -2088,6 +2127,7 @@ body.theme-day .log-viewer {
   align-items: center;
   justify-content: center;
   padding: 24px;
+  pointer-events: none;
 }
 
 .drop-overlay-card {
@@ -2311,7 +2351,6 @@ body.theme-day .log-viewer {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  scrollbar-width: thin;
 }
 
 .modal-card > .modal-form {
@@ -8016,8 +8055,13 @@ body.compact-mode .toolbar {
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none;
   flex-shrink: 0;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  body.compact-mode .toolbar {
+    scrollbar-width: none;
+  }
 }
 
 body.compact-mode .toolbar::-webkit-scrollbar {
@@ -9299,8 +9343,8 @@ input[type="range"] {
   background: linear-gradient(
     90deg,
     var(--accent) 0%,
-    var(--accent) var(--range-pct, 0%),
-    var(--slider-track) var(--range-pct, 0%),
+    var(--accent) var(--range-pct, var(--slider-pct, 0%)),
+    var(--slider-track) var(--range-pct, var(--slider-pct, 0%)),
     var(--slider-track) 100%
   );
   outline: none;
@@ -9526,8 +9570,8 @@ html[dir="rtl"] input[type="range"] {
   background: linear-gradient(
     270deg,
     var(--accent) 0%,
-    var(--accent) var(--range-pct, 0%),
-    var(--slider-track) var(--range-pct, 0%),
+    var(--accent) var(--range-pct, var(--slider-pct, 0%)),
+    var(--slider-track) var(--range-pct, var(--slider-pct, 0%)),
     var(--slider-track) 100%
   );
 }
@@ -11108,6 +11152,520 @@ body.theme-day .appearance-preview-card .ap-eyebrow {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   LAW 72 (G-UNIFIED-CONTROLS-1TO1) & LAW 73 CANONICAL PARITY LAYER (Desktop)
+   ============================================================================ */
+:root,
+body.theme-midnight {
+  --hv-section-gap: 10px;
+  --hv-card-gap: 8px;
+  --hv-workspace-bottom-pad: 16px;
+  --table-border: rgba(218, 206, 255, 0.18);
+  --table-border-strong: rgba(218, 206, 255, 0.34);
+  --table-head-bg: rgba(38, 30, 70, 0.88);
+  --table-stripe: rgba(255, 255, 255, 0.025);
+  --hv-grid-line: rgba(255, 255, 255, 0.07);
+  --scroll-track: #0d0b18;
+  --scroll-thumb: #3b3166;
+  --scroll-thumb-border: rgba(218, 206, 255, 0.22);
+  --scroll-thumb-hover: #8b5cf6;
+}
+
+body.theme-night {
+  --table-border: rgba(176, 198, 240, 0.17);
+  --table-border-strong: rgba(176, 198, 240, 0.32);
+  --table-head-bg: rgba(26, 33, 50, 0.90);
+  --scroll-track: #040508;
+  --scroll-thumb: #273552;
+}
+
+body.theme-dark {
+  --table-border: rgba(218, 224, 236, 0.16);
+  --table-border-strong: rgba(218, 224, 236, 0.30);
+  --table-head-bg: rgba(38, 42, 52, 0.90);
+  --scroll-track: #111318;
+  --scroll-thumb: #3b4152;
+}
+
+body.theme-day {
+  --table-border: rgba(15, 23, 42, 0.16);
+  --table-border-strong: rgba(15, 23, 42, 0.30);
+  --table-head-bg: #e8eef8;
+  --table-stripe: rgba(15, 23, 42, 0.028);
+  --hv-grid-line: rgba(15, 23, 42, 0.09);
+  --scroll-track: #e6ecf6;
+  --scroll-thumb: #94a3b8;
+  --scroll-thumb-border: rgba(15, 23, 42, 0.18);
+}
+
+body.theme-fantasy {
+  --table-border: rgba(235, 198, 92, 0.20);
+  --table-border-strong: rgba(235, 198, 92, 0.36);
+  --table-head-bg: rgba(45, 36, 78, 0.90);
+  --scroll-track: #0e1324;
+  --scroll-thumb: #4a3b78;
+}
+
+body.theme-cyberpunk {
+  --table-border: rgba(0, 240, 255, 0.20);
+  --table-border-strong: rgba(0, 240, 255, 0.38);
+  --table-head-bg: rgba(36, 20, 62, 0.92);
+  --scroll-track: #0b0a10;
+  --scroll-thumb: #3c2269;
+}
+
+body.theme-warhammer {
+  --table-border: rgba(218, 165, 58, 0.22);
+  --table-border-strong: rgba(218, 165, 58, 0.38);
+  --table-head-bg: rgba(48, 39, 32, 0.92);
+  --scroll-track: #0c0a08;
+  --scroll-thumb: #4f3d2e;
+}
+
+body.theme-elemental {
+  --table-border: rgba(56, 189, 248, 0.20);
+  --table-border-strong: rgba(56, 189, 248, 0.36);
+  --table-head-bg: rgba(25, 49, 60, 0.90);
+  --scroll-track: #091318;
+  --scroll-thumb: #244b5e;
+}
+
+body.theme-storm {
+  --table-border: rgba(94, 234, 255, 0.20);
+  --table-border-strong: rgba(167, 139, 250, 0.38);
+  --table-head-bg: rgba(26, 42, 82, 0.90);
+  --scroll-track: #070b1a;
+  --scroll-thumb: #284180;
+}
+
+/* 1. Canonical 16x16px 4px-Radius Checkboxes + Crisp White SVG Checkmark & Indeterminate */
+.hv-check,
+input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch),
+.toggle-label input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch),
+.storm-checkbox,
+.one-g-one-r-opt input[type="checkbox"],
+.snapshot-task-check,
+.col-picker-item input[type="checkbox"],
+.rss-rule-feed-cb,
+.file-row input[type="checkbox"],
+.file-row-ext input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  border-radius: 4px;
+  border: 1.5px solid var(--s-border-hi);
+  background: var(--bg);
+  box-shadow: inset 1.5px 1.5px 3px var(--s-shadow-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  vertical-align: middle;
+  flex-shrink: 0;
+  transition: background-color 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
+}
+
+.hv-check:hover,
+input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch):hover,
+.storm-checkbox:hover {
+  border-color: rgba(var(--accent-rgb), 0.78);
+  box-shadow: inset 1.5px 1.5px 3px var(--s-shadow-soft), 0 0 0 2px rgba(var(--accent-rgb), 0.22);
+}
+
+.hv-check.on,
+input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch):checked,
+.toggle-label input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch):checked,
+.storm-checkbox:checked,
+.one-g-one-r-opt input[type="checkbox"]:checked,
+.snapshot-task-check:checked,
+.col-picker-item input[type="checkbox"]:checked,
+.rss-rule-feed-cb:checked,
+.file-row input[type="checkbox"]:checked,
+.file-row-ext input[type="checkbox"]:checked {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 8px -2px rgba(var(--accent-rgb), 0.65);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.4 8.3L6.6 11.4L12.7 4.7' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+}
+
+input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch):indeterminate,
+.storm-checkbox:indeterminate {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 8px -2px rgba(var(--accent-rgb), 0.65);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 8H12' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+}
+
+body.theme-day input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch):not(:checked):not(:indeterminate),
+body.theme-day .storm-checkbox:not(:checked):not(:indeterminate) {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.34);
+}
+
+/* 2. Canonical 34x19px Velvet Capsule Toggle Switches */
+.hv-switch,
+.storm-switch,
+input[type="checkbox"].hv-switch-input,
+input[type="checkbox"].storm-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 34px;
+  height: 19px;
+  min-width: 34px;
+  min-height: 19px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--bg);
+  background-image: none;
+  border: 1px solid var(--s-border-hi);
+  box-shadow: inset 2px 2px 4px var(--s-shadow-soft), inset -1px -1px 3px var(--s-hi);
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.hv-switch::after,
+.storm-switch::after,
+input[type="checkbox"].hv-switch-input::after,
+input[type="checkbox"].storm-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.17s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.hv-switch.on,
+.storm-switch:checked,
+input[type="checkbox"].hv-switch-input:checked,
+input[type="checkbox"].storm-switch:checked {
+  background: var(--accent);
+  background-image: none;
+  border-color: rgba(255, 255, 255, 0.30);
+  box-shadow: inset 1px 1px 3px rgba(0, 0, 0, 0.25), 0 0 10px -2px rgba(var(--accent-rgb), 0.55);
+}
+
+.hv-switch.on::after,
+.storm-switch:checked::after,
+input[type="checkbox"].hv-switch-input:checked::after,
+input[type="checkbox"].storm-switch:checked::after {
+  transform: translateX(15px);
+}
+
+body.theme-day .hv-switch:not(.on),
+body.theme-day .storm-switch:not(:checked) {
+  background: #cbd5e1;
+  border-color: rgba(15, 23, 42, 0.22);
+}
+
+/* 3. Canonical 16x16px Recessed Radio Buttons */
+.hv-radio,
+input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--s-border-hi);
+  background: var(--bg);
+  box-shadow: inset 1.5px 1.5px 3px var(--s-shadow-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  vertical-align: middle;
+  flex-shrink: 0;
+  transition: all 0.13s ease;
+}
+
+.hv-radio::after,
+input[type="radio"]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  transform: scale(0);
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.hv-radio.on,
+input[type="radio"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 8px -2px rgba(var(--accent-rgb), 0.65);
+}
+
+.hv-radio.on::after,
+input[type="radio"]:checked::after {
+  transform: scale(1);
+}
+
+body.theme-day input[type="radio"]:not(:checked) {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.34);
+}
+
+/* 4. Canonical Faceted Selects (30px Height, 1px Bevel, Accent Chevron) */
+select.hv-select,
+select:not(.hv-raw),
+.storm-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 28px 0 9px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background-color: var(--surface-solid);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.2L6 7.8L9.5 4.2Z' fill='%238b5cf6'/%3E%3C/svg%3E"),
+                    linear-gradient(160deg, var(--surface), var(--bg-2));
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 9px center, 0 0;
+  background-size: 10px 10px, 100% 100%;
+  border-style: solid;
+  border-width: var(--f-width, 1px);
+  border-top-color: var(--f-top);
+  border-left-color: var(--f-left);
+  border-right-color: var(--f-right);
+  border-bottom-color: var(--f-bot);
+  border-radius: 7px;
+  box-shadow:
+    inset 0 1px 0 var(--f-in-top),
+    inset 0 -1px 0 var(--f-in-bot),
+    0 0 0 1px var(--f-outer),
+    2px 3px 8px -2px var(--s-shadow-soft);
+  cursor: pointer;
+}
+
+select.hv-select option,
+select:not(.hv-raw) option,
+.storm-select option {
+  background: var(--surface-solid);
+  color: var(--text);
+}
+
+.storm-dd-trigger {
+  height: 30px;
+  min-height: 30px;
+  border-radius: 7px;
+}
+
+.tree-folder-prio {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.2L6 7.8L9.5 4.2Z' fill='%238b5cf6'/%3E%3C/svg%3E"),
+                    linear-gradient(160deg, var(--surface), var(--bg-2));
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 7px center, 0 0;
+  background-size: 9px 9px, 100% 100%;
+  padding-right: 24px;
+}
+
+/* 5. Recessed Inputs, Textareas & Bold Field Labels */
+.storm-input,
+.search-input,
+.storm-textarea,
+.add-magnet-textarea,
+.snapshot-remap-input,
+.vfile-rename-input {
+  background: var(--bg);
+  border-style: solid;
+  border-width: var(--f-width, 1px);
+  border-top-color: var(--f-bot);
+  border-left-color: var(--f-right);
+  border-right-color: var(--f-left);
+  border-bottom-color: var(--f-top);
+  border-radius: 7px;
+  box-shadow:
+    inset 2.5px 2.5px 6px var(--s-shadow-soft),
+    inset -1.5px -1.5px 4px var(--s-hi),
+    0 0 0 1px var(--f-outer);
+}
+
+body.theme-day .storm-input,
+body.theme-day .search-input,
+body.theme-day .storm-textarea,
+body.theme-day .add-magnet-textarea,
+body.theme-day .snapshot-remap-input,
+body.theme-day .vfile-rename-input {
+  background: #ffffff;
+}
+
+.add-v2-label,
+.torrent-meta-lbl,
+.add-info-key {
+  font-weight: 700;
+}
+
+/* 6. Canonical 16x16px White-Thumb Range Sliders */
+.hv-slider,
+input[type="range"] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, var(--s-btn-top), var(--accent)) 0 0 / var(--range-pct, var(--slider-pct, 50%)) 100% no-repeat,
+    var(--bg);
+  border: 1px solid var(--s-border-hi);
+  box-shadow: inset 1.5px 1.5px 3px var(--s-shadow-soft);
+  outline: none;
+  cursor: pointer;
+}
+
+.hv-slider::-webkit-slider-thumb,
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1.5px 5px var(--s-shadow), 0 0 8px -1px rgba(var(--accent-rgb), 0.65);
+  cursor: pointer;
+}
+
+.hv-slider::-moz-range-thumb,
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1.5px 5px var(--s-shadow), 0 0 8px -1px rgba(var(--accent-rgb), 0.65);
+  cursor: pointer;
+}
+
+body.theme-day input[type="range"] {
+  background:
+    linear-gradient(90deg, var(--s-btn-top), var(--accent)) 0 0 / var(--range-pct, var(--slider-pct, 50%)) 100% no-repeat,
+    #dce4f2;
+}
+
+/* 7. Progress Bars, Meters & Chart Card Bevels */
+progress:not(.hv-raw),
+meter:not(.hv-raw) {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--s-border-hi);
+  box-shadow: inset 1.5px 1.5px 4px var(--s-shadow-soft);
+  overflow: hidden;
+}
+
+progress:not(.hv-raw)::-webkit-progress-bar {
+  background: var(--bg);
+  border-radius: 999px;
+}
+
+progress:not(.hv-raw)::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--s-btn-top), var(--accent));
+  border-radius: 999px;
+}
+
+.progress-track,
+.file-progress-track,
+.tbl-prog-track {
+  border: 1px solid var(--s-border-hi);
+  box-shadow: inset 1.5px 1.5px 4px var(--s-shadow-soft);
+}
+
+.speed-chart-card,
+.drawer-graph-wrap {
+  border-style: solid;
+  border-width: var(--f-width, 1px);
+  border-top-color: var(--f-top);
+  border-left-color: var(--f-left);
+  border-right-color: var(--f-right);
+  border-bottom-color: var(--f-bot);
+  box-shadow: 0 0 0 1px var(--f-outer), 2px 3px 8px -2px var(--s-shadow-soft);
+}
+
+/* 8. Canonical Data Tables: Always-Visible V+H Dividers + Strictly Centered Bold Headers */
+table:not(.hv-plain) {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+table:not(.hv-plain) thead th,
+table:not(.hv-plain) th,
+table:not(.hv-plain) th.num,
+.sub-table th,
+.sub-table th.num {
+  text-align: center;
+  vertical-align: middle;
+  font-weight: 700;
+  color: var(--label, var(--text));
+  background: var(--table-head-bg);
+  border-bottom: 1.5px solid var(--table-border-strong);
+  border-right: 1px solid var(--table-border);
+}
+
+table:not(.hv-plain) th:last-child,
+.sub-table th:last-child {
+  border-right: none;
+}
+
+table:not(.hv-plain) td,
+.sub-table td {
+  border-bottom: 1px solid var(--table-border);
+  border-right: 1px solid var(--table-border);
+}
+
+table:not(.hv-plain) td:last-child,
+.sub-table td:last-child {
+  border-right: none;
+}
+
+.torrent-table-wrap {
+  border-radius: 7px;
+}
+
+.vfile-head > span,
+.vfile-head > div {
+  text-align: center;
+  justify-content: center;
+  font-weight: 700;
+  border-right: 1px solid var(--table-border);
+}
+
+.vfile-head > :last-child {
+  border-right: none;
+}
+
+/* About links multi-color icons */
+.about-head-actions .btn-3d svg {
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 

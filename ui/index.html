@@ -1051,14 +1051,10 @@
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
         <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Свернуть или развернуть боковую панель" aria-label="Toggle sidebar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-          </svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><path d="M9 4v16" stroke="var(--ico-indigo)"/><rect x="4" y="5" width="4.5" height="14" rx="1" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="none"/></svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 3.0.4</span>
+        <span class="title-text" id="titleText">STORM TORRENT 3.0.5</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1072,46 +1068,28 @@
         <div class="runtime-badges-bar" id="runtimeBadgesBar"></div>
 
         <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 19V5"/>
-            <path d="M5 12l7-7 7 7"/>
-          </svg>
-          <span id="updatePillText">3.0.4</span>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 16V8" stroke="var(--ico-lime)"/><path d="M8.5 11.5L12 8l3.5 3.5" stroke="var(--ico-lime)"/></svg>
+          <span id="updatePillText">3.0.5</span>
         </button>
 
         <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" data-i18n-title="speed_limit_toggle" data-i18n-aria="speed_limit_toggle" title="Alternative Speed Limits" aria-label="Alternative Speed Limits">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 14l4-4"/>
-            <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
-          </svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.34 19a10 10 0 1 1 17.32 0Z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M12 14l4.2-4.2" stroke="var(--ico-orange)"/><circle cx="12" cy="14" r="1.6" fill="var(--ico-orange)" stroke="var(--ico-orange)"/></svg>
         </button>
 
         <button class="tb-icon-btn" id="btnCompact" type="button" data-i18n-title="compact_mode" data-i18n-aria="compact_mode" title="Compact Mode" aria-label="Compact Mode">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="3"/>
-            <path d="M9 3v18"/>
-          </svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.20"/><rect x="6.5" y="7" width="11" height="4" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.26"/><rect x="6.5" y="13.5" width="11" height="3.5" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/></svg>
         </button>
 
         <button class="tb-icon-btn" id="btnToggleMiniWidget" type="button" data-i18n-title="mini_widget" data-i18n-aria="mini_widget" title="Mini Widget" aria-label="Mini Widget">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="16" rx="2.5"/>
-            <rect x="11" y="10" width="7" height="6" rx="1.2"/>
-          </svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.20"/><rect x="11" y="10.5" width="7.5" height="6.5" rx="1.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.28"/></svg>
         </button>
 
         <button class="tb-icon-btn" id="btnOpenGuide" type="button" data-i18n-title="tip_guide" title="User Guide" aria-label="User Guide">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-          </svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.22"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="var(--ico-emerald)"/><line x1="9" y1="7.5" x2="16" y2="7.5" stroke="var(--ico-emerald)"/><line x1="9" y1="11.5" x2="14.5" y2="11.5" stroke="var(--ico-cyan)"/></svg>
         </button>
 
         <button class="tb-icon-btn" id="btnSettings" type="button" data-i18n-title="tip_settings" data-i18n-aria="tip_settings" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
         </button>
 
         <div class="win-controls">
@@ -1152,61 +1130,37 @@
         <div class="sidebar-section-head" data-i18n="sidebar_filters">ФИЛЬТРЫ</div>
         <nav class="nav-group" id="statusFilterNav" aria-label="Torrent filters">
           <button class="nav-pill active" data-filter="all" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="4" rx="1"/>
-              <rect x="3" y="10" width="18" height="4" rx="1"/>
-              <rect x="3" y="16" width="18" height="4" rx="1"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1.2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/><rect x="3" y="10" width="18" height="4" rx="1.2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/><rect x="3" y="16" width="18" height="4" rx="1.2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/></svg>
             <span data-i18n="nav_all">Все торренты</span>
             <span class="nav-badge" id="badgeAll">0</span>
           </button>
           <button class="nav-pill" data-filter="downloading" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12"/>
-              <path d="M7 10l5 5 5-5"/>
-              <path d="M5 21h14"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-sky)"/><path d="M7 10l5 5 5-5H7z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><path d="M5 20h14" stroke="var(--ico-cyan)"/></svg>
             <span data-i18n="nav_downloading">Загружаются</span>
             <span class="nav-badge" id="badgeDownloading">0</span>
           </button>
           <button class="nav-pill" data-filter="seeding" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 19V7"/>
-              <path d="M7 12l5-5 5 5"/>
-              <path d="M5 3h14"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9" stroke="var(--ico-emerald)"/><path d="M7 14l5-5 5 5H7z" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><path d="M5 4h14" stroke="var(--ico-teal)"/></svg>
             <span data-i18n="nav_seeding">Раздаются</span>
             <span class="nav-badge" id="badgeSeeding">0</span>
           </button>
           <button class="nav-pill" data-filter="completed" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="M8.5 12.5l2.5 2.5 4.5-5"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M8.2 12.4l2.7 2.7 5-5.4" stroke="var(--ico-lime)"/></svg>
             <span data-i18n="nav_completed">Завершённые</span>
             <span class="nav-badge" id="badgeCompleted">0</span>
           </button>
           <button class="nav-pill" data-filter="paused" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="5" width="4" height="14" rx="1"/>
-              <rect x="14" y="5" width="4" height="14" rx="1"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
             <span data-i18n="nav_paused">На паузе</span>
             <span class="nav-badge" id="badgePaused">0</span>
           </button>
           <button class="nav-pill" data-filter="active" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><polyline points="6.5 12 9.5 12 11 8.5 13 15.5 14.5 12 17.5 12" stroke="var(--ico-amber)"/></svg>
             <span data-i18n="nav_active">Активные</span>
             <span class="nav-badge" id="badgeActive">0</span>
           </button>
           <button class="nav-pill" data-filter="error" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="M12 8v5"/>
-              <circle cx="12" cy="16.5" r="0.6" fill="currentColor"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M12 8v5" stroke="var(--ico-amber)"/><circle cx="12" cy="16.4" r="0.9" fill="var(--ico-amber)" stroke="var(--ico-amber)"/></svg>
             <span data-i18n="nav_errors">С ошибками</span>
             <span class="nav-badge" id="badgeError">0</span>
           </button>
@@ -1217,15 +1171,10 @@
           <span class="sidebar-section-head" data-i18n="sidebar_categories">КАТЕГОРИИ</span>
           <div class="toolbar-group" style="gap:4px;">
             <button class="btn-icon-sm" id="btnPresetCategories" type="button" title="Создать домашние категории">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 10.5L12 3l9 7.5"/>
-                <path d="M5 10v10h14V10"/>
-              </svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5V20h14v-9.5L12 4.5 5 10.5z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M3 11L12 3.5 21 11" stroke="var(--ico-orange)"/><path d="M9.5 20v-5.5h5V20" stroke="var(--ico-orange)"/></svg>
             </button>
             <button class="btn-icon-sm" id="btnCreateCategory" type="button" title="Create Category">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M8 3v10M3 8h10"/>
-              </svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>
             </button>
           </div>
         </div>
@@ -1235,9 +1184,7 @@
         <div class="sidebar-section-row">
           <span class="sidebar-section-head" id="lblSidebarTags">ТЕГИ</span>
           <button class="btn-icon-sm" id="btnCreateTag" type="button" title="Add Tag">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M8 3v10M3 8h10"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><path d="M7.5 5.5v4M5.5 7.5h4" stroke="var(--ico-violet)"/></svg>
           </button>
         </div>
         <div class="sidebar-new-tag-row hidden" id="sidebarNewTagRow">
@@ -1297,39 +1244,26 @@
                 <span data-i18n="add_torrent">Добавить торрент</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarAddMagnet" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" stroke="var(--ico-pink)"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke="var(--ico-rose)"/><circle cx="12" cy="12" r="2.2" fill="var(--ico-pink)" fill-opacity="0.24" stroke="none"/></svg>
                 <span data-i18n="add_magnet">Добавить Magnet</span>
               </button>
 
               <span class="toolbar-divider"></span>
 
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarStart" type="button" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="6 4 20 12 6 20 6 4"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><line x1="6.5" y1="4.5" x2="6.5" y2="19.5" stroke="var(--ico-teal)"/></svg>
                 <span id="lblToolbarStartAll" data-i18n="startAll">Запустить все</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarPause" type="button" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="6" y="4" width="4" height="16"/>
-                  <rect x="14" y="4" width="4" height="16"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
                 <span id="lblToolbarPauseAll" data-i18n="stopAll">Остановить все</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarForceStart" type="button" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="4 5.5 12 12 4 18.5 4 5.5" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/><polygon points="12.5 5.5 20.5 12 12.5 18.5 12.5 5.5" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/></svg>
                 <span id="lblToolbarForceStartAll" data-i18n="forceStartAll">Запустить принудительно все</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnToolbarRecheck" type="button" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-                  <polyline points="21 3 21 9 15 9"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6.2c0 4.6-3.1 8.5-7.5 9.8-4.4-1.3-7.5-5.2-7.5-9.8V5.5l7.5-3z" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><path d="M8.8 12.2l2.3 2.3 4.3-4.6" stroke="var(--ico-sky)"/></svg>
                 <span id="lblToolbarRecheckAll" data-i18n="recheckAll">Перехешировать все</span>
               </button>
               <button class="btn-3d btn-danger btn-sm" id="btnToolbarDelete" type="button" disabled>
@@ -1344,50 +1278,29 @@
               <span class="toolbar-divider"></span>
 
               <button class="btn-3d btn-ghost btn-sm" id="btnOpenCreator" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                  <polyline points="14 2 14 8 20 8"/>
-                  <path d="M12 12v6M9 15h6"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5L20 7v10l-8 4.5L4 17V7l8-4.5z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M4 7l8 4.5L20 7M12 11.5v10" stroke="var(--ico-indigo)"/><path d="M16.5 15v5M14 17.5h5" stroke="var(--ico-emerald)"/></svg>
                 <span id="lblBtnOpenCreator">Создать торрент</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnOpenRss" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 11a9 9 0 0 1 9 9"/>
-                  <path d="M4 4a16 16 0 0 1 16 16"/>
-                  <circle cx="5" cy="19" r="1.5"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9" stroke="var(--ico-orange)"/><path d="M4 4a16 16 0 0 1 16 16" stroke="var(--ico-amber)"/><circle cx="5.5" cy="18.5" r="2.2" stroke="var(--ico-orange)" fill="var(--ico-amber)" fill-opacity="0.26"/></svg>
                 <span id="lblBtnOpenRss">RSS</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnOpenStats" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="18" y1="20" x2="18" y2="10"/>
-                  <line x1="12" y1="20" x2="12" y2="4"/>
-                  <line x1="6" y1="20" x2="6" y2="14"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>
                 <span id="lblBtnOpenStats">Статистика</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnTaskSnapshots" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v12"/>
-                  <path d="M7 10l5 5 5-5"/>
-                  <rect x="3" y="17" width="18" height="4" rx="1"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5a2 2 0 0 1 2-2h2.2l1.4-2h4.8l1.4 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9z" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.22"/><circle cx="12" cy="13" r="3.2" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
                 <span data-i18n="snap_toolbar_btn">Снимки задач</span>
               </button>
             </div>
 
             <div class="toolbar-group">
               <div class="search-box">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="11" cy="11" r="8"/>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4" stroke="var(--ico-cyan)"/></svg>
                 <input class="search-input" id="searchInput" type="text" placeholder="Поиск торрентов по имени или тегу..."/>
                 <button class="search-clear hidden" id="btnClearSearch" type="button" title="Clear">
-                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <path d="M4 4l8 8M12 4l-8 8"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
                 </button>
               </div>
 
@@ -1402,36 +1315,23 @@
               </select>
 
               <button class="btn-icon-sm" id="btnSortDir" type="button" data-i18n-title="sort_label" title="Sort">
-                <svg id="sortDirIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 5v14M5 12l7 7 7-7"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" id="sortDirIcon"><path d="M5 7h7M5 12h5M5 17h3" stroke="var(--ico-indigo)"/><path d="M16 5v14M12.5 15.5L16 19l3.5-3.5" stroke="var(--ico-sky)"/></svg>
               </button>
 
               <div class="view-toggle">
                 <button class="view-btn active" id="btnViewCards" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="7" height="7" rx="1"/>
-                    <rect x="14" y="3" width="7" height="7" rx="1"/>
-                    <rect x="3" y="14" width="7" height="7" rx="1"/>
-                    <rect x="14" y="14" width="7" height="7" rx="1"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/></svg>
                   <span data-i18n="view_cards">Карточки</span>
                 </button>
                 <button class="view-btn" id="btnViewTable" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="16" rx="2"/>
-                    <path d="M3 10h18M9 4v16"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.20"/><rect x="3" y="4" width="18" height="5.5" rx="1.5" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/><path d="M9 9.5V20M15 9.5V20M3 14.5h18" stroke="var(--ico-teal)"/></svg>
                   <span data-i18n="view_table">Таблица</span>
                 </button>
               </div>
 
               <div class="col-picker-wrap hidden" id="tableColumnsWrap">
                 <button class="btn-3d btn-ghost btn-sm" id="btnTableColumns" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="16" rx="2"/>
-                    <path d="M9 4v16M15 4v16"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.20"/><path d="M9 4v16M15 4v16" stroke="var(--ico-teal)"/></svg>
                   <span id="lblTableColumnsBtn">Колонки</span>
                 </button>
                 <div class="col-picker-popover hidden" id="colPickerPopover">
@@ -1444,9 +1344,7 @@
               </div>
 
               <button class="btn-3d btn-ghost btn-sm" id="btnToggleGraph" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4.5-6 4 3.5L16 7l5 4" stroke="var(--ico-emerald)"/><circle cx="16" cy="7" r="2" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
                 <span id="lblToggleGraphBtn" data-i18n="toggleGraphBtn">График</span>
               </button>
             </div>
@@ -1456,11 +1354,7 @@
           <section class="stats-grid">
             <div class="stat-card kpi-card" id="kpiCardDl">
               <div class="stat-icon dl">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 4v12"/>
-                  <path d="M7 11l5 5 5-5"/>
-                  <path d="M5 20h14"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-sky)"/><path d="M7 10l5 5 5-5H7z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><path d="M5 20h14" stroke="var(--ico-cyan)"/></svg>
               </div>
               <div class="stat-body">
                 <div class="stat-label" data-i18n="kpi_download_speed">Скорость загрузки</div>
@@ -1471,11 +1365,7 @@
 
             <div class="stat-card kpi-card" id="kpiCardUl">
               <div class="stat-icon ul">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 20V8"/>
-                  <path d="M7 13l5-5 5 5"/>
-                  <path d="M5 4h14"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9" stroke="var(--ico-emerald)"/><path d="M7 14l5-5 5 5H7z" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><path d="M5 4h14" stroke="var(--ico-teal)"/></svg>
               </div>
               <div class="stat-body">
                 <div class="stat-label" data-i18n="kpi_upload_speed">Скорость отдачи</div>
@@ -1486,9 +1376,7 @@
 
             <div class="stat-card kpi-card" id="kpiCardActive">
               <div class="stat-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><polyline points="6.5 12 9.5 12 11 8.5 13 15.5 14.5 12 17.5 12" stroke="var(--ico-amber)"/></svg>
               </div>
               <div class="stat-body">
                 <div class="stat-label" data-i18n="kpi_active_torrents">Активные раздачи</div>
@@ -1499,11 +1387,7 @@
 
             <div class="stat-card kpi-card" id="kpiCardTraffic">
               <div class="stat-icon ratio">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <polyline points="7 10 12 15 17 10"/>
-                  <line x1="12" y1="15" x2="12" y2="3"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.20"/><path d="M8.5 7v10M6 14.5L8.5 17 11 14.5" stroke="var(--ico-sky)"/><path d="M15.5 17V7M13 9.5L15.5 7 18 9.5" stroke="var(--ico-emerald)"/></svg>
               </div>
               <div class="stat-body">
                 <div class="stat-label" id="lblKpiTraffic">Трафик сессии</div>
@@ -1537,9 +1421,7 @@
                     <strong id="chartUlLive">0 Б/с</strong>
                   </span>
                   <button class="btn-icon-sm" id="btnCollapseChart" type="button" data-i18n-title="toggleGraphBtn" title="Graph">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M4 10l4-4 4 4"/>
-                    </svg>
+                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" stroke="var(--ico-indigo)"/></svg>
                   </button>
                 </div>
               </div>
@@ -1578,11 +1460,7 @@
             </div>
             <div class="empty-state home-empty-card hidden" id="emptyState">
               <div class="empty-state-icon">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <polyline points="7 10 12 15 17 10"/>
-                  <line x1="12" y1="15" x2="12" y2="3"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="28" height="28"><path d="M6.5 19h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.4 9.5 4.2 4.2 0 0 0 6.5 19z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5" stroke="var(--ico-sky)"/></svg>
               </div>
               <div class="home-empty-greeting" id="emptyTitle" data-i18n="home_welcome_title">Добро пожаловать домой в STORM TORRENT</div>
               <div class="empty-state-desc" id="emptyDesc" data-i18n="home_welcome_sub">Перетащите файл .torrent сюда, вставьте Magnet-ссылку из буфера или выберите быстрое действие ниже.</div>
@@ -1595,25 +1473,17 @@
                   <span data-i18n="add_torrent">Добавить торрент</span>
                 </button>
                 <button class="btn-3d btn-ghost btn-sm" id="btnEmptyAddMagnet" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" stroke="var(--ico-pink)"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke="var(--ico-rose)"/><circle cx="12" cy="12" r="2.2" fill="var(--ico-pink)" fill-opacity="0.24" stroke="none"/></svg>
                   <span data-i18n="add_magnet">Добавить Magnet</span>
                 </button>
               </div>
               <div class="home-quick-links" id="homeQuickLinks">
                 <button class="home-quick-link" id="btnQuickOpenDownloads" type="button">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
                   <span data-i18n="quick_open_downloads">Папка загрузок</span>
                 </button>
                 <button class="home-quick-link" id="btnQuickPhoneQr" type="button">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="5" y="2" width="14" height="20" rx="2"/>
-                    <line x1="12" y1="18" x2="12.01" y2="18"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><rect x="5" y="2" width="14" height="20" rx="2.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.22"/><line x1="12" y1="18" x2="12.01" y2="18" stroke="var(--ico-amber)"/><line x1="9" y1="5.5" x2="15" y2="5.5" stroke="var(--ico-amber)"/></svg>
                   <span data-i18n="quick_phone_qr">Подключить телефон по QR</span>
                 </button>
               </div>
@@ -1644,9 +1514,7 @@
             <div class="toolbar-group">
               <span class="pill-tag hidden" id="detailSelectedTitle"></span>
               <button class="btn-icon-sm" id="btnToggleDrawer" type="button" data-i18n-title="tab_general" title="Details">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 6l4 4 4-4"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" stroke="var(--ico-indigo)"/></svg>
               </button>
             </div>
           </div>
@@ -1675,16 +1543,11 @@
                 <div class="detail-actions-bar">
                   <div class="detail-actions-group">
                     <button class="btn-3d btn-ghost btn-sm" id="btnDetailOpenFolder" type="button">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                      </svg>
+                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
                       <span data-i18n="open_folder">Открыть папку</span>
                     </button>
                     <button class="btn-3d btn-ghost btn-sm" id="btnDetailCopyMagnet" type="button">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="9" y="9" width="13" height="13" rx="2"/>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                      </svg>
+                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-sky)"/></svg>
                       <span data-i18n="copy_magnet">Копировать Magnet</span>
                     </button>
                     <label class="toggle-label">
@@ -1732,10 +1595,7 @@
             <div class="details-pane" id="paneTrackers">
               <div class="detail-subbar tracker-toolbar">
                 <button class="btn-3d btn-ghost btn-sm" id="btnReannounce" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-                    <path d="M3 3v5h5"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.26"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4" stroke="var(--ico-teal)"/><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2" stroke="var(--ico-cyan)"/></svg>
                   <span id="lblReannounce">Переанонс</span>
                 </button>
                 <button class="btn-3d btn-primary btn-sm" id="btnAddTrackersDialog" type="button">
@@ -1745,16 +1605,11 @@
                   <span id="lblAddTrackersDialog">Добавить трекеры</span>
                 </button>
                 <button class="btn-3d btn-emerald btn-sm" id="btnBoostTrackers" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
                   <span id="lblBoostTrackers">Ускорить публичными трекерами</span>
                 </button>
                 <button class="btn-3d btn-ghost btn-sm" id="btnRefreshTrackerList" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-                    <polyline points="21 3 21 9 15 9"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.4 6.36" stroke="var(--ico-sky)"/><path d="M3 12a9 9 0 0 1 15.4-6.36" stroke="var(--ico-indigo)"/><polyline points="21 4 21 9 16 9" stroke="var(--ico-indigo)"/><polyline points="3 20 3 15 8 15" stroke="var(--ico-sky)"/></svg>
                   <span id="lblRefreshTrackerList">Обновить список трекеров</span>
                 </button>
                 <input class="storm-input" id="inpAddTracker" type="text" placeholder="udp://tracker.opentrackr.org:1337/announce"/>
@@ -1846,7 +1701,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.4</span>
+        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.5</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">LIVE</span>
       </div>
@@ -1862,7 +1717,7 @@
     <button class="btn-3d btn-ghost btn-sm" id="btnBulkPause" type="button" data-i18n="pause_torrent">Пауза</button>
     <button class="btn-3d btn-danger btn-sm" id="btnBulkDelete" type="button" data-i18n="remove_torrent">Удалить</button>
     <button class="btn-icon-sm" id="btnBulkClear" type="button" data-i18n-title="addClearSelection" title="Clear selection">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
     </button>
   </div>
 
@@ -1872,7 +1727,7 @@
     <span class="clipboard-banner-uri mono" id="clipboardMagnetUri"></span>
     <button class="btn-3d btn-primary btn-sm" id="btnClipboardAddMagnet" type="button" data-i18n="add_magnet">Добавить Magnet</button>
     <button class="btn-icon-sm" id="btnClipboardDismiss" type="button" data-i18n-title="close_btn" title="Close">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
     </button>
   </div>
 
@@ -1886,11 +1741,7 @@
   <div class="drop-overlay hidden" id="dropOverlay">
     <div class="drop-overlay-card">
       <div class="drop-overlay-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <polyline points="17 8 12 3 7 8"/>
-          <line x1="12" y1="3" x2="12" y2="15"/>
-        </svg>
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-violet)"/><rect x="4" y="15" width="16" height="5" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.22" stroke="none"/><polyline points="7 9 12 14 17 9" stroke="var(--ico-cyan)"/><line x1="12" y1="3" x2="12" y2="14" stroke="var(--ico-emerald)"/></svg>
       </div>
       <div class="drop-overlay-title" data-i18n="drop_title">Перетащите файлы торрентов сюда</div>
       <div class="drop-overlay-sub" data-i18n="drop_subtitle">Поддерживаются файлы .torrent и списки Magnet-ссылок</div>
@@ -1900,75 +1751,75 @@
   <!-- Context Menu -->
   <div class="context-menu hidden" id="contextMenu">
     <button class="context-item" data-ctx="start" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><line x1="6.5" y1="4.5" x2="6.5" y2="19.5" stroke="var(--ico-teal)"/></svg>
       <span data-i18n="ctx_start">Запустить</span>
     </button>
     <button class="context-item" data-ctx="pause" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
       <span data-i18n="ctx_pause">Поставить на паузу</span>
     </button>
     <button class="context-item" data-ctx="force_start" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="4 5.5 12 12 4 18.5 4 5.5" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/><polygon points="12.5 5.5 20.5 12 12.5 18.5 12.5 5.5" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/></svg>
       <span data-i18n="ctx_force_start">Запустить принудительно</span>
     </button>
     <div class="context-divider"></div>
     <button class="context-item" data-ctx="open_folder" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
       <span data-i18n="ctx_open_folder">Открыть папку загрузки</span>
     </button>
     <button class="context-item" data-ctx="copy_magnet" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-sky)"/></svg>
       <span data-i18n="ctx_copy_magnet">Копировать Magnet-ссылку</span>
     </button>
     <button class="context-item" data-ctx="copy_hash" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9" stroke="var(--ico-cyan)"/><line x1="4" y1="15" x2="20" y2="15" stroke="var(--ico-cyan)"/><line x1="10" y1="3" x2="8" y2="21" stroke="var(--ico-indigo)"/><line x1="16" y1="3" x2="14" y2="21" stroke="var(--ico-indigo)"/></svg>
       <span id="ctxCopyHash">Копировать хеш</span>
     </button>
     <div class="context-divider"></div>
     <button class="context-item" data-ctx="rename" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
       <span id="ctxRename">Переименовать</span>
     </button>
     <button class="context-item" data-ctx="move_location" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14l3-3 3 3"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.22"/><path d="M12 17v-6M9.5 13.5L12 11l2.5 2.5" stroke="var(--ico-cyan)"/></svg>
       <span data-i18n="ctx_move_storage">Переместить файлы</span>
     </button>
     <button class="context-item" data-ctx="set_category" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="7" r="1.5" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.26"/><circle cx="5" cy="12" r="1.5" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.26"/><circle cx="5" cy="17" r="1.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.26"/><path d="M9.5 7H20M9.5 12H20M9.5 17H16" stroke="var(--ico-violet)"/></svg>
       <span id="ctxSetCategory">Изменить категорию</span>
     </button>
     <button class="context-item" data-ctx="add_tag" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><circle cx="7.5" cy="7.5" r="1.4" stroke="var(--ico-rose)" fill="var(--ico-rose)"/></svg>
       <span id="ctxAddTag">Добавить тег</span>
     </button>
     <div class="context-divider"></div>
     <button class="context-item" data-ctx="queue_top" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V7"/><path d="M7 12l5-5 5 5"/><path d="M5 4h14"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14" stroke="var(--ico-lime)"/><path d="M12 20V8M7.5 12.5L12 8l4.5 4.5" stroke="var(--ico-emerald)"/></svg>
       <span id="ctxQueueTop">В начало очереди</span>
     </button>
     <button class="context-item" data-ctx="queue_up" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5"/><path d="M7 10l5-5 5 5"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5" stroke="var(--ico-sky)"/><path d="M7 10l5-5 5 5" stroke="var(--ico-cyan)"/></svg>
       <span id="ctxQueueUp">Поднять в очереди</span>
     </button>
     <button class="context-item" data-ctx="queue_down" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M7 14l5 5 5-5"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14" stroke="var(--ico-amber)"/><path d="M7 14l5 5 5-5" stroke="var(--ico-orange)"/></svg>
       <span id="ctxQueueDown">Опустить в очереди</span>
     </button>
     <button class="context-item" data-ctx="queue_bottom" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v12"/><path d="M7 12l5 5 5-5"/><path d="M5 20h14"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20h14" stroke="var(--ico-violet)"/><path d="M12 4v12M7.5 11.5L12 16l4.5-4.5" stroke="var(--ico-indigo)"/></svg>
       <span id="ctxQueueBottom">В конец очереди</span>
     </button>
     <div class="context-divider"></div>
     <button class="context-item" data-ctx="boost_trackers" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" stroke="var(--ico-lime)" fill="var(--ico-lime)" fill-opacity="0.24"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" stroke="var(--ico-teal)"/></svg>
       <span id="ctxBoostTrackers">Ускорить трекерами</span>
     </button>
     <button class="context-item" data-ctx="recheck" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6.2c0 4.6-3.1 8.5-7.5 9.8-4.4-1.3-7.5-5.2-7.5-9.8V5.5l7.5-3z" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><path d="M8.8 12.2l2.3 2.3 4.3-4.6" stroke="var(--ico-sky)"/></svg>
       <span data-i18n="ctx_recheck">Проверить целостность</span>
     </button>
     <button class="context-item danger" data-ctx="delete" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>
       <span data-i18n="ctx_remove">Удалить из списка</span>
     </button>
   </div>
@@ -1979,15 +1830,13 @@
       <div class="modal-head add-v2-head">
         <div class="add-v2-title-wrap">
           <span class="add-v2-title-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
-            </svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-indigo)"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5" stroke="var(--ico-cyan)"/></svg>
           </span>
           <h3 class="modal-title" id="addModalTitle" data-i18n="add_modal_title">Добавить торрент</h3>
         </div>
         <div class="add-v2-head-actions">
           <button class="btn-icon-sm" id="btnResetAddModalSize" type="button" data-i18n-title="reset_modal_size" title="Сбросить размер окна" aria-label="Reset window size">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 1 1.4 3.5"/><path d="M3 4.5V8h3.5"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><path d="M9 12a3 3 0 1 1 .9 2.1M9 9.5V12h2.5" stroke="var(--ico-indigo)"/></svg>
           </button>
         </div>
       </div>
@@ -2026,9 +1875,7 @@
               <div class="add-path-preview-label" data-i18n="final_path_label">Итоговый путь</div>
               <div class="add-path-preview-value" id="addFinalPathPreview">-</div>
               <div class="add-recheck-hint emerald">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px;">
-                  <path d="M3 8.5l3 3 7-7"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13" style="flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M8.5 12.5l2.5 2.5 4.8-5.2" stroke="var(--ico-lime)"/></svg>
                 <span data-i18n="auto_recheck_hint">Автоматическая сверка имеющихся файлов и докачка</span>
               </div>
             </div>
@@ -2058,7 +1905,7 @@
               <div class="category-row-inline">
                 <select class="storm-select" id="addCategory"></select>
                 <button class="btn-3d btn-ghost btn-add-cat" id="btnAddInlineCat" type="button" title="Создать категорию">
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>
                 </button>
               </div>
               <label class="toggle-label" style="margin-top:4px;font-size:12px;">
@@ -2273,7 +2120,7 @@
                 <div class="storm-dd inline" id="addDatDropdown" style="width:auto;min-width:0;">
                   <button class="btn-3d btn-ghost btn-sm" id="btnRomDatMenu" type="button" aria-haspopup="menu" aria-expanded="false">
                     <span data-i18n="rom_dat_btn">DAT</span>
-                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:3px;"><path d="M4 6l4 4 4-4"/></svg>
+                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12" style="margin-left:3px;"><path d="M6 9l6 6 6-6" stroke="var(--ico-sky)"/></svg>
                   </button>
                   <div class="storm-dd-menu hidden" id="addDatMenu" role="menu" style="min-width:190px;">
                     <button class="storm-dd-item" id="btnRomDatImport" type="button" role="menuitem">
@@ -2335,17 +2182,15 @@
               <div class="vfile-root-row vfile-root" id="vfileRootRow">
                 <div class="vfile-root-main">
                   <input class="storm-checkbox" type="checkbox" id="chkVFileMaster" checked/>
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--accent);">
-                    <path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/>
-                  </svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" style="flex-shrink:0;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
                   <span class="vfile-root-name" id="vfileRootName">-</span>
                   <input class="vfile-rename-input vfile-root-rename-input hidden" id="vfileRootRenameInput" type="text"/>
                   <div class="vfile-root-actions">
                     <button class="vfile-root-rename-btn" id="vfileRootRenameBtn" type="button" title="Переименовать папку">
-                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>
+                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
                     </button>
                     <button class="vfile-add-folder-btn" id="vfileRootAddFolderBtn" type="button" title="Создать подпапку">
-                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V3.5z"/><path d="M8 6.5v4M6 8.5h4"/></svg>
+                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>
                     </button>
                   </div>
                 </div>
@@ -2379,34 +2224,34 @@
     <div class="modal-card modal-xl modal-settings">
       <div class="modal-head">
         <h3 class="modal-title modal-title-ico">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.24"/><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.40" stroke="var(--ico-cyan)"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
           <span data-i18n="settings_title">Настройки STORM TORRENT</span>
         </h3>
       </div>
 
       <div class="settings-tabs modal-tabs" id="settingsTabs">
         <button class="settings-tab active" data-stab="appearance" data-settings-tab="appearance" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2a5.5 5.5 0 0 0 5.56-5.5C22 6 17.5 2 12 2z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><circle cx="7.5" cy="10.5" r="1.2" fill="var(--ico-rose)" stroke="none"/><circle cx="11" cy="7.5" r="1.2" fill="var(--ico-amber)" stroke="none"/><circle cx="15.5" cy="8.5" r="1.2" fill="var(--ico-cyan)" stroke="none"/><circle cx="16.5" cy="12.5" r="1.2" fill="var(--ico-emerald)" stroke="none"/></svg>
           <span data-i18n="stab_appearance">Оформление</span>
         </button>
         <button class="settings-tab" data-stab="downloads" data-settings-tab="downloads" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-cyan)"/><polyline points="7 10 12 15 17 10" stroke="var(--ico-emerald)"/><line x1="12" y1="15" x2="12" y2="3" stroke="var(--ico-teal)"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-cyan)"/><rect x="4" y="15" width="16" height="5" rx="1.2" fill="var(--ico-teal)" fill-opacity="0.22" stroke="none"/><polyline points="7 10 12 15 17 10" stroke="var(--ico-teal)"/><line x1="12" y1="3" x2="12" y2="15" stroke="var(--ico-teal)"/></svg>
           <span data-i18n="stab_downloads">Загрузки</span>
         </button>
         <button class="settings-tab" data-stab="speed" data-settings-tab="speed" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="var(--ico-amber)" fill-opacity="0.22"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M13 6.5L8.5 13h4l-.8 5.5 4.8-6.5h-4l.5-5.5z" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
           <span data-i18n="stab_speed">Скорость и очередь</span>
         </button>
         <button class="settings-tab" data-stab="automation" data-settings-tab="automation" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-lime)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-lime)" fill-opacity="0.16"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-emerald)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-emerald)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-cyan)"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2" stroke="var(--ico-lime)" fill="var(--ico-lime)" fill-opacity="0.22"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-emerald)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-emerald)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-emerald)"/><circle cx="15.5" cy="15.5" r="2.2" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.26"/></svg>
           <span id="tabBtnAutomation">Автоматизация</span>
         </button>
         <button class="settings-tab" data-stab="network" data-settings-tab="network" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-indigo)" fill-opacity="0.18"/><path d="M2 12h20" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-cyan)"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.24"/><circle cx="5" cy="6" r="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><circle cx="19" cy="6" r="2" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><circle cx="12" cy="20" r="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M6.6 7.4L9.7 10M17.4 7.4L14.3 10M12 15v3" stroke="var(--ico-sky)"/></svg>
           <span data-i18n="stab_network">Сеть</span>
         </button>
         <button class="settings-tab" data-stab="mobile" data-settings-tab="mobile" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" fill="var(--ico-orange)" fill-opacity="0.18"/><line x1="12" y1="18" x2="12.01" y2="18" stroke="var(--ico-amber)" stroke-width="2.5"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.22"/><line x1="12" y1="18" x2="12.01" y2="18" stroke="var(--ico-amber)"/><line x1="9" y1="5.5" x2="15" y2="5.5" stroke="var(--ico-amber)"/></svg>
           <span data-i18n="stab_mobile">Мобильный доступ и веб</span>
         </button>
         <button class="settings-tab" data-stab="minerva" data-settings-tab="minerva" type="button">
@@ -2414,7 +2259,7 @@
           <span data-i18n="stab_minerva">STORM MINERVA</span>
         </button>
         <button class="settings-tab" data-stab="system" data-settings-tab="system" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4" stroke="var(--ico-sky)"/><line x1="10" y1="4" x2="3" y2="4" stroke="var(--ico-sky)"/><line x1="14" y1="2" x2="14" y2="6" stroke="var(--ico-sky)"/><line x1="21" y1="12" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="12" x2="3" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="10" x2="8" y2="14" stroke="var(--ico-amber)"/><line x1="21" y1="20" x2="16" y2="20" stroke="var(--ico-emerald)"/><line x1="12" y1="20" x2="3" y2="20" stroke="var(--ico-emerald)"/><line x1="16" y1="18" x2="16" y2="22" stroke="var(--ico-emerald)"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="5" x2="14" y2="5" stroke="var(--ico-sky)"/><line x1="10" y1="5" x2="3" y2="5" stroke="var(--ico-sky)"/><circle cx="12" cy="5" r="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><line x1="21" y1="12" x2="17" y2="12" stroke="var(--ico-violet)"/><line x1="13" y1="12" x2="3" y2="12" stroke="var(--ico-violet)"/><circle cx="15" cy="12" r="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/><line x1="21" y1="19" x2="10" y2="19" stroke="var(--ico-emerald)"/><line x1="6" y1="19" x2="3" y2="19" stroke="var(--ico-emerald)"/><circle cx="8" cy="19" r="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/></svg>
           <span data-i18n="stab_system">Система</span>
         </button>
         <button class="settings-tab" data-stab="about" data-settings-tab="about" type="button">
@@ -2512,7 +2357,7 @@
           <div class="settings-section-card">
             <div class="form-row">
               <label class="form-label settings-pane-label">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-pink)" fill-opacity="0.30" stroke="var(--ico-pink)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-cyan)" stroke-width="1.8"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.26"/></svg>
                 <span data-i18n="setting_accent">Акцентный цвет</span>
               </label>
               <div class="accent-dots" id="accentDots"></div>
@@ -2921,7 +2766,7 @@
               <button class="btn-3d btn-ghost btn-sm" id="btnClearScheduleGrid" type="button">Очистить</button>
             </div>
             <div class="schedule-grid-wrap">
-              <table class="schedule-grid-table" id="scheduleGridContainer"></table>
+              <table class="schedule-grid-table hv-plain" id="scheduleGridContainer"></table>
             </div>
           </div>
 
@@ -3233,7 +3078,7 @@
               <input class="storm-input" id="pcPairCodeValue" type="text" readonly value="------" style="font-family:var(--mono-family);font-size:18px;font-weight:800;letter-spacing:0.28em;text-align:center;max-width:190px;"/>
               <button class="btn-3d btn-primary btn-sm" id="btnGeneratePairCode" type="button" data-i18n="pc_pair_code_gen">Создать код</button>
               <button class="btn-3d btn-ghost btn-sm" id="btnCopyPairCode" type="button" aria-label="Copy">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><rect x="9" y="9" width="12" height="12" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-sky)"/></svg>
               </button>
             </div>
 
@@ -3292,10 +3137,7 @@
                 <span id="lblMinervaSendSettings">Отправить настройки в STORM MINERVA</span>
               </button>
               <button class="btn-3d btn-ghost" id="btnMinervaTest" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-                  <polyline points="22 4 12 14.01 9 11.01"/>
-                </svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><polyline points="8.5 12.2 11 14.7 16 9.5" stroke="var(--ico-emerald)"/></svg>
                 <span data-i18n="minerva_test_btn">Проверить соединение</span>
               </button>
               <button class="btn-3d btn-emerald" id="btnMinervaOpen" type="button">
@@ -3315,10 +3157,10 @@
           <div class="settings-section-card">
             <div class="settings-section-head">
               <span class="settings-section-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/><line x1="9" y1="1" x2="9" y2="4" stroke="var(--ico-cyan)"/><line x1="15" y1="1" x2="15" y2="4" stroke="var(--ico-cyan)"/><line x1="9" y1="20" x2="9" y2="23" stroke="var(--ico-cyan)"/><line x1="15" y1="20" x2="15" y2="23" stroke="var(--ico-cyan)"/><line x1="20" y1="9" x2="23" y2="9" stroke="var(--ico-cyan)"/><line x1="20" y1="14" x2="23" y2="14" stroke="var(--ico-cyan)"/><line x1="1" y1="9" x2="4" y2="9" stroke="var(--ico-cyan)"/><line x1="1" y1="14" x2="4" y2="14" stroke="var(--ico-cyan)"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="9" y="9" width="6" height="6" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.26"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.4</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.5</span>
             </div>
             <div class="settings-grid">
               <label class="toggle-label">
@@ -3340,11 +3182,11 @@
                 <span data-i18n="check_updates">Проверить обновления</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnOpenDataDir" type="button">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
                 <span data-i18n="open_data_folder">Открыть папку данных</span>
               </button>
               <button class="btn-3d btn-ghost btn-sm" id="btnResetSettings" type="button">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="var(--ico-rose)"/><polyline points="3 3 3 8 8 8" stroke="var(--ico-rose)"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="var(--ico-rose)"/><circle cx="12" cy="12" r="5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="none"/><polyline points="3 3 3 8 8 8" stroke="var(--ico-orange)"/></svg>
                 <span data-i18n="reset_settings_btn">Сбросить настройки</span>
               </button>
             </div>
@@ -3523,7 +3365,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="about-ver tabular" id="aboutVersion">3.0.4</div>
+              <div class="about-ver tabular" id="aboutVersion">3.0.5</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
@@ -3710,7 +3552,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.4"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.5"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -4109,7 +3951,7 @@
     <div class="modal-card modal-sm storm-upd-modal">
       <div class="storm-upd-head">
         <div class="storm-upd-icon-box err">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5v18z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="16 17 21 12 16 7" stroke="var(--ico-amber)"/><line x1="21" y1="12" x2="9" y2="12" stroke="var(--ico-amber)"/></svg>
         </div>
         <div class="storm-upd-title-col">
           <h3 data-i18n="exit_confirm_title">Exit STORM TORRENT?</h3>
@@ -4131,7 +3973,7 @@
     <div class="modal-card modal-sm storm-upd-modal">
       <div class="storm-upd-head">
         <div class="storm-upd-icon-box err">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="var(--ico-rose)"/><circle cx="12" cy="12" r="5" fill="var(--ico-rose)" fill-opacity="0.20" stroke="none"/><polyline points="3 3 3 8 8 8" stroke="var(--ico-orange)"/></svg>
         </div>
         <div class="storm-upd-title-col">
           <h3 data-i18n="reset_settings_btn">Сбросить настройки</h3>

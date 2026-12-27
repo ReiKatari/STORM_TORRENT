@@ -24,7 +24,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.4</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.5</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -77,18 +77,18 @@
       <div class="header-actions">
         <div class="speed-pill tabular" id="header-speed-pill">
           <span class="sp-dl" data-i18n-title="filter_downloading" title="Download">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-sky)"/><path d="M7 10l5 5 5-5H7z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><path d="M5 20h14" stroke="var(--ico-cyan)"/></svg>
             <span id="hdr-dl">0 B/s</span>
           </span>
           <span class="sp-sep">|</span>
           <span class="sp-ul" data-i18n-title="filter_seeding" title="Upload">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9" stroke="var(--ico-emerald)"/><path d="M7 14l5-5 5 5H7z" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><path d="M5 4h14" stroke="var(--ico-teal)"/></svg>
             <span id="hdr-ul">0 B/s</span>
           </span>
         </div>
 
         <button type="button" id="btn-alt-speed" class="btn-icon-hdr" data-i18n-title="speed_limit_toggle" data-i18n-aria="speed_limit_toggle" title="Alternative speed limits" aria-label="Alternative speed limits">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.34 19a10 10 0 1 1 17.32 0Z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M12 14l4.2-4.2" stroke="var(--ico-orange)"/><circle cx="12" cy="14" r="1.6" fill="var(--ico-orange)" stroke="var(--ico-orange)"/></svg>
         </button>
       </div>
     </header>
@@ -98,11 +98,11 @@
       <div class="mode-switch-track" role="tablist" aria-label="Connection Mode">
         <span id="mode-switch-thumb" class="mode-switch-thumb" aria-hidden="true"></span>
         <button type="button" id="btn-mode-phone" class="mode-pill active" data-mode="phone" role="tab" aria-selected="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.22"/><line x1="12" y1="18" x2="12.01" y2="18" stroke="var(--ico-amber)"/></svg>
           <span data-i18n="mode_phone_local">Телефон</span>
         </button>
         <button type="button" id="btn-mode-pc" class="mode-pill" data-mode="pc" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
           <span data-i18n="mode_pc_remote">Управление ПК</span>
         </button>
       </div>
@@ -126,7 +126,7 @@
       <section id="view-torrents" class="tab-view active">
         <div class="search-bar-wrap">
           <div class="search-box">
-            <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg class="storm-ico search-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4" stroke="var(--ico-cyan)"/></svg>
             <input id="torrent-search" type="search" class="storm-input search-input" placeholder="Search torrents..." />
           </div>
         </div>
@@ -143,7 +143,7 @@
 
         <div id="empty-torrents" class="empty-state hidden">
           <div class="empty-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 19h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.4 9.5 4.2 4.2 0 0 0 6.5 19z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5" stroke="var(--ico-sky)"/></svg>
           </div>
           <div id="empty-title" class="empty-title" data-i18n="empty_title">No torrents yet</div>
           <div id="empty-desc" class="empty-desc" data-m="empty_mobile_desc">Tap Add below to paste a magnet link or upload a .torrent file.</div>
@@ -162,7 +162,7 @@
 
           <div class="file-upload-row">
             <label class="btn-3d btn-ghost file-pick-btn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-teal)"/><rect x="4" y="15" width="16" height="5" rx="1.2" fill="var(--ico-teal)" fill-opacity="0.22" stroke="none"/><polyline points="17 8 12 3 7 8" stroke="var(--ico-emerald)"/><line x1="12" y1="3" x2="12" y2="15" stroke="var(--ico-emerald)"/></svg>
               <span data-m="choose_torrent_file">Choose .torrent file</span>
               <input id="add-file-input" type="file" accept=".torrent,application/x-bittorrent" class="hidden" />
             </label>
@@ -298,7 +298,7 @@
       <section id="view-settings" class="tab-view">
         <div class="panel-card">
           <h2 class="panel-title panel-title-ico">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2a5.5 5.5 0 0 0 5.56-5.5C22 6 17.5 2 12 2z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><circle cx="7.5" cy="10.5" r="1.2" fill="var(--ico-rose)" stroke="none"/><circle cx="11" cy="7.5" r="1.2" fill="var(--ico-amber)" stroke="none"/><circle cx="15.5" cy="8.5" r="1.2" fill="var(--ico-cyan)" stroke="none"/><circle cx="16.5" cy="12.5" r="1.2" fill="var(--ico-emerald)" stroke="none"/></svg>
             <span data-i18n="stab_appearance">Appearance</span>
           </h2>
 
@@ -325,7 +325,7 @@
 
         <div class="panel-card">
           <h2 class="panel-title panel-title-ico">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="var(--ico-amber)" fill-opacity="0.22"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M13 6.5L8.5 13h4l-.8 5.5 4.8-6.5h-4l.5-5.5z" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
             <span data-i18n="stab_speed">Speed Limits</span>
           </h2>
           <div class="form-grid-2">
@@ -368,7 +368,7 @@
             <img src="/icon.png" alt="STORM TORRENT" class="mobile-about-icon" width="48" height="48" />
             <div>
               <div class="mobile-about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="mobile-about-ver" id="settings-version">3.0.4</div>
+              <div class="mobile-about-ver" id="settings-version">3.0.5</div>
             </div>
           </div>
           <p class="mobile-about-desc" data-i18n="about_desc">Ultra-light, fast BitTorrent client for Windows and Android powered by Rust and librqbit.</p>
@@ -386,19 +386,19 @@
     <!-- Bottom Navigation Bar (4 Tabs) -->
     <nav class="bottom-nav" role="tablist">
       <button type="button" class="nav-btn active" data-tab="torrents">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1.2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/><rect x="3" y="10" width="18" height="4" rx="1.2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/><rect x="3" y="16" width="18" height="4" rx="1.2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/></svg>
         <span data-m="tab_torrents">Torrents</span>
       </button>
       <button type="button" class="nav-btn" data-tab="add">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>
         <span data-i18n="btn_add">Add</span>
       </button>
       <button type="button" class="nav-btn" data-tab="stats">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>
         <span data-m="tab_stats">Stats</span>
       </button>
       <button type="button" class="nav-btn" data-tab="settings">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
         <span data-i18n="tip_settings">Settings</span>
       </button>
     </nav>
@@ -422,11 +422,11 @@
           <span data-i18n="resume_torrent">Resume</span>
         </button>
         <button type="button" id="act-pause" class="btn-3d btn-ghost btn-sm">
-          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
           <span data-i18n="pause_torrent">Pause</span>
         </button>
         <button type="button" id="act-recheck" class="btn-3d btn-ghost btn-sm">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6.2c0 4.6-3.1 8.5-7.5 9.8-4.4-1.3-7.5-5.2-7.5-9.8V5.5l7.5-3z" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><path d="M8.8 12.2l2.3 2.3 4.3-4.6" stroke="var(--ico-sky)"/></svg>
           <span data-i18n="force_recheck">Recheck</span>
         </button>
         <button type="button" id="act-delete" class="btn-3d btn-danger btn-sm">

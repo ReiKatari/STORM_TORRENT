@@ -5,6 +5,8 @@ use storm_torrent_core::{
     tasks_snapshot, tray, updater, web, win_features,
 };
 
+mod dnd;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -45,11 +47,11 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, ChangeWindowMessageFilterEx, DefWindowProcW, EnumWindows, GetClassNameW,
+    CallWindowProcW, DefWindowProcW, EnumWindows, GetClassNameW,
     GetWindowLongPtrW, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
     IsIconic, IsZoomed, MessageBoxW, SetForegroundWindow, SetWindowLongPtrW,
     SetWindowLongW, ShowWindow, GWL_STYLE, GWLP_WNDPROC, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
-    HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MB_ICONERROR, MB_OK, MSGFLT_ALLOW,
+    HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MB_ICONERROR, MB_OK,
     SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WM_NCHITTEST,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
 };
@@ -225,12 +227,9 @@ fn capture_window_placement(hwnd: isize) -> Option<(i32, i32, u32, u32, bool)> {
         Some((rc.left, rc.top, w, h, maximized))
     }
 }
-const WM_COPYGLOBALDATA_MSG: u32 = 0x0049;
-const WM_COPYDATA_MSG: u32 = 0x004A;
-const WM_DROPFILES_MSG: u32 = 0x0233;
 
 #[derive(Debug)]
-enum UserEvent {
+pub(crate) enum UserEvent {
     UiReady,
     ShowWindow,
     HideToTray,
@@ -239,6 +238,7 @@ enum UserEvent {
     DragWindow,
     DragResizeWindow(ResizeDirection),
     DragOverlay(bool),
+    DroppedPaths(Vec<std::path::PathBuf>),
     ApplyWindowMode {
         compact: bool,
         always_on_top: bool,
@@ -499,15 +499,33 @@ fn enable_uipi_drag_and_drop(hwnd: isize) {
         return;
     }
     unsafe {
-        let _ = ChangeWindowMessageFilterEx(win_hwnd, WM_DROPFILES_MSG, MSGFLT_ALLOW, ptr::null_mut());
-        let _ = ChangeWindowMessageFilterEx(win_hwnd, WM_COPYDATA_MSG, MSGFLT_ALLOW, ptr::null_mut());
-        let _ = ChangeWindowMessageFilterEx(
-            win_hwnd,
-            WM_COPYGLOBALDATA_MSG,
-            MSGFLT_ALLOW,
-            ptr::null_mut(),
-        );
+        dnd::allow_uipi_drag_drop_messages(win_hwnd);
     }
+}
+
+fn dispatch_dropped_paths(ctrl: &AppController, raw_paths: Vec<std::path::PathBuf>) {
+    let safe_paths = dnd::normalize_dropped_paths(raw_paths);
+    let torrent_paths: Vec<std::path::PathBuf> = safe_paths
+        .into_iter()
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+        })
+        .collect();
+    if torrent_paths.is_empty() {
+        return;
+    }
+    let c = ctrl.clone();
+    ctrl.rt.spawn_blocking(move || {
+        for (idx, tp) in torrent_paths.iter().enumerate() {
+            dispatch_torrent_file_preview(&c, tp);
+            if idx + 1 < torrent_paths.len() {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+        }
+    });
 }
 
 fn compute_normal_geometry(
@@ -3594,23 +3612,7 @@ fn build_webview_with_retry(
                 }
                 DragDropEvent::Drop { paths, .. } => {
                     let _ = dnd_ctrl.proxy.send_event(UserEvent::DragOverlay(false));
-                    let torrent_paths: Vec<std::path::PathBuf> = paths
-                        .into_iter()
-                        .filter(|p| {
-                            p.is_file()
-                                && p.extension()
-                                    .and_then(|e| e.to_str())
-                                    .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-                        })
-                        .collect();
-                    if !torrent_paths.is_empty() {
-                        let c = dnd_ctrl.clone();
-                        dnd_ctrl.rt.spawn_blocking(move || {
-                            for tp in torrent_paths {
-                                dispatch_torrent_file_preview(&c, &tp);
-                            }
-                        });
-                    }
+                    dispatch_dropped_paths(&dnd_ctrl, paths);
                     true
                 }
                 _ => true,
@@ -3852,6 +3854,7 @@ fn main() {
             return;
         }
     };
+    dnd::sync_universal_drag_drop(win_hwnd as HWND, &proxy);
 
     // Subscribe to engine state broadcasts: push to WebView when visible & update floating widget when shown
     let sub_engine = Arc::clone(&engine);
@@ -3927,9 +3930,19 @@ fn main() {
 
         match event {
             Event::WindowEvent {
+                event: WindowEvent::DroppedFile(path),
+                ..
+            } => {
+                let _ = webview.evaluate_script(
+                    "window.__stormDragOverlay && window.__stormDragOverlay(false);",
+                );
+                dispatch_dropped_paths(&ctrl, vec![path]);
+            }
+            Event::WindowEvent {
                 event: WindowEvent::Focused(true),
                 ..
             } => {
+                dnd::sync_universal_drag_drop(win_hwnd as HWND, &ctrl.proxy);
                 let win_showing = window.is_visible() && !window.is_minimized();
                 let stale = last_push
                     .lock()
@@ -4154,6 +4167,7 @@ fn main() {
             }
             Event::UserEvent(ue) => match ue {
                 UserEvent::UiReady => {
+                    dnd::sync_universal_drag_drop(win_hwnd as HWND, &ctrl.proxy);
                     if !shown_once {
                         shown_once = true;
                         if !start_hidden_to_tray {
@@ -4217,6 +4231,7 @@ fn main() {
                     window.set_visible(true);
                     window.set_minimized(false);
                     window.set_focus();
+                    dnd::sync_universal_drag_drop(win_hwnd as HWND, &ctrl.proxy);
                     is_visible = true;
                     let is_maximized = window.is_maximized();
                     let _ = webview.evaluate_script(&format!(
@@ -4261,6 +4276,12 @@ fn main() {
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormDragOverlay && window.__stormDragOverlay({active});"
                     ));
+                }
+                UserEvent::DroppedPaths(paths) => {
+                    let _ = webview.evaluate_script(
+                        "window.__stormDragOverlay && window.__stormDragOverlay(false);",
+                    );
+                    dispatch_dropped_paths(&ctrl, paths);
                 }
                 UserEvent::ApplyWindowMode {
                     compact,
