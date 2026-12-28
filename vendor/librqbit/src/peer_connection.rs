@@ -33,10 +33,39 @@ use crate::{
     type_aliases::{BoxAsyncReadVectored, BoxAsyncWrite},
 };
 
+pub enum SerializedBitfield {
+    InBuf(usize),
+    Owned(Vec<u8>),
+}
+
+pub(crate) fn serialize_bitfield_bytes(
+    raw: &[u8],
+    buf: &mut [u8],
+) -> std::result::Result<SerializedBitfield, peer_binary_protocol::SerializeError> {
+    let msg = Message::Bitfield(ByteBuf(raw));
+    let needed = 5 + raw.len();
+    if needed <= buf.len() {
+        let len = msg.serialize(buf, &Default::default)?;
+        Ok(SerializedBitfield::InBuf(len))
+    } else {
+        let mut out = vec![0u8; needed];
+        let len = msg.serialize(&mut out, &Default::default)?;
+        out.truncate(len);
+        Ok(SerializedBitfield::Owned(out))
+    }
+}
+
 pub trait PeerConnectionHandler {
     fn on_connected(&self, _connection_time: Duration) {}
     fn should_send_bitfield(&self) -> bool;
     fn serialize_bitfield_message_to_buf(&self, buf: &mut [u8]) -> anyhow::Result<usize>;
+    fn serialize_bitfield_message(
+        &self,
+        buf: &mut [u8],
+    ) -> anyhow::Result<SerializedBitfield> {
+        self.serialize_bitfield_message_to_buf(buf)
+            .map(SerializedBitfield::InBuf)
+    }
     fn on_handshake(&self, handshake: Handshake, ckind: ConnectionKind) -> anyhow::Result<()>;
     fn on_extended_handshake(
         &self,
@@ -385,17 +414,26 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                 .unwrap_or_else(|| Duration::from_secs(120));
 
             if self.handler.should_send_bitfield() {
-                let len = self
+                let bitfield = self
                     .handler
-                    .serialize_bitfield_message_to_buf(&mut *write_buf)
+                    .serialize_bitfield_message(&mut *write_buf)
                     .map_err(Error::Anyhow)?;
+                let bitfield_slice: &[u8] = match &bitfield {
+                    SerializedBitfield::InBuf(len) => &write_buf[..*len],
+                    SerializedBitfield::Owned(vec) => vec.as_slice(),
+                };
+                let bf_timeout = if bitfield_slice.len() > MAX_MSG_LEN {
+                    rwtimeout.max(Duration::from_secs(30))
+                } else {
+                    rwtimeout
+                };
                 with_timeout(
                     "writing bitfield",
-                    rwtimeout,
-                    write.write_all(&write_buf[..len]).map_err(Error::Write),
+                    bf_timeout,
+                    write.write_all(bitfield_slice).map_err(Error::Write),
                 )
                 .await?;
-                trace!("sent bitfield");
+                trace!("sent bitfield ({} bytes)", bitfield_slice.len());
             }
 
             let len = Message::Unchoke.serialize(&mut *write_buf, &Default::default)?;
@@ -618,5 +656,18 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                 r
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn manage_peer_sends_and_receives_multi_tb_bitfields() {
+        crate::multi_tb_selftest::verify_peer_connection_multi_tb_roundtrip().await;
+    }
+
+    #[test]
+    fn serialize_bitfield_bytes_uses_inbuf_for_small_and_owned_for_multi_tb() {
+        crate::multi_tb_selftest::verify_serialize_bitfield_boundary();
     }
 }

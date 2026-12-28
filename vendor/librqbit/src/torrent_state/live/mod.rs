@@ -89,7 +89,8 @@ use crate::{
     file_ops::FileOps,
     limits::Limits,
     peer_connection::{
-        PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
+        PeerConnection, PeerConnectionHandler, PeerConnectionOptions, SerializedBitfield,
+        WriterRequest, serialize_bitfield_bytes,
     },
     piece_tracker::{AcquireRequest, AcquireResult, PieceTracker},
     session::CheckedIncomingConnection,
@@ -1781,6 +1782,22 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         let len = msg.serialize(buf, &Default::default)?;
         trace!("sending: {:?}, length={}", &msg, len);
         Ok(len)
+    }
+
+    fn serialize_bitfield_message(
+        &self,
+        buf: &mut [u8],
+    ) -> anyhow::Result<SerializedBitfield> {
+        let g = self.state.lock_read("serialize_bitfield_message");
+        let raw = g.get_chunks()?.get_have_pieces().as_bytes();
+        let res = serialize_bitfield_bytes(raw, buf)?;
+        match &res {
+            SerializedBitfield::InBuf(len) => trace!("sending bitfield (in-buf), length={}", len),
+            SerializedBitfield::Owned(v) => {
+                trace!("sending oversized bitfield (owned), length={}", v.len())
+            }
+        }
+        Ok(res)
     }
 
     fn on_handshake(&self, handshake: Handshake, ckind: ConnectionKind) -> anyhow::Result<()> {

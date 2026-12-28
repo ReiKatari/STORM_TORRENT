@@ -110,6 +110,10 @@ pub use librqbit_core::magnet::*;
 pub use librqbit_core::peer_id::*;
 pub use librqbit_core::torrent_metainfo::*;
 
+#[cfg(any(test, feature = "multi-tb-selftest"))]
+#[doc(hidden)]
+pub mod multi_tb_selftest;
+
 #[cfg(test)]
 mod tests;
 

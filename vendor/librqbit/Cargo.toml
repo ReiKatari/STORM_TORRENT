@@ -47,6 +47,7 @@ http-api = [
 ]
 http-api-client = []
 miri = []
+multi-tb-selftest = []
 postgres = [
     "sqlx",
     "home",

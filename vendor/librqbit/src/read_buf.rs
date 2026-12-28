@@ -9,13 +9,17 @@ use futures::TryFutureExt;
 use peer_binary_protocol::{Handshake, Message, MessageDeserializeError};
 use tokio::io::AsyncReadExt;
 
-// This should be greater than MAX_MSG_LEN
-const BUFLEN: usize = 0x10000; // 64 KiB
+// Initial ringbuffer capacity (must be greater than MAX_MSG_LEN).
+pub(crate) const BUFLEN: usize = 0x10000; // 64 KiB
+// Hard DoS/OOM ceiling when dynamically growing the buffer for large Bitfield messages.
+// 4 MiB covers up to ~33.5M pieces (~512 TiB at 16 MiB pieces, ~128 TiB at 4 MiB pieces).
+pub(crate) const MAX_BUFLEN: usize = 4 * 1024 * 1024;
+const MSGID_BITFIELD: u8 = 5;
 
 /// A ringbuffer for reading bittorrent messages from socket.
 /// Messages may thus span 2 slices (notably, Piece message and UtMetadata messages), which is reflected in their contents.
 pub struct ReadBuf {
-    buf: Box<[u8; BUFLEN]>,
+    buf: Box<[u8]>,
     start: usize,
     len: usize,
 }
@@ -24,8 +28,9 @@ pub struct ReadBuf {
 /// borrows are understood by the borrow checker.
 macro_rules! advance {
     ($self:expr, $len:expr) => {
+        let cap = $self.buf.len();
         $self.len = $self.len.saturating_sub($len);
-        $self.start = ($self.start + $len) % BUFLEN;
+        $self.start = ($self.start + $len) % cap;
     };
 }
 
@@ -41,10 +46,7 @@ macro_rules! as_slices {
 impl ReadBuf {
     pub fn new() -> Self {
         Self {
-            buf: vec![0u8; BUFLEN]
-                .into_boxed_slice()
-                .try_into()
-                .expect("BUFLEN"),
+            buf: vec![0u8; BUFLEN].into_boxed_slice(),
             start: 0,
             len: 0,
         }
@@ -87,7 +89,7 @@ impl ReadBuf {
     }
 
     fn is_contiguous(&self) -> bool {
-        self.start + self.len == (self.start + self.len) % BUFLEN
+        self.start + self.len <= self.buf.len()
     }
 
     // In rare cases, we might need to make the buffer contiguous, as the message
@@ -98,20 +100,16 @@ impl ReadBuf {
     // in the middle of bencoded data (as we only can deserialize bencode from a single slice).
     fn make_contiguous(&mut self) -> Result<()> {
         if self.is_contiguous() {
-            #[allow(clippy::cast_possible_truncation)]
             return Err(Error::BugReadBufMakeContiguous {
-                start: self.start as u16,
-                len: self.len as u16,
+                start: self.start,
+                len: self.len,
             });
         }
 
         // This should be so rare that it's not worth writing complex in-place code.
         // See the source in VecDequeue::make_contiguous to see how involved it would be
         // otherwise.
-        let mut new: Box<[u8; BUFLEN]> = vec![0u8; BUFLEN]
-            .into_boxed_slice()
-            .try_into()
-            .expect("BUFLEN");
+        let mut new = vec![0u8; self.buf.len()].into_boxed_slice();
         let (first, second) = as_slices!(self);
         new[..first.len()].copy_from_slice(first);
         new[first.len()..first.len() + second.len()].copy_from_slice(second);
@@ -120,13 +118,62 @@ impl ReadBuf {
         Ok(())
     }
 
+    /// Peek the BitTorrent message ID of the frame currently at `self.start`.
+    fn peek_msg_id(&self) -> Option<u8> {
+        if self.len < 5 {
+            return None;
+        }
+        Some(self.buf[(self.start + 4) % self.buf.len()])
+    }
+
+    /// Dynamically grow the ringbuffer strictly for incoming `Bitfield` messages
+    /// from multi-TB torrents (> 64 KiB bitfield), bounded by `MAX_BUFLEN`.
+    fn try_grow_for_bitfield(&mut self, need_additional_bytes: usize) -> Result<()> {
+        if self.peek_msg_id() != Some(MSGID_BITFIELD) {
+            return Err(Error::ReadBufFull {
+                need_additional_bytes,
+            });
+        }
+        let required = self
+            .len
+            .checked_add(need_additional_bytes)
+            .ok_or(Error::ReadBufFull {
+                need_additional_bytes,
+            })?;
+        if required > MAX_BUFLEN || required <= self.buf.len() {
+            return Err(Error::ReadBufFull {
+                need_additional_bytes,
+            });
+        }
+        let mut new = vec![0u8; required].into_boxed_slice();
+        let (first, second) = as_slices!(self);
+        new[..first.len()].copy_from_slice(first);
+        new[first.len()..first.len() + second.len()].copy_from_slice(second);
+        self.buf = new;
+        self.start = 0;
+        Ok(())
+    }
+
+    /// Release oversized temporary capacity once the large `Bitfield` has been consumed.
+    fn shrink_if_oversized(&mut self) {
+        if self.buf.len() > BUFLEN && self.len <= BUFLEN {
+            let mut new = vec![0u8; BUFLEN].into_boxed_slice();
+            let (first, second) = as_slices!(self);
+            new[..first.len()].copy_from_slice(first);
+            new[first.len()..first.len() + second.len()].copy_from_slice(second);
+            self.buf = new;
+            self.start = 0;
+        }
+    }
+
     /// Convert into 2 slices (as ranges).
     fn as_slice_ranges(&self) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+        let cap = self.buf.len();
         // These .min() calls are for asm to be branchless and the code panicless.
-        let len = self.len.min(BUFLEN);
-        let start = self.start.min(BUFLEN);
+        let len = self.len.min(cap);
+        let start = self.start.min(cap);
 
-        let first_len = len.min(BUFLEN - start);
+        let first_len = len.min(cap - start);
         let first = start..start + first_len;
         let second = 0..len.saturating_sub(first_len);
         (first, second)
@@ -136,15 +183,20 @@ impl ReadBuf {
         advance!(self, len);
     }
 
+    pub(crate) fn capacity(&self) -> usize {
+        self.buf.len()
+    }
+
     fn is_full(&self) -> bool {
-        self.len == BUFLEN
+        self.len == self.buf.len()
     }
 
     /// Get a part of the buffer for reading into.
     fn unfilled_ioslices(&mut self) -> [IoSliceMut<'_>; 2] {
-        let write_start = (self.start.saturating_add(self.len)) % BUFLEN;
-        let available_len = BUFLEN.saturating_sub(self.len);
-        let first_len = (BUFLEN.saturating_sub(write_start)).min(available_len);
+        let cap = self.buf.len();
+        let write_start = (self.start.saturating_add(self.len)) % cap;
+        let available_len = cap.saturating_sub(self.len);
+        let first_len = (cap.saturating_sub(write_start)).min(available_len);
         let second_len = available_len.saturating_sub(first_len);
 
         let (second, first) = self.buf.split_at_mut(write_start);
@@ -163,6 +215,7 @@ impl ReadBuf {
         conn: &mut BoxAsyncReadVectored,
         timeout: Duration,
     ) -> Result<Message<'_>> {
+        self.shrink_if_oversized();
         loop {
             let err = {
                 // A workaround for borrow-checker not understanding early returns.
@@ -179,10 +232,12 @@ impl ReadBuf {
                 //
                 // Run with `cargo +nightly miri test -p librqbit --features miri test_read_buf_miri -- --nocapture --ignore`
                 let this = unsafe { &mut *(self as *mut Self) };
+                let cap = this.buf.len();
                 let (first, second) = as_slices!(this);
                 match Message::deserialize(first, second) {
                     Ok((msg, size)) => {
-                        advance!(this, size);
+                        this.len = this.len.saturating_sub(size);
+                        this.start = (this.start + size) % cap;
                         return Ok(msg);
                     }
                     Err(e) => e,
@@ -193,14 +248,17 @@ impl ReadBuf {
                 MessageDeserializeError::NotEnoughData(mut need_additional_bytes, ..) => {
                     while need_additional_bytes > 0 {
                         if self.is_full() {
-                            return Err(Error::ReadBufFull {
-                                #[allow(clippy::cast_possible_truncation)]
-                                need_additional_bytes: need_additional_bytes as u16,
-                            });
+                            self.try_grow_for_bitfield(need_additional_bytes)?;
                         }
+                        let read_timeout =
+                            if !timeout.is_zero() && (self.buf.len() > BUFLEN || need_additional_bytes > BUFLEN) {
+                                timeout.max(Duration::from_secs(30))
+                            } else {
+                                timeout
+                            };
                         let size = with_timeout(
                             "reading",
-                            timeout,
+                            read_timeout,
                             conn.read_vectored(&mut self.unfilled_ioslices())
                                 .map_err(Error::Write),
                         )
@@ -240,7 +298,7 @@ mod tests {
         vectored_traits::AsyncReadVectored,
     };
 
-    use super::{BUFLEN, ReadBuf};
+    use super::{BUFLEN, MAX_BUFLEN, ReadBuf};
 
     #[test]
     fn test_ringbuf_ranges() {
@@ -551,5 +609,17 @@ mod tests {
                 crate::Error::PeerDisconnected,
             ));
         })
+    }
+
+    #[tokio::test]
+    async fn can_read_large_bitfield_over_64k_and_shrink_back() {
+        setup_test_logging();
+        crate::multi_tb_selftest::verify_read_buf_large_bitfield_and_shrink().await;
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_non_bitfield_and_over_max_bitfield_dos() {
+        setup_test_logging();
+        crate::multi_tb_selftest::verify_read_buf_dos_oom_guard().await;
     }
 }
