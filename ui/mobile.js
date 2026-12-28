@@ -449,11 +449,36 @@
     renderSettingsPickers();
   }
 
-  function applyThemeAndAccent(theme, accent, fontId) {
+  function normalizeMobileTheme(raw) {
+    if (window.STORM_NORMALIZE_THEME) return window.STORM_NORMALIZE_THEME(raw);
+    return String(raw || "day").trim().toLowerCase() || "day";
+  }
+
+  function mobileThemeCssClass(raw) {
+    if (window.STORM_THEME_CSS_CLASS) return window.STORM_THEME_CSS_CLASS(raw);
+    return `theme-${normalizeMobileTheme(raw).replace(/_/g, "-")}`;
+  }
+
+  function isLightMobileTheme(raw) {
+    if (window.STORM_IS_LIGHT_THEME) return window.STORM_IS_LIGHT_THEME(raw);
+    return ["day", "dream", "elements", "city"].includes(normalizeMobileTheme(raw));
+  }
+
+  function applyThemeAndAccent(theme, accent, fontId, extraSettings) {
     const body = document.body;
-    const validThemes = (window.STORM_THEMES || []).map((t) => t.id);
-    const t = validThemes.includes(theme) ? theme : "midnight";
-    body.className = `theme-${t}`;
+    const t = normalizeMobileTheme(theme || "day");
+    const s = extraSettings || (state.appState && state.appState.settings) || {};
+    const iconPack = ["minimal", "studio_3d", "neon_prism", "jewel_craft", "aurora_glass"].includes(s.icon_pack)
+      ? s.icon_pack
+      : "studio_3d";
+    const layoutView = ["flagship", "compact", "minimal", "cybergrid"].includes(s.layout_view)
+      ? s.layout_view
+      : "flagship";
+    const reducedMotion = Boolean(s.reduced_motion);
+    body.className = `${mobileThemeCssClass(t)}${reducedMotion ? " reduced-motion" : ""}`;
+    body.setAttribute("data-theme-id", t);
+    body.setAttribute("data-icon-pack", iconPack);
+    body.setAttribute("data-layout-view", layoutView);
 
     const acc = accent || "#8B5CF6";
     const btnGrad = resolveAccentButtonGradient(acc);
@@ -467,11 +492,8 @@
 
     if (fontId) applyFont(fontId);
 
-    if (t === "storm") {
-      startStormCanvas();
-    } else {
-      stopStormCanvas();
-    }
+    // DEF-012: zero background canvas shader loops by default
+    stopStormCanvas();
 
     renderSettingsPickers();
   }
@@ -1537,7 +1559,7 @@
       const langChanged = !prevSettings || prevSettings.language !== data.settings.language;
 
       if (themeChanged || accentChanged || fontChanged) {
-        applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font);
+        applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font, data.settings);
       }
       if (langChanged) {
         applyLanguage(data.settings.language);
@@ -1922,7 +1944,7 @@
       return;
     }
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6";
-    const isLight = document.body.classList.contains("theme-day");
+    const isLight = isLightMobileTheme(document.body.getAttribute("data-theme-id") || "day");
     const emptyColor = isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.09)";
     const activeColor = String(mode || "").toLowerCase().includes("checking") ? "#f59e0b" : "#38bdf8";
     const doneGrad = ctx.createLinearGradient(0, 0, cw, ch);
@@ -2490,25 +2512,56 @@
   }
 
   function renderSettingsPickers() {
-    const activeTheme = (document.body.className.match(/theme-([a-z0-9-]+)/) || [])[1] || "midnight";
+    const activeTheme = normalizeMobileTheme(
+      document.body.getAttribute("data-theme-id") || state.appState?.settings?.theme || "day"
+    );
     const activeAccent = (
       getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6"
     ).toUpperCase();
     const activeFont = normalizeFontId(state.appState?.settings?.font);
+    const activePack = document.body.getAttribute("data-icon-pack") || state.appState?.settings?.icon_pack || "studio_3d";
+    const activeView = document.body.getAttribute("data-layout-view") || state.appState?.settings?.layout_view || "flagship";
 
     const tGrid = $("theme-grid");
     if (tGrid && window.STORM_THEMES) {
       tGrid.innerHTML = window.STORM_THEMES.map(
         (t) => `
-        <button type="button" class="theme-btn hv-icon-tile hv-facet-field${t.id === activeTheme ? " active selected" : ""}" data-theme="${escapeHtml(t.id)}">
-          <i class="theme-swatch hv-icon-well" style="background:${escapeHtml(t.swatch)}"></i>
-          <span class="hv-icon-label-slot"><span class="hv-icon-label">${escapeHtml(t.name)}</span></span>
+        <button type="button" class="theme-btn${t.id === activeTheme ? " active" : ""}" data-theme="${escapeHtml(t.id)}">
+          <i class="theme-swatch" style="background:${escapeHtml(t.swatch)}"></i>
+          <span>${escapeHtml(t.name)}</span>
         </button>`
       ).join("");
-      if (window.StormUniformIconGrid) {
-        requestAnimationFrame(() => window.StormUniformIconGrid.sync(tGrid, { maxLines: 3 }));
-      }
     }
+
+    const pGrid = $("mob-icon-pack-grid");
+    if (pGrid) {
+      const packs = window.STORM_ICON_PACKS || [
+        { id: "minimal", key: "pack_minimal" },
+        { id: "studio_3d", key: "pack_studio_3d" },
+        { id: "neon_prism", key: "pack_neon_prism" },
+        { id: "jewel_craft", key: "pack_jewel_craft" },
+        { id: "aurora_glass", key: "pack_aurora_glass" }
+      ];
+      pGrid.innerHTML = packs.map((pk) =>
+        `<button type="button" class="hyp-opt-btn${pk.id === activePack ? " active" : ""}" data-mob-pack="${escapeHtml(pk.id)}">${escapeHtml(tr(pk.key, pk.id))}</button>`
+      ).join("");
+    }
+
+    const vGrid = $("mob-layout-view-grid");
+    if (vGrid) {
+      const views = window.STORM_LAYOUT_VIEWS || [
+        { id: "flagship", key: "view_flagship" },
+        { id: "compact", key: "view_compact" },
+        { id: "minimal", key: "view_minimal" },
+        { id: "cybergrid", key: "view_cybergrid" }
+      ];
+      vGrid.innerHTML = views.map((vw) =>
+        `<button type="button" class="hyp-opt-btn${vw.id === activeView ? " active" : ""}" data-mob-view="${escapeHtml(vw.id)}">${escapeHtml(tr(vw.key, vw.id))}</button>`
+      ).join("");
+    }
+
+    const rmSw = $("set-mob-reduced-motion");
+    if (rmSw) rmSw.checked = Boolean(state.appState?.settings?.reduced_motion || document.body.classList.contains("reduced-motion"));
 
     const aGrid = $("accent-grid");
     if (aGrid && window.STORM_ACCENTS) {
@@ -2801,8 +2854,70 @@
       });
     }
 
+    $("mob-icon-pack-grid")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-mob-pack]");
+      if (!btn) return;
+      const icon_pack = btn.getAttribute("data-mob-pack");
+      if (state.appState?.settings) state.appState.settings.icon_pack = icon_pack;
+      document.body.setAttribute("data-icon-pack", icon_pack);
+      renderSettingsPickers();
+      saveSettingsPatch({ icon_pack });
+    });
+
+    $("mob-layout-view-grid")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-mob-view]");
+      if (!btn) return;
+      const layout_view = btn.getAttribute("data-mob-view");
+      if (state.appState?.settings) state.appState.settings.layout_view = layout_view;
+      document.body.setAttribute("data-layout-view", layout_view);
+      renderSettingsPickers();
+      saveSettingsPatch({ layout_view });
+    });
+
+    $("set-mob-reduced-motion")?.addEventListener("change", (e) => {
+      const reduced_motion = Boolean(e.target.checked);
+      if (state.appState?.settings) state.appState.settings.reduced_motion = reduced_motion;
+      document.body.classList.toggle("reduced-motion", reduced_motion);
+      saveSettingsPatch({ reduced_motion });
+    });
+
     document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const tabBtn = document.querySelector('.bottom-nav .nav-btn[data-tab="torrents"]');
+        if (tabBtn) tabBtn.click();
+        const searchEl = $("torrent-search");
+        if (searchEl) {
+          searchEl.focus();
+          searchEl.select();
+        }
+        return;
+      }
       if (e.key !== "Escape") return;
+      const resetMod = $("mobileResetModal");
+      if (resetMod && !resetMod.classList.contains("hidden")) {
+        resetMod.classList.add("hidden");
+        e.preventDefault();
+        return;
+      }
+      const exitMod = $("exitConfirmModal");
+      if (exitMod && !exitMod.classList.contains("hidden")) {
+        exitMod.classList.add("hidden");
+        e.preventDefault();
+        return;
+      }
+      const pcMod = $("pcConnectModal");
+      if (pcMod && !pcMod.classList.contains("hidden")) {
+        closePcConnectModal();
+        e.preventDefault();
+        return;
+      }
+      const detBd = $("detail-backdrop");
+      if (detBd && !detBd.classList.contains("hidden")) {
+        closeDetailSheet();
+        e.preventDefault();
+        return;
+      }
       if (window.__stormMobileBack && window.__stormMobileBack()) {
         e.preventDefault();
       }
@@ -3046,7 +3161,7 @@
         if (data.settings && state.appState) {
           state.appState.settings = data.settings;
           applyLanguage(data.settings.language);
-          applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font);
+          applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font, data.settings);
           syncSettingsInputs(data.settings);
           state.settingsDirty = false;
         }

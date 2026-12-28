@@ -99,14 +99,25 @@ pub fn is_portable_mode() -> bool {
     portable_data_dir().is_some()
 }
 
+fn detect_portable_dir_from_exe(exe: &Path) -> Option<PathBuf> {
+    if let Some(parent) = exe.parent() {
+        if parent.join(".portable").exists() {
+            return Some(parent.join("data"));
+        }
+    }
+    if let Ok(canon) = fs::canonicalize(exe) {
+        if let Some(parent) = canon.parent() {
+            if parent.join(".portable").exists() {
+                return Some(parent.join("data"));
+            }
+        }
+    }
+    None
+}
+
 fn portable_data_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let parent = exe.parent()?;
-    if parent.join(".portable").exists() {
-        Some(parent.join("data"))
-    } else {
-        None
-    }
+    detect_portable_dir_from_exe(&exe)
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -365,13 +376,6 @@ pub fn ecosystem_profile_path() -> PathBuf {
     }
 }
 
-fn is_canonical_storm_theme(t: &str) -> bool {
-    matches!(
-        t.trim().to_ascii_lowercase().as_str(),
-        "midnight" | "night" | "dark" | "day" | "fantasy" | "cyberpunk" | "warhammer" | "elemental" | "storm"
-    )
-}
-
 fn is_valid_hex_accent(a: &str) -> bool {
     let s = a.trim();
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
@@ -381,65 +385,191 @@ pub fn load_ecosystem_profile_from(path: &Path) -> Option<EcosystemProfile> {
     read_and_parse_json::<EcosystemProfile>(path).ok()
 }
 
+/// DEF-013: Non-destructive atomic write to ecosystem_profile.json stamped with
+/// `change_source: "user_appearance"` and monotonic `appearance_rev`.
 pub fn save_ecosystem_profile_to(path: &Path, settings: &AppSettings) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let prof = EcosystemProfile {
-        theme: Some(settings.theme.clone()),
-        accent: Some(settings.accent.clone()),
-        font: Some(settings.font.clone()),
-        language: Some(settings.language.clone()),
-        ui_scale: Some(settings.ui_scale.clone()),
-        updated_by: Some("STORM TORRENT".to_string()),
-        updated_at: Some(chrono::Utc::now().timestamp()),
-    };
-    write_json_atomic(path, &prof)
+    let mut obj = read_bytes_with_retry(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let prev_rev = obj
+        .get("appearance_rev")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let now_iso = chrono::Utc::now().to_rfc3339();
+    obj.insert(
+        "theme".to_string(),
+        serde_json::json!(crate::models::normalize_theme_name(&settings.theme)),
+    );
+    obj.insert("accent".to_string(), serde_json::json!(settings.accent));
+    obj.insert(
+        "font".to_string(),
+        serde_json::json!(crate::models::normalize_font_name(&settings.font)),
+    );
+    obj.insert(
+        "language".to_string(),
+        serde_json::json!(normalize_language_code(&settings.language)),
+    );
+    obj.insert("scale".to_string(), serde_json::json!(settings.ui_scale));
+    obj.insert("ui_scale".to_string(), serde_json::json!(settings.ui_scale));
+    obj.insert(
+        "reduced_motion".to_string(),
+        serde_json::json!(settings.reduced_motion),
+    );
+    obj.insert(
+        "nav_structure".to_string(),
+        serde_json::json!(crate::models::normalize_nav_structure(&settings.nav_structure)),
+    );
+    obj.insert(
+        "icon_pack".to_string(),
+        serde_json::json!(crate::models::normalize_icon_pack(&settings.icon_pack)),
+    );
+    obj.insert(
+        "layout_view".to_string(),
+        serde_json::json!(crate::models::normalize_layout_view(&settings.layout_view)),
+    );
+    obj.insert(
+        "icon_only_nav".to_string(),
+        serde_json::json!(settings.icon_only_nav),
+    );
+    obj.insert(
+        "change_source".to_string(),
+        serde_json::json!("user_appearance"),
+    );
+    obj.insert(
+        "appearance_rev".to_string(),
+        serde_json::json!(prev_rev.saturating_add(1)),
+    );
+    obj.insert(
+        "appearance_changed_at".to_string(),
+        serde_json::json!(now_iso),
+    );
+    obj.insert("source_app".to_string(), serde_json::json!("STORM_TORRENT"));
+    obj.insert("updated_by".to_string(), serde_json::json!("STORM TORRENT"));
+    obj.insert("updated_at".to_string(), serde_json::json!(now_iso));
+    write_json_atomic(path, &serde_json::Value::Object(obj))
 }
 
-pub fn apply_ecosystem_profile_to_settings(settings: &mut AppSettings, prof: &EcosystemProfile) {
-    if !settings.ecosystem_profile_sync {
-        return;
+pub fn apply_ecosystem_profile_to_settings(settings: &mut AppSettings, prof: &EcosystemProfile) -> bool {
+    if !settings.ecosystem_profile_sync || !prof.is_explicit_user_appearance() {
+        return false;
     }
+    let mut changed = false;
     if let Some(ref t) = prof.theme {
-        if is_canonical_storm_theme(t) {
-            settings.theme = t.trim().to_ascii_lowercase();
+        if !t.trim().is_empty() {
+            let norm = crate::models::normalize_theme_name(t);
+            if settings.theme != norm {
+                settings.theme = norm;
+                changed = true;
+            }
         }
     }
     if let Some(ref a) = prof.accent {
         if is_valid_hex_accent(a) {
-            settings.accent = a.trim().to_ascii_uppercase();
+            let norm = a.trim().to_ascii_uppercase();
+            if !settings.accent.eq_ignore_ascii_case(&norm) {
+                settings.accent = norm;
+                changed = true;
+            }
         }
     }
     if let Some(ref f) = prof.font {
         if !f.trim().is_empty() {
-            settings.font = crate::models::normalize_font_name(f);
+            let norm = crate::models::normalize_font_name(f);
+            if settings.font != norm {
+                settings.font = norm;
+                changed = true;
+            }
         }
     }
     if let Some(ref l) = prof.language {
         if !l.trim().is_empty() {
-            settings.language = normalize_language_code(l);
+            let norm = normalize_language_code(l);
+            if settings.language != norm {
+                settings.language = norm;
+                changed = true;
+            }
         }
     }
-    if let Some(ref sc) = prof.ui_scale {
-        let trimmed = sc.trim();
-        if matches!(trimmed, "auto" | "75" | "85" | "100" | "115" | "125" | "150" | "175" | "200") {
-            settings.ui_scale = trimmed.to_string();
+    if let Some(sc) = prof.resolved_scale() {
+        if settings.ui_scale != sc {
+            settings.ui_scale = sc;
+            changed = true;
         }
     }
+    if let Some(rm) = prof.reduced_motion {
+        if settings.reduced_motion != rm {
+            settings.reduced_motion = rm;
+            changed = true;
+        }
+    }
+    if let Some(ref ns) = prof.nav_structure {
+        let norm = crate::models::normalize_nav_structure(ns);
+        if settings.nav_structure != norm {
+            settings.nav_structure = norm;
+            changed = true;
+        }
+    }
+    if let Some(ref ip) = prof.icon_pack {
+        let norm = crate::models::normalize_icon_pack(ip);
+        if settings.icon_pack != norm {
+            settings.icon_pack = norm;
+            changed = true;
+        }
+    }
+    if let Some(ref lv) = prof.layout_view {
+        let norm = crate::models::normalize_layout_view(lv);
+        if settings.layout_view != norm {
+            settings.layout_view = norm;
+            changed = true;
+        }
+    }
+    if let Some(io) = prof.icon_only_nav {
+        if settings.icon_only_nav != io {
+            settings.icon_only_nav = io;
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub fn load_settings() -> AppSettings {
-    let mut settings = load_settings_in_dir(&app_data_dir());
+    let dir = app_data_dir();
+    let local_path = dir.join("settings.json");
+    let had_local = local_path.exists();
+    let local_mtime = fs::metadata(&local_path).and_then(|m| m.modified()).ok();
+    let mut settings = load_settings_in_dir(&dir);
     if settings.ecosystem_profile_sync {
-        if let Some(prof) = load_ecosystem_profile_from(&ecosystem_profile_path()) {
-            apply_ecosystem_profile_to_settings(&mut settings, &prof);
+        let eco_path = ecosystem_profile_path();
+        if let Some(prof) = load_ecosystem_profile_from(&eco_path) {
+            let eco_mtime = fs::metadata(&eco_path).and_then(|m| m.modified()).ok();
+            let eco_is_newer = match (eco_mtime, local_mtime) {
+                (Some(e), Some(l)) => e > l,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if prof.is_explicit_user_appearance() && (!had_local || eco_is_newer) {
+                if apply_ecosystem_profile_to_settings(&mut settings, &prof) {
+                    let _ = save_settings_in_dir(&dir, &settings);
+                }
+            }
         }
     }
     settings
 }
 
+/// Local-only settings save (NEVER overwrites `%AppData%\STORM\ecosystem_profile.json`, DEF-013).
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+    save_settings_in_dir(&app_data_dir(), settings)
+}
+
+/// Explicit user appearance save: persists local settings AND pushes stamped
+/// `change_source: "user_appearance"` to `%AppData%\STORM\ecosystem_profile.json` (DEF-013).
+pub fn save_settings_with_appearance_sync(settings: &AppSettings) -> Result<(), String> {
     save_settings_in_dir(&app_data_dir(), settings)?;
     if settings.ecosystem_profile_sync {
         let _ = save_ecosystem_profile_to(&ecosystem_profile_path(), settings);
@@ -500,6 +630,30 @@ fn migrate_loaded_settings(parsed: &mut AppSettings) -> bool {
     let normalized_font = crate::models::normalize_font_name(&parsed.font);
     if normalized_font != parsed.font {
         parsed.font = normalized_font;
+        changed = true;
+    }
+    let normalized_theme = crate::models::normalize_theme_name(&parsed.theme);
+    if normalized_theme != parsed.theme {
+        parsed.theme = normalized_theme;
+        changed = true;
+    }
+    let normalized_struct = crate::models::normalize_nav_structure(&parsed.nav_structure);
+    if normalized_struct != parsed.nav_structure {
+        parsed.nav_structure = normalized_struct;
+        changed = true;
+    }
+    let normalized_pack = crate::models::normalize_icon_pack(&parsed.icon_pack);
+    if normalized_pack != parsed.icon_pack {
+        parsed.icon_pack = normalized_pack;
+        changed = true;
+    }
+    let normalized_view = crate::models::normalize_layout_view(&parsed.layout_view);
+    if normalized_view != parsed.layout_view {
+        parsed.layout_view = normalized_view;
+        changed = true;
+    }
+    if parsed.sidebar_width < 224 || parsed.sidebar_width > 420 {
+        parsed.sidebar_width = 268;
         changed = true;
     }
     changed
@@ -2033,31 +2187,87 @@ mod tests {
         let prof_path = dir.join("ecosystem_profile.json");
 
         let mut src = AppSettings::default();
-        src.theme = "storm".to_string();
+        src.theme = "cyberpunk_2077".to_string();
         src.accent = "#06B6D4".to_string();
         src.font = "JetBrains Mono".to_string();
         src.language = "ja".to_string();
         src.ui_scale = "115".to_string();
+        src.nav_structure = "s2".to_string();
+        src.icon_pack = "neon_prism".to_string();
+        src.layout_view = "compact".to_string();
+        src.icon_only_nav = true;
+        src.reduced_motion = true;
 
         save_ecosystem_profile_to(&prof_path, &src).expect("save ecosystem profile");
         let loaded = load_ecosystem_profile_from(&prof_path).expect("load ecosystem profile");
         assert_eq!(loaded.updated_by.as_deref(), Some("STORM TORRENT"));
+        assert!(loaded.is_explicit_user_appearance());
+        assert_eq!(loaded.appearance_rev, Some(1));
 
         let mut dst = AppSettings::default();
-        apply_ecosystem_profile_to_settings(&mut dst, &loaded);
-        assert_eq!(dst.theme, "storm");
+        assert!(apply_ecosystem_profile_to_settings(&mut dst, &loaded));
+        assert_eq!(dst.theme, "cyberpunk_2077");
         assert_eq!(dst.accent, "#06B6D4");
         assert_eq!(dst.font, "JetBrains Mono");
         assert_eq!(dst.language, "ja");
         assert_eq!(dst.ui_scale, "115");
+        assert_eq!(dst.nav_structure, "s2");
+        assert_eq!(dst.icon_pack, "neon_prism");
+        assert_eq!(dst.layout_view, "compact");
+        assert!(dst.icon_only_nav);
+        assert!(dst.reduced_motion);
+
+        // DEF-013: Unstamped / background profile MUST be ignored
+        let mut unstamped = loaded.clone();
+        unstamped.change_source = None;
+        unstamped.theme = Some("day".to_string());
+        let mut protected = dst.clone();
+        assert!(!apply_ecosystem_profile_to_settings(&mut protected, &unstamped));
+        assert_eq!(protected.theme, "cyberpunk_2077");
+
+        // Monotonic appearance_rev + non-destructive merge
+        let mut raw_val: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&prof_path).unwrap()).unwrap();
+        raw_val["sibling_custom_key"] = serde_json::json!("preserve_me");
+        std::fs::write(&prof_path, serde_json::to_string_pretty(&raw_val).unwrap()).unwrap();
+        save_ecosystem_profile_to(&prof_path, &src).expect("second save");
+        let raw_val2: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&prof_path).unwrap()).unwrap();
+        assert_eq!(raw_val2["appearance_rev"], 2);
+        assert_eq!(raw_val2["change_source"], "user_appearance");
+        assert_eq!(raw_val2["sibling_custom_key"], "preserve_me");
 
         let mut disabled = AppSettings::default();
         disabled.ecosystem_profile_sync = false;
         disabled.theme = "day".to_string();
-        apply_ecosystem_profile_to_settings(&mut disabled, &loaded);
+        assert!(!apply_ecosystem_profile_to_settings(&mut disabled, &loaded));
         assert_eq!(disabled.theme, "day");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn portable_marker_and_hyperion_theme_normalizer_work() {
+        let dir = TempTestDir::new("portable_marker");
+        let fake_exe = dir.path.join("STORM TORRENT.exe");
+        fs::write(&fake_exe, b"stub").unwrap();
+        assert!(detect_portable_dir_from_exe(&fake_exe).is_none());
+        fs::write(dir.path.join(".portable"), b"").unwrap();
+        assert_eq!(
+            detect_portable_dir_from_exe(&fake_exe),
+            Some(dir.path.join("data"))
+        );
+        assert_eq!(crate::models::normalize_theme_name("STORM DAY"), "day");
+        assert_eq!(crate::models::normalize_theme_name("dark"), "blade");
+        assert_eq!(crate::models::normalize_theme_name("storm"), "energy");
+        assert_eq!(crate::models::normalize_theme_name("elemental"), "elements");
+        assert_eq!(crate::models::normalize_theme_name("cyberpunk"), "cyberpunk_2077");
+        assert_eq!(crate::models::normalize_theme_name("warhammer"), "warhammer_40k");
+        assert!(crate::models::is_light_theme("day"));
+        assert!(crate::models::is_light_theme("dream"));
+        assert!(crate::models::is_light_theme("elements"));
+        assert!(crate::models::is_light_theme("city"));
+        assert!(!crate::models::is_light_theme("midnight"));
     }
 
     use super::*;
@@ -2139,7 +2349,7 @@ mod tests {
         assert!(!raw_on_disk.contains("4242"));
 
         let loaded = load_settings_in_dir(&dir.path);
-        assert_eq!(loaded.theme, "cyberpunk");
+        assert_eq!(loaded.theme, "cyberpunk_2077");
         assert_eq!(loaded.web_password, "my-web-password");
         assert_eq!(loaded.web_pin, "4242");
         assert!(loaded.web_password_set);

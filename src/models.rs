@@ -36,7 +36,19 @@ fn default_window_height() -> u32 {
 }
 
 fn default_sidebar_width() -> u32 {
-    204
+    268
+}
+
+fn default_nav_structure() -> String {
+    "s1".to_string()
+}
+
+fn default_icon_pack() -> String {
+    "studio_3d".to_string()
+}
+
+fn default_layout_view() -> String {
+    "flagship".to_string()
 }
 
 fn default_torrent_management_mode() -> String {
@@ -436,6 +448,17 @@ pub struct AppSettings {
     pub skipped_update_version: Option<String>,
     #[serde(default = "default_true")]
     pub ecosystem_profile_sync: bool,
+    // STORM HYPERION 2026 (3.0.0, Law 76) appearance & architecture controls
+    #[serde(default = "default_nav_structure")]
+    pub nav_structure: String,
+    #[serde(default = "default_icon_pack")]
+    pub icon_pack: String,
+    #[serde(default = "default_layout_view")]
+    pub layout_view: String,
+    #[serde(default)]
+    pub icon_only_nav: bool,
+    #[serde(default)]
+    pub reduced_motion: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -449,11 +472,127 @@ pub struct EcosystemProfile {
     #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
-    pub ui_scale: Option<String>,
+    pub ui_scale: Option<serde_json::Value>,
+    #[serde(default)]
+    pub scale: Option<serde_json::Value>,
+    #[serde(default)]
+    pub reduced_motion: Option<bool>,
+    #[serde(default)]
+    pub nav_structure: Option<String>,
+    #[serde(default)]
+    pub icon_pack: Option<String>,
+    #[serde(default)]
+    pub layout_view: Option<String>,
+    #[serde(default)]
+    pub icon_only_nav: Option<bool>,
+    #[serde(default)]
+    pub change_source: Option<String>,
+    #[serde(default)]
+    pub appearance_rev: Option<u64>,
+    #[serde(default)]
+    pub appearance_changed_at: Option<String>,
+    #[serde(default)]
+    pub source_app: Option<String>,
     #[serde(default)]
     pub updated_by: Option<String>,
     #[serde(default)]
-    pub updated_at: Option<i64>,
+    pub updated_at: Option<serde_json::Value>,
+}
+
+impl EcosystemProfile {
+    /// DEF-013: Only apply ecosystem_profile.json when stamped as an explicit user appearance change.
+    pub fn is_explicit_user_appearance(&self) -> bool {
+        self.change_source
+            .as_deref()
+            .map(|s| s.trim().eq_ignore_ascii_case("user_appearance"))
+            .unwrap_or(false)
+    }
+
+    pub fn resolved_scale(&self) -> Option<String> {
+        let raw = self.ui_scale.as_ref().or(self.scale.as_ref())?;
+        let candidate = match raw {
+            serde_json::Value::String(s) => s.trim().to_string(),
+            serde_json::Value::Number(n) => {
+                let f = n.as_f64()?;
+                if f <= 3.0 {
+                    format!("{}", (f * 100.0).round() as i64)
+                } else {
+                    format!("{}", f.round() as i64)
+                }
+            }
+            _ => return None,
+        };
+        if matches!(
+            candidate.as_str(),
+            "auto" | "75" | "85" | "100" | "115" | "125" | "150" | "175" | "200"
+        ) {
+            Some(candidate)
+        } else {
+            None
+        }
+    }
+}
+
+pub fn normalize_theme_name(raw: &str) -> String {
+    let cleaned = raw
+        .trim()
+        .to_ascii_lowercase()
+        .replace('-', "_")
+        .replace(' ', "_");
+    let stripped = cleaned
+        .strip_prefix("storm_")
+        .or_else(|| cleaned.strip_prefix("theme_"))
+        .unwrap_or(&cleaned);
+    match stripped {
+        "day" | "t01" => "day",
+        "night" | "t02" => "night",
+        "midnight" | "t03" => "midnight",
+        "dream" | "t04" => "dream",
+        "elements" | "elemental" | "t05" => "elements",
+        "gothic" | "t06" => "gothic",
+        "energy" | "storm" | "t07" => "energy",
+        "blade" | "dark" | "t08" => "blade",
+        "electro" | "t09" => "electro",
+        "fantasy" | "t10" => "fantasy",
+        "cyberpunk_2077" | "cyberpunk" | "cyberpunk2077" | "t11" => "cyberpunk_2077",
+        "warhammer_40k" | "warhammer" | "warhammer40k" | "t12" => "warhammer_40k",
+        "city" | "t13" => "city",
+        _ => "day",
+    }
+    .to_string()
+}
+
+pub fn is_light_theme(raw: &str) -> bool {
+    matches!(
+        normalize_theme_name(raw).as_str(),
+        "day" | "dream" | "elements" | "city"
+    )
+}
+
+pub fn normalize_nav_structure(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "s1" | "s2" | "s3" | "s4" | "s5" => raw.trim().to_ascii_lowercase(),
+        _ => "s1".to_string(),
+    }
+}
+
+pub fn normalize_icon_pack(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "minimal" => "minimal",
+        "studio_3d" => "studio_3d",
+        "neon_prism" | "neo_enamel" => "neon_prism",
+        "jewel_craft" | "vector_ink" => "jewel_craft",
+        "aurora_glass" | "duotone_pro" => "aurora_glass",
+        _ => "studio_3d",
+    }
+    .to_string()
+}
+
+pub fn normalize_layout_view(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "flagship" | "compact" | "minimal" | "cybergrid" => raw.trim().to_ascii_lowercase(),
+        _ => "flagship".to_string(),
+    }
 }
 
 pub fn normalize_font_name(font: &str) -> String {
@@ -489,7 +628,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             language: "auto".to_string(),
-            theme: "midnight".to_string(),
+            theme: "day".to_string(),
             accent: "#8B5CF6".to_string(),
             font: "Century Gothic".to_string(),
             ui_scale: "auto".to_string(),
@@ -646,11 +785,30 @@ impl Default for AppSettings {
             font_default_v2_migrated: true,
             skipped_update_version: None,
             ecosystem_profile_sync: true,
+            nav_structure: default_nav_structure(),
+            icon_pack: default_icon_pack(),
+            layout_view: default_layout_view(),
+            icon_only_nav: false,
+            reduced_motion: false,
         }
     }
 }
 
 impl AppSettings {
+    /// Returns true if any appearance field synced via STORM ecosystem_profile.json changed.
+    pub fn appearance_changed_vs(&self, other: &Self) -> bool {
+        normalize_theme_name(&self.theme) != normalize_theme_name(&other.theme)
+            || !self.accent.eq_ignore_ascii_case(&other.accent)
+            || normalize_font_name(&self.font) != normalize_font_name(&other.font)
+            || !self.language.eq_ignore_ascii_case(&other.language)
+            || self.ui_scale.trim() != other.ui_scale.trim()
+            || self.reduced_motion != other.reduced_motion
+            || normalize_nav_structure(&self.nav_structure)
+                != normalize_nav_structure(&other.nav_structure)
+            || normalize_icon_pack(&self.icon_pack) != normalize_icon_pack(&other.icon_pack)
+            || normalize_layout_view(&self.layout_view) != normalize_layout_view(&other.layout_view)
+            || self.icon_only_nav != other.icon_only_nav
+    }
     /// Returns a clone with `web_password`, `web_pin`, and `proxy_password_enc` cleared for safe UI/API serialization.
     pub fn redacted_for_ui(&self) -> Self {
         let mut copy = self.clone();
@@ -1376,16 +1534,21 @@ impl FullAppState {
 }
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
-    match theme {
-        "day" => (244, 246, 251, 255),
-        "night" => (4, 5, 8, 255),
-        "dark" => (17, 19, 24, 255),
-        "fantasy" => (14, 19, 36, 255),
-        "cyberpunk" => (11, 10, 16, 255),
-        "warhammer" => (12, 10, 8, 255),
-        "elemental" => (9, 19, 24, 255),
-        "storm" => (7, 11, 26, 255),
-        _ => (13, 11, 24, 255),
+    match normalize_theme_name(theme).as_str() {
+        "day" => (248, 250, 253, 255),
+        "night" => (6, 7, 10, 255),
+        "midnight" => (10, 9, 28, 255),
+        "dream" => (228, 210, 252, 255),
+        "elements" => (239, 237, 228, 255),
+        "gothic" => (16, 11, 20, 255),
+        "energy" => (9, 18, 30, 255),
+        "blade" => (15, 18, 22, 255),
+        "electro" => (6, 21, 34, 255),
+        "fantasy" => (19, 14, 36, 255),
+        "cyberpunk_2077" => (8, 7, 12, 255),
+        "warhammer_40k" => (11, 9, 8, 255),
+        "city" => (185, 195, 209, 255),
+        _ => (248, 250, 253, 255),
     }
 }
 
@@ -1400,69 +1563,105 @@ pub struct TrayThemeColors {
 
 pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
     let border = parse_hex_colorref(accent_hex).unwrap_or(0x00F65C8B);
-    match theme {
+    // Win32 COLORREF is 0x00BBGGRR. Pure #000000 text on light themes, #FFFFFF on dark themes.
+    match normalize_theme_name(theme).as_str() {
         "day" => TrayThemeColors {
-            bg: 0x00FBF6F4,
+            bg: 0x00FDFAF8,
             border,
-            hover: 0x00F5E9E3,
-            text: 0x00271811,
-            muted: 0x0065554B,
+            hover: 0x00F7EDE6,
+            text: 0x00000000,
+            muted: 0x00000000,
+        },
+        "dream" => TrayThemeColors {
+            bg: 0x00FCEEE7,
+            border,
+            hover: 0x00F8C8E0,
+            text: 0x00000000,
+            muted: 0x00000000,
+        },
+        "elements" => TrayThemeColors {
+            bg: 0x00F7FBFC,
+            border,
+            hover: 0x00D2DFE3,
+            text: 0x00000000,
+            muted: 0x00000000,
+        },
+        "city" => TrayThemeColors {
+            bg: 0x00E7DCD3,
+            border,
+            hover: 0x00D6C5B8,
+            text: 0x00000000,
+            muted: 0x00000000,
         },
         "night" => TrayThemeColors {
-            bg: 0x00140D0A,
+            bg: 0x0016100D,
             border,
-            hover: 0x003E281E,
-            text: 0x00FAF2EE,
-            muted: 0x00C2A79A,
+            hover: 0x003D2C24,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
         },
-        "dark" => TrayThemeColors {
-            bg: 0x00221C19,
+        "midnight" => TrayThemeColors {
+            bg: 0x00301012,
             border,
-            hover: 0x003C302B,
-            text: 0x00F6F4F4,
-            muted: 0x00B3A7A1,
+            hover: 0x006B292D,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
+        },
+        "gothic" => TrayThemeColors {
+            bg: 0x0021121A,
+            border,
+            hover: 0x004A2839,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
+        },
+        "energy" => TrayThemeColors {
+            bg: 0x00301E10,
+            border,
+            hover: 0x006C4526,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
+        },
+        "blade" => TrayThemeColors {
+            bg: 0x00221C18,
+            border,
+            hover: 0x004B3E34,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
+        },
+        "electro" => TrayThemeColors {
+            bg: 0x0036220B,
+            border,
+            hover: 0x00784F1F,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
         },
         "fantasy" => TrayThemeColors {
-            bg: 0x0030151A,
+            bg: 0x0036161D,
             border,
-            hover: 0x005C2935,
-            text: 0x00C3F9FE,
-            muted: 0x00DEB8CB,
+            hover: 0x0070303E,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
         },
-        "cyberpunk" => TrayThemeColors {
-            bg: 0x00261015,
+        "cyberpunk_2077" => TrayThemeColors {
+            bg: 0x000E0814,
             border,
-            hover: 0x0047182A,
-            text: 0x00FCFAF8,
-            muted: 0x00FCD37D,
+            hover: 0x00241536,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
         },
-        "warhammer" => TrayThemeColors {
-            bg: 0x00101419,
+        "warhammer_40k" => TrayThemeColors {
+            bg: 0x000E1016,
             border,
-            hover: 0x00242C38,
-            text: 0x00C7F3FE,
-            muted: 0x008CA9BD,
-        },
-        "elemental" => TrayThemeColors {
-            bg: 0x00282010,
-            border,
-            hover: 0x0046381B,
-            text: 0x00FDFAEF,
-            muted: 0x00CFC18F,
-        },
-        "storm" => TrayThemeColors {
-            bg: 0x00361910,
-            border,
-            hover: 0x0062311D,
-            text: 0x00FFF5F1,
-            muted: 0x00E4B49E,
+            hover: 0x00202538,
+            text: 0x00FFFFFF,
+            muted: 0x00FFFFFF,
         },
         _ => TrayThemeColors {
-            bg: 0x00261014,
+            bg: 0x00FDFAF8,
             border,
-            hover: 0x0052262E,
-            text: 0x00FCFAF8,
-            muted: 0x00D8A9B5,
+            hover: 0x00F7EDE6,
+            text: 0x00000000,
+            muted: 0x00000000,
         },
     }
 }
@@ -1559,8 +1758,13 @@ mod tests {
         assert!(parsed.recent_save_paths.is_empty());
         assert_eq!(parsed.window_width, 1280);
         assert_eq!(parsed.window_height, 820);
-        assert_eq!(parsed.sidebar_width, 204);
+        assert_eq!(parsed.sidebar_width, 268);
         assert!(parsed.ecosystem_profile_sync);
+        assert_eq!(parsed.nav_structure, "s1");
+        assert_eq!(parsed.icon_pack, "studio_3d");
+        assert_eq!(parsed.layout_view, "flagship");
+        assert!(!parsed.icon_only_nav);
+        assert!(!parsed.reduced_motion);
         assert!(parsed.remember_last_save_path);
         assert!(parsed.last_save_path.is_empty());
         assert!(parsed.default_category.is_empty());

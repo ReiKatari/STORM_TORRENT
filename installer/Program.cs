@@ -1366,7 +1366,7 @@ namespace StormTorrent.Installer
         private readonly List<Font> _chromeFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
-        private string _committedTheme = "MIDNIGHT";
+        private string _committedTheme = "STORM DAY";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
 
@@ -2092,7 +2092,7 @@ namespace StormTorrent.Installer
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("MIDNIGHT", isPreview: false);
+            ApplyTheme("STORM DAY", isPreview: false);
             ApplyAccent(0, isPreview: false);
         }
 
@@ -2107,15 +2107,19 @@ namespace StormTorrent.Installer
 
         private static readonly Color[] ThemeSwatches =
         {
-            Color.FromArgb(13, 11, 24),   // MIDNIGHT
-            Color.FromArgb(4, 5, 8),      // NIGHT
-            Color.FromArgb(26, 29, 36),   // DARK
-            Color.FromArgb(241, 245, 249),// DAY
-            Color.FromArgb(45, 36, 78),   // FANTASY
-            Color.FromArgb(252, 238, 9),  // CYBERPUNK
-            Color.FromArgb(146, 114, 72), // WARHAMMER 40K
-            Color.FromArgb(25, 92, 112),  // ELEMENTAL
-            Color.FromArgb(26, 62, 138)   // STORM
+            Color.FromArgb(248, 250, 253), // STORM DAY
+            Color.FromArgb(6, 7, 10),      // STORM NIGHT
+            Color.FromArgb(10, 9, 28),     // STORM MIDNIGHT
+            Color.FromArgb(228, 210, 252), // STORM DREAM
+            Color.FromArgb(239, 237, 228), // STORM ELEMENTS
+            Color.FromArgb(16, 11, 20),    // STORM GOTHIC
+            Color.FromArgb(9, 18, 30),     // STORM ENERGY
+            Color.FromArgb(15, 18, 22),    // STORM BLADE
+            Color.FromArgb(6, 21, 34),     // STORM ELECTRO
+            Color.FromArgb(19, 14, 36),    // STORM FANTASY
+            Color.FromArgb(252, 238, 10),  // STORM CYBERPUNK 2077
+            Color.FromArgb(212, 175, 55),  // STORM WARHAMMER 40K
+            Color.FromArgb(185, 195, 209)  // STORM CITY
         };
 
         private Font? GetDropdownItemFont(int index)
@@ -2470,13 +2474,18 @@ namespace StormTorrent.Installer
                 ForeColor = Color.White,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
-            cmbTheme.Items.AddRange(new object[] { "MIDNIGHT", "NIGHT", "DARK", "DAY", "FANTASY", "CYBERPUNK", "WARHAMMER 40K", "ELEMENTAL", "STORM" });
+            cmbTheme.Items.AddRange(new object[]
+            {
+                "STORM DAY", "STORM NIGHT", "STORM MIDNIGHT", "STORM DREAM", "STORM ELEMENTS",
+                "STORM GOTHIC", "STORM ENERGY", "STORM BLADE", "STORM ELECTRO", "STORM FANTASY",
+                "STORM CYBERPUNK 2077", "STORM WARHAMMER 40K", "STORM CITY"
+            });
             cmbTheme.SetCommittedIndex(0);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
             {
-                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "MIDNIGHT";
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM DAY";
                 ApplyTheme(_committedTheme, isPreview: false);
             };
             cmbTheme.PreviewReverted += _ =>
@@ -2695,18 +2704,24 @@ namespace StormTorrent.Installer
         private void ApplyTheme(string theme, bool isPreview = false)
         {
             if (!isPreview) _committedTheme = theme;
-            isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
-            (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
+            string tKey = (theme ?? "STORM DAY").Trim().ToUpperInvariant();
+            isDayTheme = tKey is "STORM DAY" or "DAY" or "STORM DREAM" or "DREAM" or "STORM ELEMENTS" or "ELEMENTS" or "STORM CITY" or "CITY";
+            (Color bg, Color hdr, Color fg, Color inputBg) = tKey switch
             {
-                "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.White, Color.FromArgb(16, 20, 30)),
-                "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
-                "DAY" => (Color.FromArgb(241, 245, 249), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42), Color.White),
-                "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(22, 30, 56), Color.FromArgb(254, 249, 195), Color.FromArgb(22, 30, 56)),
-                "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(22, 16, 34), Color.FromArgb(252, 238, 9), Color.FromArgb(24, 18, 38)),
-                "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(26, 19, 15), Color.FromArgb(254, 240, 138), Color.FromArgb(26, 19, 15)),
-                "ELEMENTAL" => (Color.FromArgb(9, 19, 24), Color.FromArgb(14, 30, 38), Color.White, Color.FromArgb(14, 30, 38)),
-                "STORM" => (Color.FromArgb(7, 11, 26), Color.FromArgb(16, 25, 54), Color.White, Color.FromArgb(16, 27, 56)),
-                _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.White, Color.FromArgb(24, 20, 44))
+                "STORM DAY" or "DAY" => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White),
+                "STORM NIGHT" or "NIGHT" => (Color.FromArgb(6, 7, 10), Color.FromArgb(13, 16, 22), Color.White, Color.FromArgb(18, 22, 31)),
+                "STORM MIDNIGHT" or "MIDNIGHT" => (Color.FromArgb(10, 9, 28), Color.FromArgb(18, 16, 48), Color.White, Color.FromArgb(24, 22, 62)),
+                "STORM DREAM" or "DREAM" => (Color.FromArgb(228, 210, 252), Color.FromArgb(214, 188, 249), Color.Black, Color.FromArgb(247, 238, 255)),
+                "STORM ELEMENTS" or "ELEMENTS" or "ELEMENTAL" => (Color.FromArgb(239, 237, 228), Color.FromArgb(228, 225, 213), Color.Black, Color.FromArgb(252, 251, 247)),
+                "STORM GOTHIC" or "GOTHIC" => (Color.FromArgb(16, 11, 20), Color.FromArgb(26, 18, 33), Color.White, Color.FromArgb(33, 23, 43)),
+                "STORM ENERGY" or "ENERGY" or "STORM" => (Color.FromArgb(9, 18, 30), Color.FromArgb(16, 30, 48), Color.White, Color.FromArgb(21, 39, 62)),
+                "STORM BLADE" or "BLADE" or "DARK" => (Color.FromArgb(15, 18, 22), Color.FromArgb(24, 28, 34), Color.White, Color.FromArgb(31, 37, 45)),
+                "STORM ELECTRO" or "ELECTRO" => (Color.FromArgb(6, 21, 34), Color.FromArgb(11, 34, 54), Color.White, Color.FromArgb(16, 45, 71)),
+                "STORM FANTASY" or "FANTASY" => (Color.FromArgb(19, 14, 36), Color.FromArgb(29, 22, 54), Color.White, Color.FromArgb(37, 28, 69)),
+                "STORM CYBERPUNK 2077" or "CYBERPUNK 2077" or "CYBERPUNK" => (Color.FromArgb(8, 7, 12), Color.FromArgb(20, 8, 14), Color.White, Color.FromArgb(29, 12, 20)),
+                "STORM WARHAMMER 40K" or "WARHAMMER 40K" => (Color.FromArgb(11, 9, 8), Color.FromArgb(22, 16, 14), Color.White, Color.FromArgb(31, 22, 19)),
+                "STORM CITY" or "CITY" => (Color.FromArgb(185, 195, 209), Color.FromArgb(168, 180, 197), Color.Black, Color.FromArgb(211, 220, 231)),
+                _ => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White)
             };
             this.BackColor = bg;
             headerPanel.BackColor = hdr;
@@ -2714,14 +2729,14 @@ namespace StormTorrent.Installer
             bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
-            lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+            lblSubtitle.ForeColor = isDayTheme ? Color.Black : currentAccent;
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;
             txtInstallPath.AccentColor = currentAccent;
             txtInstallPath.ForeColor = fg;
             txtInstallPath.Invalidate();
-            Color cbBg = isDayTheme ? Color.White : Color.FromArgb(28, 24, 48);
+            Color cbBg = isDayTheme ? inputBg : inputBg;
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
             {
                 cmb.PopupBackColor = cbBg;
@@ -2766,8 +2781,8 @@ namespace StormTorrent.Installer
             }
             else
             {
-                lblStatus.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.FromArgb(226, 232, 240);
-                lblPercent.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+                lblStatus.ForeColor = isDayTheme ? Color.Black : Color.White;
+                lblPercent.ForeColor = isDayTheme ? Color.Black : currentAccent;
             }
 
             btnBrowse.BackColor = bg;
@@ -2776,7 +2791,7 @@ namespace StormTorrent.Installer
             foreach (var btn in new[] { btnBrowse, btnCancel, btnInstall })
             {
                 btn.IsDayTheme = isDayTheme;
-                btn.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.White;
+                btn.ForeColor = isDayTheme ? Color.Black : Color.White;
                 btn.Invalidate();
             }
             if (IsHandleCreated)

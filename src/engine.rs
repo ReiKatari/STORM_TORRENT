@@ -3835,6 +3835,11 @@ impl TorrentEngine {
         normalize_add_default_settings(&mut new_settings);
         new_settings.language = storage::normalize_language_code(&new_settings.language);
         new_settings.font = crate::models::normalize_font_name(&new_settings.font);
+        new_settings.theme = crate::models::normalize_theme_name(&new_settings.theme);
+        new_settings.nav_structure = crate::models::normalize_nav_structure(&new_settings.nav_structure);
+        new_settings.icon_pack = crate::models::normalize_icon_pack(&new_settings.icon_pack);
+        new_settings.layout_view = crate::models::normalize_layout_view(&new_settings.layout_view);
+        new_settings.sidebar_width = new_settings.sidebar_width.clamp(224, 420);
         if new_settings.listen_port == 0 {
             new_settings.listen_port = 51413;
         }
@@ -3853,7 +3858,7 @@ impl TorrentEngine {
         new_settings.auto_task_snapshot_interval_hours =
             new_settings.auto_task_snapshot_interval_hours.clamp(1, 720);
         new_settings.auto_task_snapshot_keep = new_settings.auto_task_snapshot_keep.clamp(1, 200);
-        let (prev_autostart, prev_minimized) = {
+        let (prev_autostart, prev_minimized, appearance_changed) = {
             let cur = self.settings.read().unwrap_or_else(|e| e.into_inner());
             if new_settings.web_password.is_empty() && new_settings.web_password_set {
                 new_settings.web_password = cur.web_password.clone();
@@ -3867,7 +3872,8 @@ impl TorrentEngine {
             new_settings.web_password_set = !new_settings.web_password.is_empty();
             new_settings.web_pin_set = !new_settings.web_pin.is_empty();
             new_settings.proxy_password_set = !new_settings.proxy_password_enc.is_empty();
-            (cur.start_with_windows, cur.start_minimized)
+            let app_changed = new_settings.appearance_changed_vs(&cur);
+            (cur.start_with_windows, cur.start_minimized, app_changed)
         };
 
         if !new_settings.download_dir.trim().is_empty() {
@@ -3891,7 +3897,12 @@ impl TorrentEngine {
         self.preallocate_flag
             .store(new_settings.preallocate, Ordering::Relaxed);
         self.apply_effective_ratelimits(&new_settings);
-        storage::save_settings(&new_settings).map_err(|e| anyhow::anyhow!(e))?;
+        if appearance_changed {
+            storage::save_settings_with_appearance_sync(&new_settings)
+                .map_err(|e| anyhow::anyhow!(e))?;
+        } else {
+            storage::save_settings(&new_settings).map_err(|e| anyhow::anyhow!(e))?;
+        }
 
         {
             let mut flags = self

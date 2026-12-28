@@ -2,6 +2,53 @@
   "use strict";
 
   const THEMES = window.STORM_THEMES || [];
+  const NAV_STRUCTURES = window.STORM_NAV_STRUCTURES || [
+    { id: "s1", key: "struct_s1" },
+    { id: "s2", key: "struct_s2" },
+    { id: "s3", key: "struct_s3" },
+    { id: "s4", key: "struct_s4" },
+    { id: "s5", key: "struct_s5" }
+  ];
+  const ICON_PACKS = window.STORM_ICON_PACKS || [
+    { id: "minimal", key: "pack_minimal" },
+    { id: "studio_3d", key: "pack_studio_3d" },
+    { id: "neon_prism", key: "pack_neon_prism" },
+    { id: "jewel_craft", key: "pack_jewel_craft" },
+    { id: "aurora_glass", key: "pack_aurora_glass" }
+  ];
+  const LAYOUT_VIEWS = window.STORM_LAYOUT_VIEWS || [
+    { id: "flagship", key: "view_flagship" },
+    { id: "compact", key: "view_compact" },
+    { id: "minimal", key: "view_minimal" },
+    { id: "cybergrid", key: "view_cybergrid" }
+  ];
+  function normalizeThemeId(raw) {
+    if (window.STORM_NORMALIZE_THEME) return window.STORM_NORMALIZE_THEME(raw);
+    return String(raw || "day").trim().toLowerCase() || "day";
+  }
+  function themeCssClass(raw) {
+    if (window.STORM_THEME_CSS_CLASS) return window.STORM_THEME_CSS_CLASS(raw);
+    return `theme-${normalizeThemeId(raw).replace(/_/g, "-")}`;
+  }
+  function isLightTheme(raw) {
+    if (window.STORM_IS_LIGHT_THEME) return window.STORM_IS_LIGHT_THEME(raw);
+    return ["day", "dream", "elements", "city"].includes(normalizeThemeId(raw));
+  }
+  function normalizeNavStructure(raw) {
+    const v = String(raw || "s1").trim().toLowerCase();
+    return ["s1", "s2", "s3", "s4", "s5"].includes(v) ? v : "s1";
+  }
+  function normalizeIconPack(raw) {
+    const v = String(raw || "studio_3d").trim().toLowerCase();
+    return ["minimal", "studio_3d", "neon_prism", "jewel_craft", "aurora_glass"].includes(v) ? v : "studio_3d";
+  }
+  function normalizeLayoutView(raw) {
+    const v = String(raw || "flagship").trim().toLowerCase();
+    return ["flagship", "compact", "minimal", "cybergrid"].includes(v) ? v : "flagship";
+  }
+  let lastMaxBtnRectFp = "";
+  let cmdPaletteSelectedIdx = 0;
+  let cmdPaletteItems = [];
   const ACCENTS = window.STORM_ACCENTS || [];
   const FONTS = window.STORM_FONTS || [];
   const LANGS = window.STORM_LANGS || [];
@@ -850,6 +897,7 @@
       modal.classList.remove("is-closing");
       modal.classList.add("hidden");
       restoreFocus();
+      syncWinMaxSnapRect(true);
       return;
     }
     modal.classList.add("is-closing");
@@ -862,6 +910,7 @@
       modal.classList.remove("is-closing");
       modal.classList.add("hidden");
       restoreFocus();
+      syncWinMaxSnapRect(true);
     };
     const onEnd = (ev) => {
       if (
@@ -2082,6 +2131,7 @@
     backdrop.classList.remove("is-closing");
     backdrop.classList.remove("hidden");
     pushModalStack(backdropId);
+    syncWinMaxSnapRect(true);
     const card = backdrop.querySelector(".modal-card");
     requestAnimationFrame(() => {
       clampModalCardToViewport(card);
@@ -2923,7 +2973,13 @@
 
   function applyAppearance(settings) {
     if (!settings) return;
-    const theme = settings.theme || "midnight";
+    const theme = normalizeThemeId(settings.theme || "day");
+    const cssTheme = themeCssClass(theme);
+    const navStruct = normalizeNavStructure(settings.nav_structure || "s1");
+    const iconPack = normalizeIconPack(settings.icon_pack || "studio_3d");
+    const layoutView = normalizeLayoutView(settings.layout_view || "flagship");
+    const iconOnly = !!settings.icon_only_nav;
+    const reducedMotion = !!settings.reduced_motion;
     const compact = !!settings.compact_mode;
     const density = settings.ui_density || "comfortable";
     const dense = density === "compact";
@@ -2931,7 +2987,11 @@
     const sbCollapsed = !!settings.sidebar_collapsed;
     const isMax = document.body.classList.contains("is-maximized");
     const isMobDrawer = document.body.classList.contains("mobile-drawer-open");
-    document.body.className = `theme-${theme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
+    document.body.className = `${cssTheme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${reducedMotion ? " reduced-motion" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
+    document.body.setAttribute("data-struct", navStruct);
+    document.body.setAttribute("data-icon-pack", iconPack);
+    document.body.setAttribute("data-layout-view", layoutView);
+    document.body.setAttribute("data-icon-only", iconOnly ? "1" : "0");
 
     const ribbon = document.getElementById("compactRibbon");
     if (ribbon) ribbon.classList.toggle("hidden", !compact);
@@ -2962,7 +3022,7 @@
 
     cachedThemeVars = {
       accent,
-      isLight: theme === "day",
+      isLight: isLightTheme(theme),
       fontFamily: resolvedFont
     };
 
@@ -2971,7 +3031,7 @@
     cachedUiScale = scaleVal;
     document.documentElement.style.setProperty("--ui-scale", String(scaleVal));
     const nextGap = compact ? 6 : (dense ? 7 : 10);
-    const nextCardLayoutKey = `${compact}|${density}|${scaleVal}|${activeFontId}`;
+    const nextCardLayoutKey = `${compact}|${density}|${scaleVal}|${activeFontId}|${layoutView}`;
     if (measuredCardGap !== nextGap || window.__stormLastCardLayoutKey !== nextCardLayoutKey) {
       measuredCardGap = nextGap;
       measuredCardHeight = 0;
@@ -2979,7 +3039,7 @@
     }
 
     if (!sidebarDragging && settings.sidebar_width) {
-      const sw = Math.max(190, Math.min(440, Number(settings.sidebar_width) || 204));
+      const sw = Math.max(224, Math.min(420, Number(settings.sidebar_width) || 268));
       document.documentElement.style.setProperty("--sidebar-width", `${sw}px`);
     }
 
@@ -2989,13 +3049,17 @@
     document.documentElement.lang = normLang;
     document.documentElement.dir = (normLang === "ar" || normLang === "ur") ? "rtl" : "ltr";
 
-    document.getElementById("btnCompact").classList.toggle("active", compact);
-
-    if (theme === "storm") {
-      startStormCanvas();
-    } else {
-      stopStormCanvas();
+    const compactBtn = document.getElementById("btnCompact");
+    if (compactBtn) {
+      compactBtn.classList.toggle("active", compact);
+      const cTip = trEx(compact ? "tip_exit_compact" : "tip_compact", compact ? "Exit Compact Mode" : "Compact Mode");
+      compactBtn.title = cTip;
+      compactBtn.setAttribute("aria-label", cTip);
     }
+
+    // DEF-012: zero background canvas shader loops by default
+    stopStormCanvas();
+    requestAnimationFrame(() => syncWinMaxSnapRect());
   }
 
   function translateStaticUi(force) {
@@ -3018,6 +3082,23 @@
       const k = el.getAttribute("data-i18n-aria");
       if (k) el.setAttribute("aria-label", trEx(k, el.getAttribute("aria-label") || ""));
     });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-placeholder");
+      if (k) el.setAttribute("placeholder", trEx(k, el.getAttribute("placeholder") || ""));
+    });
+    document.querySelectorAll("#statusFilterNav .nav-pill, #hypHorizNav .nav-pill").forEach((btn) => {
+      const lbl = btn.querySelector(".nav-lbl");
+      if (lbl && lbl.textContent) {
+        btn.setAttribute("data-tip", lbl.textContent.trim());
+        btn.title = lbl.textContent.trim();
+      }
+    });
+    const sbRes = document.getElementById("sidebarResizer");
+    if (sbRes) {
+      const rTip = trEx("resize_sidebar_tip", "Drag to resize sidebar, double-click to reset");
+      sbRes.title = rTip;
+      sbRes.setAttribute("aria-label", rTip);
+    }
 
     const searchInp = document.getElementById("searchInput");
     if (searchInp) searchInp.placeholder = tr("search_placeholder");
@@ -3393,7 +3474,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -3741,8 +3822,12 @@
     document.getElementById("badgePaused").textContent = String(counts.paused);
     document.getElementById("badgeActive").textContent = String(counts.active);
     document.getElementById("badgeError").textContent = String(counts.error);
+    document.querySelectorAll("#hypHorizNav [data-horiz-badge]").forEach((b) => {
+      const fk = b.getAttribute("data-horiz-badge");
+      if (fk && counts[fk] !== undefined) b.textContent = String(counts[fk]);
+    });
 
-    document.querySelectorAll("#statusFilterNav .nav-pill").forEach((btn) => {
+    document.querySelectorAll("#statusFilterNav .nav-pill, #hypHorizNav .nav-pill").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-filter") === activeFilter);
     });
 
@@ -5466,7 +5551,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.0.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5660,7 +5745,7 @@
     const preview = document.getElementById("appearancePreview");
     if (!preview || !appState || !appState.settings) return;
     const s = appState.settings;
-    const themeId = previewHover.theme || s.theme || "midnight";
+    const themeId = normalizeThemeId(previewHover.theme || s.theme || "day");
     const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
     if (!themeObj) return;
     const accentHex = String(previewHover.accent || s.accent || "#8B5CF6").toUpperCase();
@@ -5697,7 +5782,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -5726,7 +5811,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
@@ -5768,19 +5853,43 @@
     const setEcoEl = document.getElementById("setEcosystemSync");
     if (setEcoEl) setEcoEl.checked = s.ecosystem_profile_sync !== false;
 
-    // 9 Themes (STORM HYPER VELVET 2.0.0 uniform auto-sizing icon tile grid)
+    // 13 Canonical STORM HYPERION 2026 Themes (equal-column grid)
+    const curTheme = normalizeThemeId(s.theme || "day");
     const tcEl = document.getElementById("themeChips");
     tcEl.innerHTML = THEMES.map((t) => {
-      const act = (s.theme || "midnight") === t.id;
-      return `<button class="theme-chip hv-icon-tile hv-facet-field ${act ? "active selected" : ""}" data-set-theme="${escapeHtml(t.id)}" type="button"><span class="theme-swatch hv-icon-well" style="background:${escapeHtml(t.swatch)};"></span><span class="hv-icon-label-slot"><span class="hv-icon-label">${escapeHtml(t.name)}</span></span></button>`;
+      const act = curTheme === t.id;
+      return `<button class="theme-chip ${act ? "active" : ""}" data-set-theme="${escapeHtml(t.id)}" type="button"><span class="theme-swatch" style="background:${escapeHtml(t.swatch)};"></span><span>${escapeHtml(t.name)}</span></button>`;
     }).join("");
-    if (window.StormUniformIconGrid) {
-      if (!tcEl._hvGridObserver) {
-        tcEl._hvGridObserver = window.StormUniformIconGrid.observe(tcEl, { maxLines: 3 });
-      } else {
-        requestAnimationFrame(() => window.StormUniformIconGrid.sync(tcEl, { maxLines: 3 }));
-      }
+
+    // 5 Navigation Structures, 5 Icon Packs, 4 Layout Views & Hyperion Switches
+    const curStruct = normalizeNavStructure(s.nav_structure || "s1");
+    const nsEl = document.getElementById("navStructureGrid");
+    if (nsEl) {
+      nsEl.innerHTML = NAV_STRUCTURES.map((st) => {
+        const act = curStruct === st.id;
+        return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-nav-struct="${escapeHtml(st.id)}" type="button">${escapeHtml(trEx(st.key, st.id.toUpperCase()))}</button>`;
+      }).join("");
     }
+    const curPack = normalizeIconPack(s.icon_pack || "studio_3d");
+    const ipEl = document.getElementById("iconPackGrid");
+    if (ipEl) {
+      ipEl.innerHTML = ICON_PACKS.map((pk) => {
+        const act = curPack === pk.id;
+        return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-icon-pack="${escapeHtml(pk.id)}" type="button">${escapeHtml(trEx(pk.key, pk.id))}</button>`;
+      }).join("");
+    }
+    const curView = normalizeLayoutView(s.layout_view || "flagship");
+    const lvEl = document.getElementById("layoutViewGrid");
+    if (lvEl) {
+      lvEl.innerHTML = LAYOUT_VIEWS.map((vw) => {
+        const act = curView === vw.id;
+        return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-layout-view="${escapeHtml(vw.id)}" type="button">${escapeHtml(trEx(vw.key, vw.id))}</button>`;
+      }).join("");
+    }
+    const setIconOnlyEl = document.getElementById("setIconOnlyNav");
+    if (setIconOnlyEl) setIconOnlyEl.checked = !!s.icon_only_nav;
+    const setReducedEl = document.getElementById("setReducedMotion");
+    if (setReducedEl) setReducedEl.checked = !!s.reduced_motion;
 
     // 13 Accents
     const curAcc = String(s.accent || "#8B5CF6").toUpperCase();
@@ -7790,7 +7899,7 @@
                   </div>
                 </div>
                 <div class="rss-feed-meta">
-                  <span>${(f.items && f.items.length) || 0} · ${f.poll_interval_mins || 15}m · ${escapeHtml(chkTime)}</span>
+                  <span>${(f.items && f.items.length) || 0} | ${f.poll_interval_mins || 15}m | ${escapeHtml(chkTime)}</span>
                   ${errTxt}
                 </div>
               </div>`;
@@ -7842,7 +7951,7 @@
               <div class="rss-item-row">
                 <div class="rss-item-info">
                   <div class="rss-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-                  <div class="rss-item-meta">${metaParts.map((p) => `<span>${escapeHtml(p)}</span>`).join("<span>·</span>")}${badgeHtml}</div>
+                  <div class="rss-item-meta">${metaParts.map((p) => `<span>${escapeHtml(p)}</span>`).join("<span>|</span>")}${badgeHtml}</div>
                 </div>
                 <button class="btn-3d btn-primary btn-sm" data-rss-download-feed="${escapeHtml(feedId)}" data-rss-download-guid="${escapeHtml(item.guid)}" type="button">${escapeHtml(tr("rssDownloadItem", "Скачать"))}</button>
               </div>`;
@@ -8352,7 +8461,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.0.6").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.0.7").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -9166,6 +9275,46 @@
     renderDiskSpaceMeter();
   };
 
+  function hasAnyOpenOverlay() {
+    if (document.querySelector(".modal-backdrop:not(.hidden)")) return true;
+    const dropEl = document.getElementById("dropOverlay");
+    if (dropEl && !dropEl.classList.contains("hidden")) return true;
+    return false;
+  }
+
+  function syncWinMaxSnapRect(force) {
+    const btn = document.getElementById("btnWinMax");
+    if (!btn) return;
+    const modalOpen = hasAnyOpenOverlay();
+    document.body.setAttribute("data-modal-open", modalOpen ? "1" : "0");
+    const tb = document.getElementById("titlebar");
+    const tbRect = tb ? tb.getBoundingClientRect() : null;
+    const ratio = tbRect && tbRect.width > 0 ? (window.innerWidth / tbRect.width) : 1;
+    const effZoom = Math.abs(ratio - 1) > 0.015 ? ratio : 1;
+    const dpr = window.devicePixelRatio || 1;
+    const k = effZoom * dpr;
+    const r = btn.getBoundingClientRect();
+    const visible = !modalOpen && r.width > 4 && r.height > 4 && getComputedStyle(btn).visibility !== "hidden";
+    const payload = {
+      visible,
+      x: Math.round(r.left * k),
+      y: Math.round(r.top * k),
+      w: Math.round(r.width * k),
+      h: Math.round(r.height * k)
+    };
+    const fp = `${payload.visible ? 1 : 0}|${payload.x},${payload.y},${payload.w},${payload.h}`;
+    if (!force && fp === lastMaxBtnRectFp) return;
+    lastMaxBtnRectFp = fp;
+    sendIpc("set_max_btn_rect", payload);
+  }
+
+  window.__stormSnapMaxState = function (state) {
+    const btn = document.getElementById("btnWinMax");
+    if (!btn) return;
+    btn.classList.toggle("snap-hover", state === "hover" || state === "active");
+    btn.classList.toggle("snap-active", state === "active");
+  };
+
   window.__stormWindowState = function (payload) {
     const isMax = !!(payload && (typeof payload === "object" ? payload.maximized : payload));
     document.body.classList.toggle("is-maximized", isMax);
@@ -9176,9 +9325,10 @@
       maxBtn.title = tipTxt;
       maxBtn.setAttribute("aria-label", tipTxt);
       maxBtn.innerHTML = isMax
-        ? '<svg data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="3" width="8" height="8" rx="1.2"/><path d="M3 5.5V12a1 1 0 0 0 1 1h6.5"/></svg>'
-        : '<svg data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>';
+        ? '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="7.5" height="7.5" rx="1.4"/><path d="M5.5 5V3.6A1.1 1.1 0 0 1 6.6 2.5h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1H10.5"/></svg>'
+        : '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/></svg>';
     }
+    requestAnimationFrame(() => syncWinMaxSnapRect(true));
   };
 
   window.__stormSetMaximized = function (flag) {
@@ -9222,6 +9372,7 @@
   window.__stormDragOverlay = function (show) {
     const overlay = document.getElementById("dropOverlay");
     if (overlay) overlay.classList.toggle("hidden", !show);
+    syncWinMaxSnapRect(true);
   };
 
   window.__stormClipboardMagnet = function (magnetUri) {
@@ -9438,25 +9589,36 @@
   (() => {
     const resizer = document.getElementById("sidebarResizer");
     if (!resizer) return;
-    let currentWidth = 266;
+    let currentWidth = 268;
     resizer.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       sidebarDragging = true;
       resizer.classList.add("dragging");
       const sb = document.getElementById("sidebar");
-      currentWidth = sb ? Math.round(sb.getBoundingClientRect().width) : 266;
+      currentWidth = sb ? Math.round(sb.getBoundingClientRect().width) : 268;
+    });
+    resizer.addEventListener("dblclick", () => {
+      currentWidth = 268;
+      document.documentElement.style.setProperty("--sidebar-width", "268px");
+      if (appState && appState.settings) appState.settings.sidebar_width = 268;
+      sendIpc("save_sidebar_width", { width: 268 });
+      requestAnimationFrame(() => syncWinMaxSnapRect());
     });
     window.addEventListener("mousemove", (e) => {
       if (!sidebarDragging) return;
-      currentWidth = Math.max(190, Math.min(440, Math.round(e.clientX)));
+      const isRtl = document.documentElement.dir === "rtl";
+      const rawW = isRtl ? Math.round(window.innerWidth - e.clientX) : Math.round(e.clientX);
+      currentWidth = Math.max(224, Math.min(420, rawW));
       document.documentElement.style.setProperty("--sidebar-width", `${currentWidth}px`);
     });
     window.addEventListener("mouseup", () => {
       if (!sidebarDragging) return;
       sidebarDragging = false;
       resizer.classList.remove("dragging");
-      updateSettingsPatch({ sidebar_width: currentWidth });
+      if (appState && appState.settings) appState.settings.sidebar_width = currentWidth;
+      sendIpc("save_sidebar_width", { width: currentWidth });
+      requestAnimationFrame(() => syncWinMaxSnapRect());
     });
   })();
 
@@ -9546,6 +9708,18 @@
     renderTorrentsList();
     renderDetailsDrawer();
   });
+  const hypHorizNavEl = document.getElementById("hypHorizNav");
+  if (hypHorizNavEl) {
+    hypHorizNavEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-filter]");
+      if (!btn) return;
+      activeFilter = btn.getAttribute("data-filter") || "all";
+      renderSidebar();
+      renderToolbarState();
+      renderTorrentsList();
+      renderDetailsDrawer();
+    });
+  }
 
   document.getElementById("btnCreateCategory").addEventListener("click", () => {
     document.getElementById("catOldName").value = "";
@@ -11327,6 +11501,31 @@
   document.getElementById("setAlwaysOnTop").addEventListener("change", (e) => updateSettingsPatch({ always_on_top: e.target.checked }));
   const setEcoSyncBtn = document.getElementById("setEcosystemSync");
   if (setEcoSyncBtn) setEcoSyncBtn.addEventListener("change", (e) => updateSettingsPatch({ ecosystem_profile_sync: e.target.checked }));
+  const nsGrid = document.getElementById("navStructureGrid");
+  if (nsGrid) {
+    nsGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-set-nav-struct]");
+      if (btn) updateSettingsPatch({ nav_structure: btn.getAttribute("data-set-nav-struct") });
+    });
+  }
+  const ipGrid = document.getElementById("iconPackGrid");
+  if (ipGrid) {
+    ipGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-set-icon-pack]");
+      if (btn) updateSettingsPatch({ icon_pack: btn.getAttribute("data-set-icon-pack") });
+    });
+  }
+  const lvGrid = document.getElementById("layoutViewGrid");
+  if (lvGrid) {
+    lvGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-set-layout-view]");
+      if (btn) updateSettingsPatch({ layout_view: btn.getAttribute("data-set-layout-view") });
+    });
+  }
+  const iconOnlySw = document.getElementById("setIconOnlyNav");
+  if (iconOnlySw) iconOnlySw.addEventListener("change", (e) => updateSettingsPatch({ icon_only_nav: e.target.checked }));
+  const redMotSw = document.getElementById("setReducedMotion");
+  if (redMotSw) redMotSw.addEventListener("change", (e) => updateSettingsPatch({ reduced_motion: e.target.checked }));
 
   document.getElementById("btnBrowseDownloadDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_download_dir" }));
   document.getElementById("btnBrowseWatchDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_watch_dir" }));
@@ -11836,7 +12035,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.6").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.7").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -12286,8 +12485,151 @@
   window.addEventListener("keyup", (e) => { isShiftHeld = e.shiftKey; });
   window.addEventListener("blur", () => { isShiftHeld = false; });
 
+  function buildCmdPaletteEntries(query) {
+    const q = String(query || "").trim().toLowerCase();
+    const out = [];
+    const pushItem = (label, cat, run) => {
+      if (!q || label.toLowerCase().includes(q) || cat.toLowerCase().includes(q)) {
+        out.push({ label, cat, run });
+      }
+    };
+    const cNav = trEx("cmd_cat_nav", "Navigation");
+    const cAct = trEx("cmd_cat_action", "Action");
+    const cSet = trEx("cmd_cat_settings", "Settings");
+    const cTor = trEx("cmd_cat_torrent", "Torrent");
+
+    [
+      ["all", "nav_all"],
+      ["downloading", "nav_downloading"],
+      ["seeding", "nav_seeding"],
+      ["completed", "nav_completed"],
+      ["paused", "nav_paused"],
+      ["active", "nav_active"],
+      ["error", "nav_errors"]
+    ].forEach(([fid, key]) => {
+      pushItem(trEx(key, fid), cNav, () => {
+        activeFilter = fid;
+        renderSidebar();
+        renderToolbarState();
+        renderTorrentsList();
+        renderDetailsDrawer();
+      });
+    });
+
+    pushItem(trEx("add_torrent", "Add Torrent"), cAct, () => sendIpc("pick_torrent_file", {}));
+    pushItem(trEx("add_magnet", "Add Magnet"), cAct, () => openAddModal("magnet", ""));
+    pushItem(trEx("tip_settings", "Settings"), cSet, () => openSettingsModal("appearance"));
+    pushItem(trEx("stab_appearance", "Appearance"), cSet, () => openSettingsModal("appearance"));
+    pushItem(trEx("stab_downloads", "Downloads"), cSet, () => openSettingsModal("downloads"));
+    pushItem(trEx("stab_speed", "Speed"), cSet, () => openSettingsModal("speed"));
+    pushItem(trEx("stab_network", "Network"), cSet, () => openSettingsModal("network"));
+    pushItem(trEx("tip_guide", "User Guide"), cAct, () => openGuideModal());
+    pushItem(trEx("compact_mode", "Compact Mode"), cAct, () => {
+      const b = document.getElementById("btnCompact");
+      if (b) b.click();
+    });
+
+    const torrents = (appState && Array.isArray(appState.torrents)) ? appState.torrents : [];
+    for (let i = 0; i < torrents.length && out.length < 48; i += 1) {
+      const t = torrents[i];
+      if (!t || !t.name) continue;
+      if (!q || t.name.toLowerCase().includes(q) || (t.category && t.category.toLowerCase().includes(q))) {
+        pushItem(t.name, cTor, () => {
+          activeFilter = "all";
+          selectedHashes.clear();
+          selectedHashes.add(t.hash);
+          selectTorrentHash(t.hash);
+          renderSidebar();
+          renderTorrentsList();
+          const dr = document.getElementById("detailsDrawer");
+          if (dr) dr.classList.remove("collapsed");
+          renderDetailsDrawer();
+        });
+      }
+    }
+    return out.slice(0, 32);
+  }
+
+  function renderCmdPaletteList() {
+    const listEl = document.getElementById("cmdPaletteList");
+    const inp = document.getElementById("cmdPaletteInput");
+    if (!listEl || !inp) return;
+    cmdPaletteItems = buildCmdPaletteEntries(inp.value);
+    if (cmdPaletteSelectedIdx >= cmdPaletteItems.length) cmdPaletteSelectedIdx = 0;
+    if (cmdPaletteItems.length === 0) {
+      listEl.innerHTML = `<div class="hyp-cmd-empty">${escapeHtml(trEx("cmd_palette_empty", "No results found"))}</div>`;
+      return;
+    }
+    listEl.innerHTML = cmdPaletteItems.map((it, idx) =>
+      `<button class="hyp-cmd-item ${idx === cmdPaletteSelectedIdx ? "selected" : ""}" data-cmd-idx="${idx}" type="button"><span>${escapeHtml(it.label)}</span><span class="hyp-cmd-cat">${escapeHtml(it.cat)}</span></button>`
+    ).join("");
+  }
+
+  function openCmdPalette() {
+    const inp = document.getElementById("cmdPaletteInput");
+    if (inp) inp.value = "";
+    cmdPaletteSelectedIdx = 0;
+    renderCmdPaletteList();
+    openModal("cmdPaletteModal");
+    if (inp) setTimeout(() => inp.focus(), 10);
+  }
+
+  const btnCmdPal = document.getElementById("btnCmdPalette");
+  if (btnCmdPal) btnCmdPal.addEventListener("click", openCmdPalette);
+  const cmdPalInp = document.getElementById("cmdPaletteInput");
+  if (cmdPalInp) {
+    cmdPalInp.addEventListener("input", () => {
+      cmdPaletteSelectedIdx = 0;
+      renderCmdPaletteList();
+    });
+    cmdPalInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        if (cmdPaletteItems.length) {
+          cmdPaletteSelectedIdx = (cmdPaletteSelectedIdx + 1) % cmdPaletteItems.length;
+          renderCmdPaletteList();
+        }
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        if (cmdPaletteItems.length) {
+          cmdPaletteSelectedIdx = (cmdPaletteSelectedIdx - 1 + cmdPaletteItems.length) % cmdPaletteItems.length;
+          renderCmdPaletteList();
+        }
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        const chosen = cmdPaletteItems[cmdPaletteSelectedIdx];
+        closeModalAnimated("cmdPaletteModal");
+        if (chosen && typeof chosen.run === "function") chosen.run();
+      }
+    });
+  }
+  const cmdPalList = document.getElementById("cmdPaletteList");
+  if (cmdPalList) {
+    cmdPalList.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-cmd-idx]");
+      if (!btn) return;
+      const idx = Number(btn.getAttribute("data-cmd-idx"));
+      const chosen = cmdPaletteItems[idx];
+      closeModalAnimated("cmdPaletteModal");
+      if (chosen && typeof chosen.run === "function") chosen.run();
+    });
+  }
+  const cmdPalModal = document.getElementById("cmdPaletteModal");
+  if (cmdPalModal) {
+    cmdPalModal.addEventListener("mousedown", (ev) => {
+      if (ev.target === cmdPalModal) closeModalAnimated("cmdPaletteModal");
+    });
+  }
+
   // Keyboard Shortcuts: Ctrl+O, Ctrl+A, Space, Delete, ESC
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      const cm = document.getElementById("cmdPaletteModal");
+      if (cm && !cm.classList.contains("hidden")) closeModalAnimated("cmdPaletteModal");
+      else openCmdPalette();
+      return;
+    }
     if (e.key === "F1") {
       e.preventDefault();
       openGuideModal();
@@ -12491,6 +12833,7 @@
 
   window.addEventListener("resize", () => {
     clampVisibleModals();
+    requestAnimationFrame(() => syncWinMaxSnapRect());
     measuredCardHeight = 0;
     const colPop = document.getElementById("colPickerPopover");
     if (colPop && !colPop.classList.contains("hidden")) positionColPickerPopover();
@@ -12558,6 +12901,7 @@
   requestAnimationFrame(() => {
     sendIpc("ui_ready", {});
     redrawVisibleCanvases();
+    syncWinMaxSnapRect(true);
   });
 
   // Resilient startup bootstrap pull until initial state arrives

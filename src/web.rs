@@ -3305,7 +3305,7 @@ async fn storm_settings(
         return r;
     }
 
-    let new_settings: AppSettings = match serde_json::from_value(raw_body.clone()) {
+    let mut new_settings: AppSettings = match serde_json::from_value(raw_body.clone()) {
         Ok(parsed) => parsed,
         Err(err) => {
             return (
@@ -3315,6 +3315,10 @@ async fn storm_settings(
                 .into_response();
         }
     };
+    new_settings.theme = crate::models::normalize_theme_name(&new_settings.theme);
+    new_settings.nav_structure = crate::models::normalize_nav_structure(&new_settings.nav_structure);
+    new_settings.icon_pack = crate::models::normalize_icon_pack(&new_settings.icon_pack);
+    new_settings.layout_view = crate::models::normalize_layout_view(&new_settings.layout_view);
 
     let (cur_snapshot, prev_port, prev_lan, prev_enabled) = {
         let cur = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());

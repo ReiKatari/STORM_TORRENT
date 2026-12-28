@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/fonts.css" />
   <link rel="stylesheet" href="/mobile.css" />
 </head>
-<body class="theme-midnight">
+<body class="theme-day" data-icon-pack="studio_3d" data-layout-view="flagship">
   <canvas id="storm-canvas" aria-hidden="true"></canvas>
   <div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
 
@@ -24,7 +24,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.6</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.7</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -321,6 +321,21 @@
             <div class="field-head" data-i18n="font_label">Font</div>
             <div id="font-grid" class="font-grid"></div>
           </div>
+
+          <div class="field-block">
+            <div class="field-head" data-i18n="setting_icon_pack">Icon Pack</div>
+            <div id="mob-icon-pack-grid" class="hyp-mob-grid hyp-mob-grid-3"></div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-head" data-i18n="setting_layout_view">Layout View</div>
+            <div id="mob-layout-view-grid" class="hyp-mob-grid hyp-mob-grid-2"></div>
+          </div>
+
+          <label class="toggle-row hyp-switch-card" for="set-mob-reduced-motion">
+            <span data-i18n="setting_reduced_motion">Reduced Motion</span>
+            <input id="set-mob-reduced-motion" type="checkbox" class="storm-switch" />
+          </label>
         </div>
 
         <div class="panel-card">
@@ -368,7 +383,7 @@
             <img src="/icon.png" alt="STORM TORRENT" class="mobile-about-icon" width="48" height="48" />
             <div>
               <div class="mobile-about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="mobile-about-ver" id="settings-version">3.0.6</div>
+              <div class="mobile-about-ver" id="settings-version">3.0.7</div>
             </div>
           </div>
           <p class="mobile-about-desc" data-i18n="about_desc">Ultra-light, fast BitTorrent client for Windows and Android powered by Rust and librqbit.</p>

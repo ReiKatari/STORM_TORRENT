@@ -28,8 +28,8 @@ android {
         applicationId = "com.storm.torrent"
         minSdk = 24
         targetSdk = 36
-        versionCode = 30006
-        versionName = "3.0.6"
+        versionCode = 30007
+        versionName = "3.0.7"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -71,9 +71,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
 
-    kotlinOptions {
-        jvmTarget = "17"
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 

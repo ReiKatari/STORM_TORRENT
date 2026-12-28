@@ -1697,7 +1697,7 @@ unsafe fn paint_widget(
         .map(|s| s.snapshot.clone())
         .unwrap_or_default();
     let colors: TrayThemeColors = theme_tray_colors(&snap.theme, &snap.accent);
-    let is_light = snap.theme == "day";
+    let is_light = crate::models::is_light_theme(&snap.theme);
     let size_mode = normalize_widget_size_mode(&snap.size_mode);
 
     let mem_dc = CreateCompatibleDC(hdc);

@@ -183,6 +183,7 @@ impl ReadBuf {
         advance!(self, len);
     }
 
+    #[cfg(any(test, feature = "multi-tb-selftest"))]
     pub(crate) fn capacity(&self) -> usize {
         self.buf.len()
     }
