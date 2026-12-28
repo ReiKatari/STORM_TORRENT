@@ -300,7 +300,7 @@ Chạy `Setup.exe` trên Windows, giải nén `Portable.zip` hoặc cài đặt 
 <details>
 <summary>اردو</summary>
 
-<div>
+<div dir="rtl">
 
 **ونڈوز اور اینڈرائیڈ کے لیے Rust میں تیار کردہ نہایت ہلکا BitTorrent کلائنٹ**
 
@@ -318,7 +318,7 @@ Chạy `Setup.exe` trên Windows, giải nén `Portable.zip` hoặc cài đặt 
 <details>
 <summary>العربية</summary>
 
-<div>
+<div dir="rtl">
 
 **عميل BitTorrent فائق الخفة بلغة Rust لنظامي Windows وAndroid**
 
