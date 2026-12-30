@@ -2250,6 +2250,9 @@
 
   function clampModalCardToViewport(card) {
     if (!card) return;
+    if (!card.classList.contains("is-custom-sized") && !card.classList.contains("is-custom-positioned")) {
+      return;
+    }
     const sc = cachedUiScale || 1;
     const vw = (window.innerWidth || 1280) / sc;
     const vh = (window.innerHeight || 800) / sc;
@@ -2320,66 +2323,18 @@
     const card = cardOverride || (backdrop ? backdrop.querySelector(".modal-card") : null);
     if (!card) return;
 
-    // Reset drag-fixed positioning so window opens centered on screen
+    // Always open centered at proportional 90% width x 90% height of the main window
     card.classList.remove("is-custom-positioned");
+    card.classList.remove("is-custom-sized");
     if (card.id !== "colPickerPopover") {
       card.style.position = "";
     }
     card.style.left = "";
     card.style.top = "";
+    card.style.width = "";
+    card.style.height = "";
     card.style.margin = "";
     card.style.transform = "";
-
-    const sc = cachedUiScale || 1;
-    const vw = (window.innerWidth || 1280) / sc;
-    const vh = (window.innerHeight || 800) / sc;
-    const isSettings = modalId === "settingsModal";
-    const isColPicker = modalId === "colPickerPopover";
-    const pad = isSettings ? 24 : 32;
-    const minW = isSettings
-      ? Math.min(320, Math.max(240, vw - pad))
-      : isColPicker
-        ? Math.min(460, Math.max(280, vw - pad))
-        : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
-    const minH = isSettings
-      ? Math.min(360, Math.max(200, vh - pad))
-      : isColPicker
-        ? Math.min(360, Math.max(240, vh - pad))
-        : Math.min(220, Math.max(180, vh - pad));
-    const maxW = Math.max(minW, vw - pad);
-    const maxH = Math.max(minH, vh - pad);
-
-    const backendW = isSettings && appState && appState.settings ? Number(appState.settings.settings_modal_w) : 0;
-    const backendH = isSettings && appState && appState.settings ? Number(appState.settings.settings_modal_h) : 0;
-    if (isSettings && backendW > 0 && backendH > 0) {
-      card.style.width = `${Math.round(Math.max(minW, Math.min(maxW, backendW)))}px`;
-      card.style.height = `${Math.round(Math.max(minH, Math.min(maxH, backendH)))}px`;
-      return;
-    }
-    let raw = null;
-    try { raw = localStorage.getItem(`storm_modal_size_${modalId}`); } catch (err) { console.debug("[STORM]", err); }
-    if (raw) {
-      try {
-        const saved = JSON.parse(raw);
-        if (saved && typeof saved.width === "number" && saved.width > 0) {
-          card.style.width = `${Math.round(Math.max(minW, Math.min(maxW, saved.width)))}px`;
-        } else {
-          card.style.width = "";
-        }
-        if (saved && typeof saved.height === "number" && saved.height > 0) {
-          card.style.height = `${Math.round(Math.max(minH, Math.min(maxH, saved.height)))}px`;
-        } else {
-          card.style.height = "";
-        }
-      } catch (err) {
-        console.debug("[STORM modal size]", err);
-        card.style.width = "";
-        card.style.height = "";
-      }
-    } else if (isSettings || isColPicker) {
-      card.style.width = "";
-      card.style.height = "";
-    }
   }
 
   const modalReturnFocus = new Map();
@@ -2474,6 +2429,7 @@
         e.stopPropagation();
         try { localStorage.removeItem(`storm_modal_size_${modalId}`); } catch (err) { console.debug("[STORM]", err); }
         card.classList.remove("is-custom-positioned");
+        card.classList.remove("is-custom-sized");
         if (card.id !== "colPickerPopover") card.style.position = "";
         card.style.left = "";
         card.style.top = "";
@@ -2509,7 +2465,7 @@
       const rW = rect.width / sc;
       const rH = rect.height / sc;
 
-      card.classList.add("is-resizing", "is-custom-positioned");
+      card.classList.add("is-resizing", "is-custom-positioned", "is-custom-sized");
       card.style.position = "fixed";
       card.style.margin = "0";
       card.style.setProperty("transform", "none", "important");
@@ -3759,6 +3715,44 @@
         renderSettingsModal();
       }
     }
+    if (patch) {
+      if (patch.theme !== undefined) {
+        const curT = normalizeThemeId(merged.theme || "day");
+        document.querySelectorAll("#themeChips [data-set-theme]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-set-theme") === curT);
+        });
+      }
+      if (patch.accent !== undefined) {
+        const curA = String(merged.accent || "").toUpperCase();
+        document.querySelectorAll("#accentDots [data-set-accent]").forEach((b) => {
+          b.classList.toggle("active", String(b.getAttribute("data-set-accent") || "").toUpperCase() === curA);
+        });
+      }
+      if (patch.font !== undefined) {
+        const curF = normalizeFontId(merged.font);
+        document.querySelectorAll("#fontPills [data-set-font]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-set-font") === curF);
+        });
+      }
+      if (patch.nav_structure !== undefined) {
+        const curS = normalizeNavStructure(merged.nav_structure);
+        document.querySelectorAll("#navStructureGrid [data-set-nav-struct]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-set-nav-struct") === curS);
+        });
+      }
+      if (patch.icon_pack !== undefined) {
+        const curP = normalizeIconPack(merged.icon_pack);
+        document.querySelectorAll("#iconPackGrid [data-set-icon-pack]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-set-icon-pack") === curP);
+        });
+      }
+      if (patch.layout_view !== undefined) {
+        const curV = normalizeLayoutView(merged.layout_view);
+        document.querySelectorAll("#layoutViewGrid [data-set-layout-view]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-set-layout-view") === curV);
+        });
+      }
+    }
     sendIpc("update_settings", merged);
     renderAll();
   }
@@ -3822,7 +3816,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.1").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -6006,7 +6000,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.1").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6237,7 +6231,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.1").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6266,7 +6260,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.1").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
@@ -8948,7 +8942,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.1.0").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.1.1").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -13066,7 +13060,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.1.0").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.1.1").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

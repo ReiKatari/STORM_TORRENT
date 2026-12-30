@@ -1950,7 +1950,7 @@ body.theme-day .torrent-progress-track {
 }
 
 .torrent-table tbody td.num {
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2031,6 +2031,7 @@ body.density-spacious .torrent-table tbody tr:not(.virtual-spacer) {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text);
+  text-align: center;
   vertical-align: middle;
   white-space: nowrap;
   border-right: 1px solid rgba(var(--accent-rgb), 0.12);
@@ -13650,4 +13651,145 @@ body[data-layout-view="minimal"] {
 }
 body[data-layout-view="cybergrid"] :is(.btn-3d, .nav-pill, .stat-card, .speed-chart-card, .torrent-card, .settings-section-card) {
   border-radius: 3px !important;
+}
+
+
+/* STORM MONOLITH - Proportional 90% Modals, Frosted Backdrop & Centered Table (3.1.1) */
+/* 1. Lush Frosted Blurred Backdrop Behind Every Opening Window (dark + 4 light themes) */
+.modal-backdrop,
+.modal-overlay {
+  padding: 0 !important;
+}
+.modal-backdrop,
+.modal-overlay,
+.storm-popup-backdrop {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.40) 0%, rgba(4, 6, 12, 0.72) 100%) !important;
+  backdrop-filter: blur(22px) saturate(165%) brightness(0.88) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(165%) brightness(0.88) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-backdrop, .modal-overlay, .storm-popup-backdrop) {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(236, 243, 252, 0.34) 0%, rgba(15, 23, 42, 0.30) 100%) !important;
+  backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
+}
+
+/* 2. Opening Windows Strictly 90% Width x 90% Height of Main Window */
+.modal-backdrop > .modal-card:not(.is-custom-sized),
+#settingsModal .modal-card.modal-xl:not(.is-custom-sized),
+body.compact-mode #settingsModal .modal-card.modal-xl:not(.is-custom-sized),
+#createTorrentModal .modal-card:not(.is-custom-sized),
+#rssModal .modal-card:not(.is-custom-sized),
+#statsModal .modal-card:not(.is-custom-sized),
+.modal-card.add-modal-v2:not(.is-custom-sized),
+.modal-card.create-torrent-modal:not(.is-custom-sized),
+.modal-card.rss-modal:not(.is-custom-sized),
+.modal-card.stats-modal:not(.is-custom-sized),
+.modal-card.snapshot-modal-dialog:not(.is-custom-sized),
+.modal-card.guide-modal:not(.is-custom-sized),
+.modal-card.storm-upd-modal:not(.is-custom-sized),
+.modal-card.hyp-cmd-modal:not(.is-custom-sized),
+.modal-card.modal-sm:not(.is-custom-sized),
+.modal-card.modal-lg:not(.is-custom-sized),
+.modal-card.modal-xl:not(.is-custom-sized) {
+  width: 90% !important;
+  height: 90% !important;
+  max-width: calc(100% - 16px) !important;
+  max-height: calc(100% - 16px) !important;
+  min-width: min(320px, 90%) !important;
+  min-height: min(240px, 90%) !important;
+  box-sizing: border-box !important;
+}
+
+#colPickerPopover.is-centered-popup:not(.is-custom-sized) {
+  width: calc(90vw / var(--ui-scale, 1)) !important;
+  height: calc(90vh / var(--ui-scale, 1)) !important;
+  max-width: calc(100vw / var(--ui-scale, 1) - 16px) !important;
+  max-height: calc(100vh / var(--ui-scale, 1) - 16px) !important;
+  min-width: min(320px, calc(90vw / var(--ui-scale, 1))) !important;
+  min-height: min(240px, calc(90vh / var(--ui-scale, 1))) !important;
+  box-sizing: border-box !important;
+}
+
+.modal-card,
+#colPickerPopover.is-centered-popup {
+  box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(var(--accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-card, #colPickerPopover.is-centered-popup) {
+  box-shadow: 0 28px 84px rgba(15, 23, 42, 0.30), 0 0 0 1px rgba(var(--accent-rgb), 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+/* Balanced interior layout at 90% x 90% */
+.modal-card > .modal-actions,
+.modal-card > .modal-foot {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+.upd-md {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 120px;
+}
+.hyp-cmd-list {
+  flex: 1 1 auto;
+  max-height: none;
+}
+.modal-sm > .modal-form,
+.modal-sm > .storm-upd-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+/* 3. Center Data in ALL Torrent Table Columns Except Name (keep Name header centered) */
+.torrent-table thead th,
+.torrent-table thead th[data-col-id="name"] {
+  text-align: center !important;
+}
+.torrent-table tbody td,
+.torrent-table tbody td.num {
+  text-align: center;
+}
+.torrent-table tbody td.col-name,
+.torrent-table tbody td[data-col="name"] {
+  text-align: start !important;
+}
+.torrent-table tbody td .table-progress {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(100%, 144px);
+  min-width: 0;
+  margin: 0 auto;
+}
+.torrent-table tbody td .table-progress .torrent-progress-track {
+  flex: 1 1 64px;
+  min-width: 36px;
+  height: 6px;
+}
+.torrent-table tbody td .table-progress [data-field="progress-pct"] {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.torrent-table tbody td[data-col="category"] {
+  overflow: hidden;
+}
+.torrent-table tbody td .inline-cat-btn {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.torrent-table tbody td:last-child {
+  text-align: center;
+}
+.torrent-table tbody td:last-child .btn-icon-sm {
+  vertical-align: middle;
+  margin: 0 2px;
 }

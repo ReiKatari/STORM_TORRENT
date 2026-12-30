@@ -4204,3 +4204,34 @@ body[data-layout-view="minimal"] {
 body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .st-slider-card) {
   border-radius: 3px !important;
 }
+
+
+/* STORM MONOLITH - Proportional 90% Modals & Lush Blurred Backdrop (3.1.1) */
+.pc-modal-backdrop,
+.sheet-backdrop,
+.login-overlay {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.42) 0%, rgba(4, 6, 12, 0.74) 100%) !important;
+  backdrop-filter: blur(20px) saturate(160%) brightness(0.88) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) brightness(0.88) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.pc-modal-backdrop, .sheet-backdrop, .login-overlay) {
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(236, 243, 252, 0.36) 0%, rgba(15, 23, 42, 0.32) 100%) !important;
+  backdrop-filter: blur(20px) saturate(160%) brightness(0.97) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) brightness(0.97) !important;
+}
+.pc-modal-card,
+.pc-modal-card.pc-modal-sm {
+  width: 90vw !important;
+  height: 90dvh !important;
+  max-width: 90vw !important;
+  max-height: 90dvh !important;
+  box-sizing: border-box !important;
+}
+.pc-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.pc-modal-foot {
+  flex-shrink: 0;
+}
