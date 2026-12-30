@@ -794,6 +794,9 @@ struct AppController {
     resize_save_gen: Arc<AtomicU64>,
     detail_req_gen: Arc<AtomicU64>,
     state_push_in_flight: Arc<AtomicBool>,
+    detail_drawer_open: Arc<AtomicBool>,
+    detail_wants_files: Arc<AtomicBool>,
+    icon_sent_to_ui: Arc<AtomicBool>,
 }
 
 struct SingleInstanceGuard {
@@ -1524,7 +1527,43 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|v| v.as_str())
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
+            if let Some(open) = msg.payload.get("drawer_open").and_then(|v| v.as_bool()) {
+                ctrl.detail_drawer_open.store(open, Ordering::Relaxed);
+            }
+            if let Some(wants) = msg.payload.get("include_files").and_then(|v| v.as_bool()) {
+                ctrl.detail_wants_files.store(wants, Ordering::Relaxed);
+            }
             let _ = ctrl.proxy.send_event(UserEvent::SetSelectedTorrent(hash));
+        }
+        "set_detail_view_state" => {
+            if let Some(open) = msg.payload.get("open").and_then(|v| v.as_bool()) {
+                ctrl.detail_drawer_open.store(open, Ordering::Relaxed);
+            }
+            let tab = msg
+                .payload
+                .get("tab")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !tab.is_empty() {
+                ctrl.detail_wants_files
+                    .store(tab == "files", Ordering::Relaxed);
+            }
+            if msg
+                .payload
+                .get("request_now")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                if let Some(h) = msg
+                    .payload
+                    .get("hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                {
+                    spawn_async_detail_push(&ctrl, h);
+                }
+            }
         }
         "queue_action" => {
             let hashes = extract_hashes(&msg.payload);
@@ -1798,7 +1837,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "save_sidebar_width" => {
             if let Some(w) = msg.payload.get("width").and_then(|v| v.as_u64()) {
-                let clamped = (w as u32).clamp(224, 420);
+                let clamped = (w as u32).clamp(224, 560);
                 let updated = {
                     let mut s = ctrl.engine.settings.write().unwrap_or_else(|e| e.into_inner());
                     if s.sidebar_width == clamped {
@@ -2274,6 +2313,9 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if let Some(hash) = msg.payload.get("hash").and_then(|v| v.as_str()) {
                 let clean = hash.trim().to_string();
                 if !clean.is_empty() {
+                    if let Some(inc) = msg.payload.get("include_files").and_then(|v| v.as_bool()) {
+                        ctrl.detail_wants_files.store(inc, Ordering::Relaxed);
+                    }
                     spawn_async_detail_push(ctrl, clean);
                 }
             }
@@ -2673,6 +2715,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .spawn(move || {
                     match storage::enable_windows_long_paths() {
                         Ok(()) => {
+                            storage::invalidate_os_status_cache();
                             let txt = if c.lang() == "ru" {
                                 "Поддержка длинных путей Windows включена"
                             } else {
@@ -2697,6 +2740,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .spawn(move || {
                     match storage::add_firewall_exclusions(listen_port, web_port) {
                         Ok(()) => {
+                            storage::invalidate_os_status_cache();
                             let txt = if c.lang() == "ru" {
                                 "Правила брандмауэра добавлены"
                             } else {
@@ -2717,6 +2761,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .spawn(move || {
                     match storage::register_file_associations() {
                         Ok(()) => {
+                            storage::invalidate_os_status_cache();
                             let txt = if c.lang() == "ru" {
                                 "Ассоциации .torrent и magnet зарегистрированы"
                             } else {
@@ -3908,15 +3953,21 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
 }
 
 fn spawn_async_detail_push(ctrl: &AppController, hash: String) {
+    if !ctrl.detail_drawer_open.load(Ordering::Relaxed) {
+        return;
+    }
+    let include_files = ctrl.detail_wants_files.load(Ordering::Relaxed);
     let req_gen = ctrl.detail_req_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let current_gen = Arc::clone(&ctrl.detail_req_gen);
     let engine = Arc::clone(&ctrl.engine);
     let proxy = ctrl.proxy.clone();
     ctrl.rt.spawn(async move {
-        let detail_opt = tokio::task::spawn_blocking(move || engine.get_torrent_detail(&hash))
-            .await
-            .ok()
-            .flatten();
+        let detail_opt = tokio::task::spawn_blocking(move || {
+            engine.get_torrent_detail_opts(&hash, include_files)
+        })
+        .await
+        .ok()
+        .flatten();
         if req_gen != current_gen.load(Ordering::SeqCst) {
             return;
         }
@@ -3940,20 +3991,27 @@ fn spawn_async_state_push(ctrl: &AppController, selected_hash: Option<String>) {
     {
         return;
     }
+    let drawer_open = ctrl.detail_drawer_open.load(Ordering::Relaxed);
+    let include_files = ctrl.detail_wants_files.load(Ordering::Relaxed);
+    let effective_sel = if drawer_open { selected_hash } else { None };
     let detail_gen = ctrl.detail_req_gen.load(Ordering::SeqCst);
     let current_detail_gen = Arc::clone(&ctrl.detail_req_gen);
     let in_flight = Arc::clone(&ctrl.state_push_in_flight);
+    let icon_sent = Arc::clone(&ctrl.icon_sent_to_ui);
     let engine = Arc::clone(&ctrl.engine);
     let proxy = ctrl.proxy.clone();
     ctrl.rt.spawn(async move {
         let res = tokio::task::spawn_blocking(move || {
-            engine.build_state_and_detail(selected_hash.as_deref())
+            engine.build_state_and_detail_opts(effective_sel.as_deref(), include_files)
         })
         .await;
         in_flight.store(false, Ordering::SeqCst);
-        let Ok((state, detail_opt)) = res else {
+        let Ok((mut state, detail_opt)) = res else {
             return;
         };
+        if icon_sent.swap(true, Ordering::Relaxed) {
+            state.app_icon_data_uri.clear();
+        }
         if let Ok(json_state) = serde_json::to_string(&state) {
             let mut script = format!(
                 "window.__stormReceiveState && window.__stormReceiveState({json_state});"
@@ -3972,6 +4030,7 @@ fn spawn_async_state_push(ctrl: &AppController, selected_hash: Option<String>) {
     });
 }
 
+#[allow(dead_code)]
 fn push_state_and_selected_detail(
     webview: &WebView,
     engine: &TorrentEngine,
@@ -4377,6 +4436,9 @@ fn main() {
     let resize_save_gen = Arc::new(AtomicU64::new(0));
     let detail_req_gen = Arc::new(AtomicU64::new(0));
     let state_push_in_flight = Arc::new(AtomicBool::new(false));
+    let detail_drawer_open = Arc::new(AtomicBool::new(true));
+    let detail_wants_files = Arc::new(AtomicBool::new(false));
+    let icon_sent_to_ui = Arc::new(AtomicBool::new(false));
     let ctrl = AppController {
         engine: Arc::clone(&engine),
         rt: Arc::clone(&rt),
@@ -4388,6 +4450,9 @@ fn main() {
         resize_save_gen: Arc::clone(&resize_save_gen),
         detail_req_gen,
         state_push_in_flight,
+        detail_drawer_open,
+        detail_wants_files,
+        icon_sent_to_ui,
     };
 
     let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
@@ -4504,11 +4569,7 @@ fn main() {
                 if win_showing && (!is_visible || stale) {
                     is_visible = true;
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                    push_state_and_selected_detail(
-                        &webview,
-                        &ctrl.engine,
-                        sel_hash.as_deref(),
-                    );
+                    spawn_async_state_push(&ctrl, sel_hash);
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 }
                 let watch_clipboard = ctrl
@@ -4782,13 +4843,10 @@ fn main() {
                             "window.__stormSetHidden && window.__stormSetHidden(true);",
                         );
                     }
-                    // Always push full state on UiReady (even if shown_once was already set)
+                    // Always push full state asynchronously on UiReady (reset icon cache on fresh WebView)
+                    ctrl.icon_sent_to_ui.store(false, Ordering::Relaxed);
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                    push_state_and_selected_detail(
-                        &webview,
-                        &ctrl.engine,
-                        sel_hash.as_deref(),
-                    );
+                    spawn_async_state_push(&ctrl, sel_hash);
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     let update_info = ctrl.engine.get_update_info();
                     if update_info.update_available
@@ -4832,11 +4890,7 @@ fn main() {
                         "window.__stormSetHidden && window.__stormSetHidden(false);",
                     );
                     let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                    push_state_and_selected_detail(
-                        &webview,
-                        &ctrl.engine,
-                        sel_hash.as_deref(),
-                    );
+                    spawn_async_state_push(&ctrl, sel_hash);
                     *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                     let _ = ctrl.proxy.send_event(UserEvent::PushStateNow);
                 }
@@ -4968,7 +5022,7 @@ fn main() {
                     }
                     let should_push = {
                         let mut guard = last_push.lock().unwrap_or_else(|e| e.into_inner());
-                        if guard.elapsed() >= Duration::from_millis(250) {
+                        if guard.elapsed() >= Duration::from_millis(500) {
                             *guard = Instant::now();
                             true
                         } else {
@@ -4976,10 +5030,10 @@ fn main() {
                         }
                     };
                     if should_push {
-                        let include_detail = {
+                        let include_detail = ctrl.detail_drawer_open.load(Ordering::Relaxed) && {
                             let mut dguard =
                                 last_detail_push.lock().unwrap_or_else(|e| e.into_inner());
-                            if dguard.elapsed() >= Duration::from_millis(1000) {
+                            if dguard.elapsed() >= Duration::from_millis(1500) {
                                 *dguard = Instant::now();
                                 true
                             } else {
@@ -5055,11 +5109,7 @@ fn main() {
                             "window.__stormSetHidden && window.__stormSetHidden(false);",
                         );
                         let sel_hash = snapshot_selected_hash(&selected_detail_hash);
-                        push_state_and_selected_detail(
-                            &webview,
-                            &ctrl.engine,
-                            sel_hash.as_deref(),
-                        );
+                        spawn_async_state_push(&ctrl, sel_hash);
                         *last_push.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                         let _ = webview.evaluate_script(
                             "window.__stormOpenAddUrl && window.__stormOpenAddUrl('');",

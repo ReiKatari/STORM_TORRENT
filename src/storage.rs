@@ -13,7 +13,7 @@ use std::process::Command;
 #[cfg(target_os = "windows")]
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -652,7 +652,7 @@ fn migrate_loaded_settings(parsed: &mut AppSettings) -> bool {
         parsed.layout_view = normalized_view;
         changed = true;
     }
-    if parsed.sidebar_width < 224 || parsed.sidebar_width > 420 {
+    if parsed.sidebar_width < 224 || parsed.sidebar_width > 560 {
         parsed.sidebar_width = 268;
         changed = true;
     }
@@ -1789,6 +1789,35 @@ pub fn enable_windows_long_paths() -> anyhow::Result<()> {
     }
 }
 
+static OS_STATUS_CACHE: OnceLock<Mutex<Option<(Instant, bool, bool, bool, bool)>>> = OnceLock::new();
+const OS_STATUS_CACHE_TTL: Duration = Duration::from_secs(60);
+
+pub fn get_cached_os_status() -> (bool, bool, bool, bool) {
+    let cell = OS_STATUS_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cell.lock() {
+        if let Some((ts, mag, tor, lp, fw)) = *guard {
+            if ts.elapsed() < OS_STATUS_CACHE_TTL {
+                return (mag, tor, lp, fw);
+            }
+        }
+    }
+    let (mag, tor) = check_file_associations();
+    let lp = is_long_paths_enabled();
+    let fw = check_firewall_exclusions();
+    if let Ok(mut guard) = cell.lock() {
+        *guard = Some((Instant::now(), mag, tor, lp, fw));
+    }
+    (mag, tor, lp, fw)
+}
+
+pub fn invalidate_os_status_cache() {
+    if let Some(cell) = OS_STATUS_CACHE.get() {
+        if let Ok(mut guard) = cell.lock() {
+            *guard = None;
+        }
+    }
+}
+
 pub fn check_firewall_exclusions() -> bool {
     #[cfg(target_os = "windows")]
     {
@@ -2296,6 +2325,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.path);
         }
+    }
+
+    #[test]
+    fn sidebar_width_migration_preserves_up_to_560() {
+        let mut s = AppSettings {
+            sidebar_width: 500,
+            ..Default::default()
+        };
+        let _ = migrate_loaded_settings(&mut s);
+        assert_eq!(s.sidebar_width, 500);
+
+        s.sidebar_width = 561;
+        assert!(migrate_loaded_settings(&mut s));
+        assert_eq!(s.sidebar_width, 268);
     }
 
     #[cfg(target_os = "windows")]

@@ -592,7 +592,7 @@ impl TorrentStateLive {
                         };
                         tick_count = tick_count.wrapping_add(1);
                         state.evict_idle_cache_slots().await;
-                        if tick_count % 6 == 0 && state.peers.states.len() > 300 {
+                        if tick_count % 3 == 0 && state.peers.states.len() > 200 {
                             state.prune_inactive_peers();
                         }
                     }
@@ -880,6 +880,9 @@ impl TorrentStateLive {
         }
     }
 
+    const MAX_QUEUED_PEERS_PER_TORRENT: usize = 1500;
+    const MAX_TOTAL_PEER_STATES_PER_TORRENT: usize = 2500;
+
     fn prune_inactive_peers(&self) {
         let candidates: Vec<SocketAddr> = self
             .peers
@@ -903,6 +906,12 @@ impl TorrentStateLive {
                 self.peers.stats.dec(s);
                 self.peers.session_stats.dec(s);
             }
+        }
+
+        // Bound retained Queued peer entries so DHT/PEX/tracker floods cannot bloat RAM.
+        let keep_queued = Self::MAX_QUEUED_PEERS_PER_TORRENT / 2;
+        if self.peers.states.len() > Self::MAX_QUEUED_PEERS_PER_TORRENT {
+            let _ = self.peers.prune_excess_queued(keep_queued);
         }
     }
 
@@ -1242,6 +1251,13 @@ impl TorrentStateLive {
         let state = self;
         loop {
             let addr = peer_queue_rx.recv().await.ok_or(Error::TorrentIsNotLive)?;
+            if !state
+                .peers
+                .with_peer(addr, |p| matches!(p.get_state(), PeerState::Queued))
+                .unwrap_or(false)
+            {
+                continue;
+            }
             if state.shared.options.disable_upload() && state.is_finished_and_no_active_streams() {
                 debug!(?addr, "ignoring peer as we are finished");
                 state.peers.mark_peer_not_needed(addr);
@@ -1369,6 +1385,12 @@ impl TorrentStateLive {
     }
 
     pub(crate) fn add_peer_if_not_seen(&self, addr: SocketAddr) -> crate::Result<bool> {
+        if self.peers.states.len() >= Self::MAX_TOTAL_PEER_STATES_PER_TORRENT
+            || self.peers.stats.queued.load(Ordering::Relaxed) as usize
+                >= Self::MAX_QUEUED_PEERS_PER_TORRENT
+        {
+            return Ok(false);
+        }
         match self.peers.add_if_not_seen(addr) {
             Some(handle) => handle,
             None => return Ok(false),

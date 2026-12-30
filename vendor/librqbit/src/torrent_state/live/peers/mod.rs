@@ -83,6 +83,37 @@ impl PeerStates {
             .flatten()
     }
 
+    pub(crate) fn prune_excess_queued(&self, keep_max: usize) -> usize {
+        let mut queued_addrs: Vec<SocketAddr> = self
+            .states
+            .iter()
+            .filter_map(|entry| {
+                if matches!(entry.value().get_state(), PeerState::Queued) {
+                    Some(*entry.key())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if queued_addrs.len() <= keep_max {
+            return 0;
+        }
+        let excess = queued_addrs.len() - keep_max;
+        let mut removed = 0usize;
+        for addr in queued_addrs.drain(..excess) {
+            if let Some((_, p)) = self
+                .states
+                .remove_if(&addr, |_, p| matches!(p.get_state(), PeerState::Queued))
+            {
+                let s = p.get_state();
+                self.stats.dec(s);
+                self.session_stats.dec(s);
+                removed += 1;
+            }
+        }
+        removed
+    }
+
     pub fn drop_peer(&self, handle: PeerHandle) -> Option<Peer> {
         let p = self.states.remove(&handle).map(|r| r.1)?;
         let s = p.get_state();
@@ -307,5 +338,24 @@ mod tests {
 
         peers.drop_peer(a).unwrap();
         assert_eq!(live_seeders(&peers), (1, 1));
+    }
+
+    #[test]
+    fn queued_peer_cap_and_pruning_decrements_stats_cleanly() {
+        let peers = make_peer_states();
+        for i in 0..2000u16 {
+            let ip = std::net::Ipv4Addr::new(10, 0, (i / 250) as u8, (i % 250) as u8);
+            let addr = SocketAddr::from((ip, 20000 + i));
+            assert!(peers.add_if_not_seen(addr).is_some());
+        }
+        assert_eq!(peers.states.len(), 2000);
+        assert_eq!(peers.stats().queued, 2000);
+        assert_eq!(peers.session_stats.snapshot().queued, 2000);
+
+        let removed = peers.prune_excess_queued(750);
+        assert_eq!(removed, 1250);
+        assert_eq!(peers.states.len(), 750);
+        assert_eq!(peers.stats().queued, 750);
+        assert_eq!(peers.session_stats.snapshot().queued, 750);
     }
 }

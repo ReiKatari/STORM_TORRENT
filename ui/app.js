@@ -647,20 +647,20 @@
   };
 
   const DEFAULT_TABLE_COLUMNS = [
-    { id: "name", visible: true, width: 260 },
-    { id: "state", visible: true, width: 130 },
+    { id: "name", visible: true, width: 280 },
+    { id: "state", visible: true, width: 120 },
     { id: "progress", visible: true, width: 140 },
-    { id: "size", visible: true, width: 118 },
-    { id: "remaining", visible: true, width: 96 },
-    { id: "dl_speed", visible: true, width: 104 },
-    { id: "up_speed", visible: true, width: 104 },
-    { id: "eta", visible: true, width: 88 },
-    { id: "peers", visible: true, width: 100 },
-    { id: "ratio", visible: true, width: 72 },
-    { id: "category", visible: true, width: 110 },
-    { id: "added_on", visible: true, width: 130 },
-    { id: "avg_speed", visible: false, width: 104 },
-    { id: "availability", visible: false, width: 92 },
+    { id: "size", visible: true, width: 112 },
+    { id: "remaining", visible: true, width: 162 },
+    { id: "dl_speed", visible: true, width: 156 },
+    { id: "up_speed", visible: true, width: 146 },
+    { id: "eta", visible: true, width: 150 },
+    { id: "peers", visible: true, width: 116 },
+    { id: "ratio", visible: true, width: 126 },
+    { id: "category", visible: true, width: 116 },
+    { id: "added_on", visible: true, width: 148 },
+    { id: "avg_speed", visible: false, width: 148 },
+    { id: "availability", visible: false, width: 126 },
     { id: "save_path", visible: false, width: 220 }
   ];
 
@@ -712,6 +712,13 @@
   let inlineCatPopoverEl = null;
   let colPickerPortaled = false;
   let lastCompactMode = null;
+  let lastAppearanceKey = "";
+  let lastSidebarCatsKey = "";
+  let lastSidebarTagsKey = "";
+  let cachedAppIconUri = "";
+  let cachedCardsOffsetTop = -1;
+  let scrollRafPending = false;
+  let scrollRafEl = null;
   let addModalDedicatedMode = false;
   let scheduleActiveBrush = 0;
   let schedulePainting = false;
@@ -1069,12 +1076,14 @@
 
   function selectTorrentHash(hash) {
     selectedHash = hash || null;
+    const drawer = document.getElementById("detailsDrawer");
+    const drawerOpen = !!(drawer && !drawer.classList.contains("collapsed"));
     if (selectedHashes.size > 1) {
       currentDetail = null;
-      sendIpc("set_selected_torrent", { hash: null });
+      sendIpc("set_selected_torrent", { hash: null, drawer_open: drawerOpen, include_files: activeDetailTab === "files" });
       return;
     }
-    sendIpc("set_selected_torrent", { hash: selectedHash });
+    sendIpc("set_selected_torrent", { hash: selectedHash, drawer_open: drawerOpen, include_files: activeDetailTab === "files" });
     if (!selectedHash) {
       currentDetail = null;
     }
@@ -1370,7 +1379,9 @@
     const val = String(text || "");
     if (!val) return;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(val).catch(() => {});
+      navigator.clipboard.writeText(val).catch((err) => {
+        console.debug("clipboard write fallback to native IPC:", err);
+      });
     }
     sendIpc("copy_text", { text: val });
     window.__stormToast("success", tr("toast_copied"));
@@ -2007,46 +2018,285 @@
   // Modals: Resizable / Draggable Support + Safe Viewport Clamping
   // =========================================================================
 
+  const STORM_LAYOUT_KEY = "storm_layout_sizes_v1";
+  const STORM_TABLE_COLS_KEY = "storm_table_col_widths_v1";
+  const STORM_DETAIL_TRACKERS_KEY = "storm_subtable_trackers_w_v1";
+  const STORM_DETAIL_PEERS_KEY = "storm_subtable_peers_w_v1";
+
+  function loadLayoutSizes() {
+    try {
+      const raw = localStorage.getItem(STORM_LAYOUT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed;
+      }
+    } catch (err) { console.debug("[STORM layout]", err); }
+    return {};
+  }
+
+  function saveLayoutPatch(patch) {
+    const cur = loadLayoutSizes();
+    Object.assign(cur, patch);
+    try {
+      localStorage.setItem(STORM_LAYOUT_KEY, JSON.stringify(cur));
+    } catch (err) { console.debug("[STORM layout]", err); }
+  }
+
+  function applySavedLayoutSizes() {
+    const saved = loadLayoutSizes();
+    const drawer = document.getElementById("detailsDrawer");
+    const sc = cachedUiScale || 1;
+    const maxDrawerH = Math.max(180, Math.round((window.innerHeight || 800) / sc - 130));
+    if (drawer && saved.detailsHeight > 0) {
+      drawer.style.height = `${Math.max(110, Math.min(maxDrawerH, Math.round(saved.detailsHeight)))}px`;
+    }
+    const chartBody = document.getElementById("speedChartBody");
+    if (chartBody && saved.speedChartHeight > 0) {
+      chartBody.style.height = `${Math.max(72, Math.min(460, Math.round(saved.speedChartHeight)))}px`;
+    }
+    const statsGrid = document.getElementById("statsGrid");
+    if (statsGrid) {
+      if (saved.statsHeight > 0) {
+        const h = Math.max(64, Math.min(220, Math.round(saved.statsHeight)));
+        statsGrid.querySelectorAll(".stat-card").forEach((c) => { c.style.minHeight = `${h}px`; });
+      }
+      if (Array.isArray(saved.statsCols) && saved.statsCols.length === 4) {
+        const colsCss = saved.statsCols.map((w) => `minmax(120px, ${Math.max(0.4, Math.min(3, Number(w) || 1)).toFixed(3)}fr)`).join(" ");
+        statsGrid.style.setProperty("--kpi-grid-cols", colsCss);
+      }
+    }
+    const sbFooter = document.getElementById("sidebarFooter");
+    if (sbFooter && saved.sidebarFooterHeight > 0) {
+      sbFooter.style.height = `${Math.max(72, Math.min(360, Math.round(saved.sidebarFooterHeight)))}px`;
+    }
+    const root = document.documentElement;
+    if (saved.detailFileSizeW > 0) root.style.setProperty("--detail-file-size-w", `${Math.max(60, Math.min(260, Math.round(saved.detailFileSizeW)))}px`);
+    if (saved.detailFileProgW > 0) root.style.setProperty("--detail-file-prog-w", `${Math.max(70, Math.min(300, Math.round(saved.detailFileProgW)))}px`);
+    if (saved.detailFilePrioW > 0) root.style.setProperty("--detail-file-prio-w", `${Math.max(76, Math.min(260, Math.round(saved.detailFilePrioW)))}px`);
+    if (saved.addVfileSizeW > 0) root.style.setProperty("--add-vfile-size-w", `${Math.max(60, Math.min(260, Math.round(saved.addVfileSizeW)))}px`);
+    if (saved.addVfilePrioW > 0) root.style.setProperty("--add-vfile-prio-w", `${Math.max(84, Math.min(280, Math.round(saved.addVfilePrioW)))}px`);
+  }
+
+  function resetAllLayoutSizes() {
+    try {
+      localStorage.removeItem(STORM_LAYOUT_KEY);
+      localStorage.removeItem(STORM_TABLE_COLS_KEY);
+      localStorage.removeItem(STORM_DETAIL_TRACKERS_KEY);
+      localStorage.removeItem(STORM_DETAIL_PEERS_KEY);
+      localStorage.removeItem("storm_add_modal_sidebar_w");
+      const keysToDrop = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("storm_modal_size_")) keysToDrop.push(k);
+      }
+      keysToDrop.forEach((k) => localStorage.removeItem(k));
+    } catch (err) { console.debug("[STORM layout]", err); }
+
+    const drawer = document.getElementById("detailsDrawer");
+    if (drawer) drawer.style.height = "";
+    const chartBody = document.getElementById("speedChartBody");
+    if (chartBody) chartBody.style.height = "";
+    const statsGrid = document.getElementById("statsGrid");
+    if (statsGrid) {
+      statsGrid.style.removeProperty("--kpi-grid-cols");
+      statsGrid.querySelectorAll(".stat-card").forEach((c) => { c.style.minHeight = ""; });
+    }
+    const sbFooter = document.getElementById("sidebarFooter");
+    if (sbFooter) sbFooter.style.height = "";
+    const root = document.documentElement;
+    ["--detail-file-size-w", "--detail-file-prog-w", "--detail-file-prio-w", "--add-vfile-size-w", "--add-vfile-prio-w"].forEach((v) => root.style.removeProperty(v));
+    root.style.setProperty("--sidebar-width", "268px");
+    if (appState && appState.settings) {
+      appState.settings.sidebar_width = 268;
+      appState.settings.table_columns = DEFAULT_TABLE_COLUMNS.map((c) => Object.assign({}, c));
+      updateSettingsPatch({ sidebar_width: 268, settings_modal_w: 0, settings_modal_h: 0 });
+      sendIpc("save_table_columns", { columns: appState.settings.table_columns });
+    }
+    document.querySelectorAll(".modal-card, #colPickerPopover").forEach((card) => {
+      card.style.position = "";
+      card.style.left = "";
+      card.style.top = "";
+      card.style.width = "";
+      card.style.height = "";
+      card.style.margin = "";
+      card.style.transform = "";
+      card.classList.remove("is-custom-positioned");
+    });
+    const addBody = document.querySelector("#addModal .add-v2-body");
+    if (addBody) addBody.style.removeProperty("--add-modal-sidebar-w");
+    lastAppearanceKey = "";
+    lastTableColsKey = "";
+    lastTableVisibleColsKey = "";
+    cachedCardsOffsetTop = -1;
+    initSubTableResizers();
+    renderTorrentsList();
+    requestAnimationFrame(() => {
+      redrawVisibleCanvases();
+      syncWinMaxSnapRect(true);
+    });
+    if (typeof showToast === "function") {
+      showToast("success", trEx("layout_sizes_reset_done", "Размеры панелей, окон и столбцов сброшены"));
+    }
+  }
+
+  function getSavedActionsColWidth() {
+    try {
+      const raw = localStorage.getItem(STORM_TABLE_COLS_KEY);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        if (obj && typeof obj.actions === "number" && obj.actions >= 64) {
+          return Math.min(260, Math.round(obj.actions));
+        }
+      }
+    } catch (err) { console.debug("[STORM cols]", err); }
+    return 92;
+  }
+
+  function saveTableColWidthLocal(colId, widthPx) {
+    try {
+      const raw = localStorage.getItem(STORM_TABLE_COLS_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      obj[colId] = Math.round(widthPx);
+      localStorage.setItem(STORM_TABLE_COLS_KEY, JSON.stringify(obj));
+    } catch (err) { console.debug("[STORM cols]", err); }
+  }
+
+  function initResizableTableColumns(tableEl, storageKey, defaultWidths) {
+    if (!tableEl) return;
+    const ths = Array.from(tableEl.querySelectorAll("thead th"));
+    if (ths.length === 0) return;
+    let colgroup = tableEl.querySelector("colgroup");
+    if (!colgroup) {
+      colgroup = document.createElement("colgroup");
+      tableEl.insertBefore(colgroup, tableEl.firstChild);
+    }
+    let saved = null;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length === ths.length) saved = parsed;
+      }
+    } catch (err) { console.debug("[STORM subtable]", err); }
+    const widths = ths.map((_, i) => {
+      const v = saved ? Number(saved[i]) : Number(defaultWidths[i]);
+      return Math.max(48, Math.min(900, Math.round(v || 120)));
+    });
+    const applyWidths = () => {
+      colgroup.innerHTML = widths.map((w) => `<col style="width:${w}px;"/>`).join("");
+      let total = 0;
+      ths.forEach((th, i) => {
+        th.style.width = `${widths[i]}px`;
+        total += widths[i];
+      });
+      tableEl.style.width = `${total}px`;
+    };
+    applyWidths();
+
+    ths.forEach((th, idx) => {
+      if (th.querySelector(".col-resizer")) return;
+      const handle = document.createElement("span");
+      handle.className = "col-resizer";
+      handle.title = trEx("tip_resize_col", "Перетащите для изменения ширины (двойной клик - сброс)");
+      th.appendChild(handle);
+      handle.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const sc = cachedUiScale || 1;
+        const startX = e.clientX;
+        const startW = widths[idx];
+        handle.classList.add("is-resizing", "resizing");
+        if (typeof handle.setPointerCapture === "function") {
+          try { handle.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+        }
+        const onMove = (mv) => {
+          widths[idx] = Math.max(48, Math.min(900, Math.round(startW + (mv.clientX - startX) / sc)));
+          applyWidths();
+        };
+        const onUp = () => {
+          handle.classList.remove("is-resizing", "resizing");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          try { localStorage.setItem(storageKey, JSON.stringify(widths)); } catch (err) { console.debug("[STORM]", err); }
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      });
+      handle.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        widths[idx] = Math.max(48, Math.min(900, Math.round(defaultWidths[idx] || 120)));
+        applyWidths();
+        try { localStorage.setItem(storageKey, JSON.stringify(widths)); } catch (err) { console.debug("[STORM]", err); }
+      });
+    });
+  }
+
+  function initSubTableResizers() {
+    initResizableTableColumns(
+      document.getElementById("detailTrackersTable"),
+      STORM_DETAIL_TRACKERS_KEY,
+      [260, 120, 74, 74, 130, 220, 108]
+    );
+    initResizableTableColumns(
+      document.getElementById("detailPeersTable"),
+      STORM_DETAIL_PEERS_KEY,
+      [175, 175, 100, 96, 104, 104, 108, 108]
+    );
+  }
+
   function clampModalCardToViewport(card) {
     if (!card) return;
     const sc = cachedUiScale || 1;
     const vw = (window.innerWidth || 1280) / sc;
     const vh = (window.innerHeight || 800) / sc;
     const isSettings = !!card.closest("#settingsModal");
+    const isColPicker = card.id === "colPickerPopover";
     const pad = isSettings ? 24 : 32;
     const minW = isSettings
       ? Math.min(320, Math.max(240, vw - pad))
-      : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
+      : isColPicker
+        ? Math.min(460, Math.max(280, vw - pad))
+        : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
     const minH = isSettings
       ? Math.min(360, Math.max(200, vh - pad))
-      : Math.min(220, Math.max(180, vh - pad));
+      : isColPicker
+        ? Math.min(360, Math.max(240, vh - pad))
+        : Math.min(220, Math.max(180, vh - pad));
     const maxW = Math.max(minW, vw - pad);
     const maxH = Math.max(minH, vh - pad);
 
     const rect = card.getBoundingClientRect();
-    let curW = rect.width;
-    let curH = rect.height;
+    let curW = rect.width / sc;
+    let curH = rect.height / sc;
     if (curW > maxW) {
       curW = maxW;
       card.style.width = `${Math.round(curW)}px`;
-    } else if (isSettings && card.style.width && curW < minW) {
+    } else if ((isSettings || isColPicker) && card.style.width && curW < minW) {
       curW = minW;
       card.style.width = `${Math.round(curW)}px`;
     }
     if (curH > maxH) {
       curH = maxH;
       card.style.height = `${Math.round(curH)}px`;
-    } else if (isSettings && card.style.height && curH < minH) {
+    } else if ((isSettings || isColPicker) && card.style.height && curH < minH) {
       curH = minH;
       card.style.height = `${Math.round(curH)}px`;
     }
 
-    if (card.style.position === "fixed") {
-      const clampedLeft = Math.max(16, Math.min(Math.max(16, vw - curW - 16), rect.left));
-      const clampedTop = Math.max(16, Math.min(Math.max(16, vh - curH - 16), rect.top));
+    if (card.style.position === "fixed" || card.classList.contains("is-custom-positioned")) {
+      const rLeft = rect.left / sc;
+      const rTop = rect.top / sc;
+      const clampedLeft = Math.max(8, Math.min(Math.max(8, vw - curW - 8), rLeft));
+      const clampedTop = Math.max(8, Math.min(Math.max(8, vh - curH - 8), rTop));
       card.style.left = `${Math.round(clampedLeft)}px`;
       card.style.top = `${Math.round(clampedTop)}px`;
-    } else if (rect.left < 8 || rect.top < 8) {
+      card.style.transform = "none";
+      card.classList.add("is-custom-positioned");
+    } else if (rect.left / sc < 4 || rect.top / sc < 4) {
       card.style.position = "";
       card.style.left = "";
       card.style.top = "";
@@ -2059,16 +2309,22 @@
     document.querySelectorAll(".modal-backdrop:not(.hidden) .modal-card").forEach((card) => {
       clampModalCardToViewport(card);
     });
+    const colPop = document.getElementById("colPickerPopover");
+    if (colPop && !colPop.classList.contains("hidden")) {
+      clampModalCardToViewport(colPop);
+    }
   }
 
-  function restoreModalSize(backdropId) {
-    const backdrop = document.getElementById(backdropId);
-    if (!backdrop) return;
-    const card = backdrop.querySelector(".modal-card");
+  function restoreModalSize(modalId, cardOverride) {
+    const backdrop = document.getElementById(modalId);
+    const card = cardOverride || (backdrop ? backdrop.querySelector(".modal-card") : null);
     if (!card) return;
 
-    // Reset drag-fixed positioning so modal ALWAYS opens centered on screen
-    card.style.position = "";
+    // Reset drag-fixed positioning so window opens centered on screen
+    card.classList.remove("is-custom-positioned");
+    if (card.id !== "colPickerPopover") {
+      card.style.position = "";
+    }
     card.style.left = "";
     card.style.top = "";
     card.style.margin = "";
@@ -2077,14 +2333,19 @@
     const sc = cachedUiScale || 1;
     const vw = (window.innerWidth || 1280) / sc;
     const vh = (window.innerHeight || 800) / sc;
-    const isSettings = backdropId === "settingsModal";
+    const isSettings = modalId === "settingsModal";
+    const isColPicker = modalId === "colPickerPopover";
     const pad = isSettings ? 24 : 32;
     const minW = isSettings
       ? Math.min(320, Math.max(240, vw - pad))
-      : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
+      : isColPicker
+        ? Math.min(460, Math.max(280, vw - pad))
+        : Math.min(card.classList.contains("modal-sm") ? 340 : 420, Math.max(240, vw - pad));
     const minH = isSettings
       ? Math.min(360, Math.max(200, vh - pad))
-      : Math.min(220, Math.max(180, vh - pad));
+      : isColPicker
+        ? Math.min(360, Math.max(240, vh - pad))
+        : Math.min(220, Math.max(180, vh - pad));
     const maxW = Math.max(minW, vw - pad);
     const maxH = Math.max(minH, vh - pad);
 
@@ -2095,7 +2356,8 @@
       card.style.height = `${Math.round(Math.max(minH, Math.min(maxH, backendH)))}px`;
       return;
     }
-    const raw = localStorage.getItem(`storm_modal_size_${backdropId}`);
+    let raw = null;
+    try { raw = localStorage.getItem(`storm_modal_size_${modalId}`); } catch (err) { console.debug("[STORM]", err); }
     if (raw) {
       try {
         const saved = JSON.parse(raw);
@@ -2109,11 +2371,12 @@
         } else {
           card.style.height = "";
         }
-      } catch (_) {
+      } catch (err) {
+        console.debug("[STORM modal size]", err);
         card.style.width = "";
         card.style.height = "";
       }
-    } else if (isSettings) {
+    } else if (isSettings || isColPicker) {
       card.style.width = "";
       card.style.height = "";
     }
@@ -2146,164 +2409,202 @@
     });
   }
 
+  function ensureModalResizeHandles(card, modalId) {
+    if (!card) return;
+    ["n", "s", "e", "w", "nw", "ne", "sw", "se"].forEach((dir) => {
+      let handle = card.querySelector(`.modal-resize-${dir}`);
+      if (!handle) {
+        handle = document.createElement("div");
+        handle.className = `modal-resize-${dir}`;
+        handle.setAttribute("data-modal-resize", dir);
+        if (dir === "se") {
+          handle.title = trEx("tip_resize_window_dblclick", "Потяните для изменения размера (двойной клик - сброс)");
+        }
+        card.appendChild(handle);
+      }
+    });
+    const header = card.querySelector(".modal-head, .modal-header, .storm-upd-head, .hyp-cmd-head, .col-picker-head");
+    if (header && !header.dataset.dragBound) {
+      header.dataset.dragBound = "1";
+      header.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest("button, input, select, a, [data-modal-resize]")) return;
+        e.preventDefault();
+        const sc = cachedUiScale || 1;
+        const rect = card.getBoundingClientRect();
+        const origLeft = rect.left / sc;
+        const origTop = rect.top / sc;
+        const origW = rect.width / sc;
+        const origH = rect.height / sc;
+        card.classList.add("is-custom-positioned");
+        card.style.position = "fixed";
+        card.style.margin = "0";
+        card.style.setProperty("transform", "none", "important");
+        card.style.setProperty("left", `${Math.round(origLeft)}px`, "important");
+        card.style.setProperty("top", `${Math.round(origTop)}px`, "important");
+        card.style.width = `${Math.round(origW)}px`;
+        card.style.height = `${Math.round(origH)}px`;
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        function onMove(ev) {
+          const curSc = cachedUiScale || 1;
+          const dx = (ev.clientX - startX) / curSc;
+          const dy = (ev.clientY - startY) / curSc;
+          const minLeft = 120 - origW;
+          const maxLeft = window.innerWidth / curSc - 120;
+          const maxTop = window.innerHeight / curSc - 56;
+          card.style.left = `${Math.round(Math.max(minLeft, Math.min(maxLeft, origLeft + dx)))}px`;
+          card.style.top = `${Math.round(Math.max(8, Math.min(maxTop, origTop + dy)))}px`;
+        }
+        function onUp() {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        }
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    }
+    if (card && !card.dataset.resizeResetBound) {
+      card.dataset.resizeResetBound = "1";
+      card.addEventListener("dblclick", (e) => {
+        const handle = e.target.closest(".modal-resize-se");
+        if (!handle) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try { localStorage.removeItem(`storm_modal_size_${modalId}`); } catch (err) { console.debug("[STORM]", err); }
+        card.classList.remove("is-custom-positioned");
+        if (card.id !== "colPickerPopover") card.style.position = "";
+        card.style.left = "";
+        card.style.top = "";
+        card.style.width = "";
+        card.style.height = "";
+        card.style.margin = "";
+        card.style.transform = "";
+        if (modalId === "settingsModal" && appState && appState.settings) {
+          updateSettingsPatch({ settings_modal_w: 0, settings_modal_h: 0 });
+        }
+      });
+    }
+  }
+
+  function attachResizableDraggableWindow(card, modalId, opts = {}) {
+    if (!card) return;
+    ensureModalResizeHandles(card, modalId);
+    if (card.dataset.resizeBound) return;
+    card.dataset.resizeBound = "1";
+    card.addEventListener("mousedown", (e) => {
+      const handle = e.target.closest("[data-modal-resize]");
+      if (!handle || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const sc = cachedUiScale || 1;
+      const dir = handle.getAttribute("data-modal-resize");
+      const rect = card.getBoundingClientRect();
+      const rLeft = rect.left / sc;
+      const rTop = rect.top / sc;
+      const rRight = rect.right / sc;
+      const rBottom = rect.bottom / sc;
+      const rW = rect.width / sc;
+      const rH = rect.height / sc;
+
+      card.classList.add("is-resizing", "is-custom-positioned");
+      card.style.position = "fixed";
+      card.style.margin = "0";
+      card.style.setProperty("transform", "none", "important");
+      card.style.setProperty("left", `${Math.round(rLeft)}px`, "important");
+      card.style.setProperty("top", `${Math.round(rTop)}px`, "important");
+      card.style.setProperty("width", `${Math.round(rW)}px`, "important");
+      card.style.setProperty("height", `${Math.round(rH)}px`, "important");
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const isSettings = modalId === "settingsModal";
+      const minW = opts.minW || (isSettings ? 320 : (card.classList.contains("modal-sm") ? 340 : 420));
+      const minH = opts.minH || (isSettings ? 360 : 220);
+      let didResize = false;
+
+      function onMove(ev) {
+        const curSc = cachedUiScale || 1;
+        const dx = (ev.clientX - startX) / curSc;
+        const dy = (ev.clientY - startY) / curSc;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didResize = true;
+        let newW = rW;
+        let newH = rH;
+        let newLeft = rLeft;
+        let newTop = rTop;
+
+        if (dir.includes("e")) {
+          const maxW = window.innerWidth / curSc - rLeft - 8;
+          newW = Math.max(minW, Math.min(maxW, rW + dx));
+        }
+        if (dir.includes("w")) {
+          const maxLeft = rRight - minW;
+          newLeft = Math.max(8, Math.min(maxLeft, rLeft + dx));
+          newW = rRight - newLeft;
+        }
+        if (dir.includes("s")) {
+          const maxH = window.innerHeight / curSc - rTop - 8;
+          newH = Math.max(minH, Math.min(maxH, rH + dy));
+        }
+        if (dir.includes("n")) {
+          const maxTop = rBottom - minH;
+          newTop = Math.max(8, Math.min(maxTop, rTop + dy));
+          newH = rBottom - newTop;
+        }
+
+        card.style.setProperty("left", `${Math.round(newLeft)}px`, "important");
+        card.style.setProperty("top", `${Math.round(newTop)}px`, "important");
+        card.style.setProperty("width", `${Math.round(newW)}px`, "important");
+        card.style.setProperty("height", `${Math.round(newH)}px`, "important");
+        if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
+          renderVirtualFiles();
+        }
+      }
+
+      function onUp() {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        card.classList.remove("is-resizing");
+        if (didResize) {
+          const curSc = cachedUiScale || 1;
+          const finalRect = card.getBoundingClientRect();
+          const rw = Math.round(finalRect.width / curSc);
+          const rh = Math.round(finalRect.height / curSc);
+          try {
+            localStorage.setItem(
+              `storm_modal_size_${modalId}`,
+              JSON.stringify({ width: rw, height: rh })
+            );
+          } catch (err) { console.debug("[STORM]", err); }
+          if (modalId === "settingsModal" && appState && appState.settings) {
+            clearTimeout(settingsResizeTimer);
+            settingsResizeTimer = setTimeout(() => {
+              updateSettingsPatch({ settings_modal_w: rw, settings_modal_h: rh });
+            }, 250);
+          }
+        }
+        if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
+          renderVirtualFiles();
+        }
+      }
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+  }
+
   function initResizableDraggableModals() {
     document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
       const card = backdrop.querySelector(".modal-card");
       if (!card) return;
-      const modalId = backdrop.id || "modal";
-
-      ["n", "s", "e", "w", "nw", "ne", "sw", "se"].forEach((dir) => {
-        if (!card.querySelector(`.modal-resize-${dir}`)) {
-          const handle = document.createElement("div");
-          handle.className = `modal-resize-${dir}`;
-          handle.setAttribute("data-modal-resize", dir);
-          card.appendChild(handle);
-        }
-      });
-
-      const header = card.querySelector(".modal-head, .modal-header");
-      if (header && !header.dataset.dragBound) {
-        header.dataset.dragBound = "1";
-        header.addEventListener("mousedown", (e) => {
-          if (e.button !== 0) return;
-          if (e.target.closest("button, input, select, a")) return;
-          e.preventDefault();
-          const rect = card.getBoundingClientRect();
-          card.style.position = "fixed";
-          card.style.margin = "0";
-          card.style.left = `${rect.left}px`;
-          card.style.top = `${rect.top}px`;
-          card.style.width = `${rect.width}px`;
-          card.style.height = `${rect.height}px`;
-
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const origLeft = rect.left;
-          const origTop = rect.top;
-
-          function onMove(ev) {
-            const sc = cachedUiScale || 1;
-            const dx = (ev.clientX - startX) / sc;
-            const dy = (ev.clientY - startY) / sc;
-            const minLeft = 120 - rect.width / sc;
-            const maxLeft = window.innerWidth / sc - 120;
-            const maxTop = window.innerHeight / sc - 56;
-            const nextLeft = Math.max(minLeft, Math.min(maxLeft, origLeft + dx));
-            const nextTop = Math.max(8, Math.min(maxTop, origTop + dy));
-            card.style.left = `${Math.round(nextLeft)}px`;
-            card.style.top = `${Math.round(nextTop)}px`;
-          }
-
-          function onUp() {
-            window.removeEventListener("mousemove", onMove);
-            window.removeEventListener("mouseup", onUp);
-          }
-
-          window.addEventListener("mousemove", onMove);
-          window.addEventListener("mouseup", onUp);
-        });
-      }
-
-      if (!card.dataset.resizeBound) {
-        card.dataset.resizeBound = "1";
-        card.addEventListener("mousedown", (e) => {
-          const handle = e.target.closest("[data-modal-resize]");
-          if (!handle || e.button !== 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-
-          const dir = handle.getAttribute("data-modal-resize");
-          const rect = card.getBoundingClientRect();
-          card.classList.add("is-resizing");
-          card.style.position = "fixed";
-          card.style.margin = "0";
-          card.style.left = `${rect.left}px`;
-          card.style.top = `${rect.top}px`;
-          card.style.width = `${rect.width}px`;
-          card.style.height = `${rect.height}px`;
-
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const isSettings = modalId === "settingsModal";
-          const minW = isSettings ? 320 : (card.classList.contains("modal-sm") ? 340 : 420);
-          const minH = isSettings ? 360 : 220;
-          let didResize = false;
-
-          function onMove(ev) {
-            const sc = cachedUiScale || 1;
-            const dx = (ev.clientX - startX) / sc;
-            const dy = (ev.clientY - startY) / sc;
-            const rLeft = rect.left / sc;
-            const rTop = rect.top / sc;
-            const rRight = rect.right / sc;
-            const rBottom = rect.bottom / sc;
-            const rW = rect.width / sc;
-            const rH = rect.height / sc;
-            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didResize = true;
-            let newW = rW;
-            let newH = rH;
-            let newLeft = rLeft;
-            let newTop = rTop;
-
-            if (dir.includes("e")) {
-              const maxW = window.innerWidth / sc - rLeft - 8;
-              newW = Math.max(minW, Math.min(maxW, rW + dx));
-            }
-            if (dir.includes("w")) {
-              const maxLeft = rRight - minW;
-              newLeft = Math.max(8, Math.min(maxLeft, rLeft + dx));
-              newW = rRight - newLeft;
-            }
-            if (dir.includes("s")) {
-              const maxH = window.innerHeight / sc - rTop - 8;
-              newH = Math.max(minH, Math.min(maxH, rH + dy));
-            }
-            if (dir.includes("n")) {
-              const maxTop = rBottom - minH;
-              newTop = Math.max(8, Math.min(maxTop, rTop + dy));
-              newH = rBottom - newTop;
-            }
-
-            card.style.left = `${Math.round(newLeft)}px`;
-            card.style.top = `${Math.round(newTop)}px`;
-            card.style.width = `${Math.round(newW)}px`;
-            card.style.height = `${Math.round(newH)}px`;
-            if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
-              renderVirtualFiles();
-            }
-          }
-
-          function onUp() {
-            window.removeEventListener("mousemove", onMove);
-            window.removeEventListener("mouseup", onUp);
-            card.classList.remove("is-resizing");
-            if (didResize) {
-              const finalRect = card.getBoundingClientRect();
-              const rw = Math.round(finalRect.width);
-              const rh = Math.round(finalRect.height);
-              try {
-                localStorage.setItem(
-                  `storm_modal_size_${modalId}`,
-                  JSON.stringify({ width: rw, height: rh })
-                );
-              } catch (err) { console.debug("[STORM]", err); }
-              if (modalId === "settingsModal" && appState && appState.settings) {
-                clearTimeout(settingsResizeTimer);
-                settingsResizeTimer = setTimeout(() => {
-                  updateSettingsPatch({ settings_modal_w: rw, settings_modal_h: rh });
-                }, 250);
-              }
-            }
-            if (modalId === "addModal" && typeof renderVirtualFiles === "function") {
-              renderVirtualFiles();
-            }
-          }
-
-          window.addEventListener("mousemove", onMove);
-          window.addEventListener("mouseup", onUp);
-        });
-      }
+      attachResizableDraggableWindow(card, backdrop.id || "modal");
     });
+    const colPop = document.getElementById("colPickerPopover");
+    if (colPop) {
+      attachResizableDraggableWindow(colPop, "colPickerPopover", { minW: 460, minH: 320 });
+    }
 
     // Restore & bind draggable splitter between left/right columns of #addModal
     const addBody = document.querySelector("#addModal .add-v2-body");
@@ -2991,6 +3292,19 @@
     const sbCollapsed = !!settings.sidebar_collapsed;
     const isMax = document.body.classList.contains("is-maximized");
     const isMobDrawer = document.body.classList.contains("mobile-drawer-open");
+    const accent = settings.accent || "#8B5CF6";
+    const activeFontId = normalizeFontId(settings.font);
+    const rawScale = settings.ui_scale || "auto";
+    const swVal = !sidebarDragging && settings.sidebar_width ? Math.max(224, Math.min(560, Number(settings.sidebar_width) || 268)) : 0;
+    const rawLang = settings.language || "auto";
+    const normLang = String(rawLang).trim().toLowerCase() === "auto" ? detectOsLangFromState() : normalizeLang(rawLang);
+
+    const appearanceKey = `${theme}|${navStruct}|${iconPack}|${layoutView}|${iconOnly ? 1 : 0}|${reducedMotion ? 1 : 0}|${compact ? 1 : 0}|${density}|${sbCollapsed ? 1 : 0}|${isMax ? 1 : 0}|${isMobDrawer ? 1 : 0}|${accent}|${activeFontId}|${rawScale}|${swVal}|${normLang}`;
+    if (appearanceKey === lastAppearanceKey) {
+      return;
+    }
+    lastAppearanceKey = appearanceKey;
+
     document.body.className = `${cssTheme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${reducedMotion ? " reduced-motion" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
     document.body.setAttribute("data-struct", navStruct);
     document.body.setAttribute("data-icon-pack", iconPack);
@@ -3002,14 +3316,21 @@
 
     if (compact && lastCompactMode !== true) {
       const drawer = document.getElementById("detailsDrawer");
-      if (drawer) drawer.classList.add("collapsed");
+      if (drawer && !drawer.classList.contains("collapsed")) {
+        drawer.classList.add("collapsed");
+      }
+      sendIpc("set_detail_view_state", {
+        open: false,
+        tab: activeDetailTab,
+        hash: selectedHash,
+        request_now: false
+      });
     }
     lastCompactMode = compact;
 
     const sbBtn = document.getElementById("btnToggleSidebar");
     if (sbBtn) sbBtn.classList.toggle("active", sbCollapsed);
 
-    const accent = settings.accent || "#8B5CF6";
     const btnGrad = resolveAccentButtonGradient(accent);
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
@@ -3017,7 +3338,6 @@
     document.documentElement.style.setProperty("--s-btn-top", btnGrad.top);
     document.documentElement.style.setProperty("--s-btn-bot", btnGrad.bot);
 
-    const activeFontId = normalizeFontId(settings.font);
     const fontEntry = FONTS.find((f) => f.id === activeFontId) || FONTS[0];
     const resolvedFont = fontEntry ? (FONT_STACKS[fontEntry.id] || fontEntry.family) : '"Century Gothic", "Segoe UI", sans-serif';
     if (fontEntry) {
@@ -3030,7 +3350,6 @@
       fontFamily: resolvedFont
     };
 
-    const rawScale = settings.ui_scale || "auto";
     const scaleVal = rawScale === "auto" ? 1 : (parseInt(rawScale, 10) || 100) / 100;
     cachedUiScale = scaleVal;
     document.documentElement.style.setProperty("--ui-scale", String(scaleVal));
@@ -3040,16 +3359,14 @@
       measuredCardGap = nextGap;
       measuredCardHeight = 0;
       measuredTableRowHeight = 0;
+      cachedCardsOffsetTop = -1;
       window.__stormLastCardLayoutKey = nextCardLayoutKey;
     }
 
-    if (!sidebarDragging && settings.sidebar_width) {
-      const sw = Math.max(224, Math.min(420, Number(settings.sidebar_width) || 268));
-      document.documentElement.style.setProperty("--sidebar-width", `${sw}px`);
+    if (swVal > 0) {
+      document.documentElement.style.setProperty("--sidebar-width", `${swVal}px`);
     }
 
-    const rawLang = settings.language || "auto";
-    const normLang = String(rawLang).trim().toLowerCase() === "auto" ? detectOsLangFromState() : normalizeLang(rawLang);
     window.STORM_CURRENT_LANG = normLang;
     document.documentElement.lang = normLang;
     document.documentElement.dir = (normLang === "ar" || normLang === "ur") ? "rtl" : "ltr";
@@ -3064,6 +3381,7 @@
 
     // DEF-012: zero background canvas shader loops by default
     stopStormCanvas();
+    cachedCardsOffsetTop = -1;
     requestAnimationFrame(() => syncWinMaxSnapRect());
   }
 
@@ -3479,7 +3797,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -3515,13 +3833,14 @@
       if (dhtSpan.textContent !== nextDhtTxt) dhtSpan.textContent = nextDhtTxt;
     }
 
-    const iconSrc = appState.app_icon_data_uri || "/icon.png";
+    if (appState.app_icon_data_uri) cachedAppIconUri = appState.app_icon_data_uri;
+    const iconSrc = cachedAppIconUri || "/icon.png";
     const tIcon = document.getElementById("titleIcon");
     const bIcon = document.getElementById("bodyIcon");
-    if (tIcon && tIcon.getAttribute("src") !== iconSrc && appState.app_icon_data_uri) {
+    if (tIcon && cachedAppIconUri && tIcon.getAttribute("src") !== iconSrc) {
       tIcon.src = iconSrc;
     }
-    if (bIcon && bIcon.getAttribute("src") !== iconSrc && appState.app_icon_data_uri) {
+    if (bIcon && cachedAppIconUri && bIcon.getAttribute("src") !== iconSrc) {
       bIcon.src = iconSrc;
     }
 
@@ -3673,14 +3992,34 @@
     if (!pop) return;
     closeCenteredPopupElement(pop);
     pop.classList.add("hidden");
+    pop.classList.remove("is-custom-positioned");
+    pop.style.left = "";
+    pop.style.top = "";
+    pop.style.transform = "";
+    requestAnimationFrame(() => syncWinMaxSnapRect(true));
   }
 
   function positionColPickerPopover() {
     const pop = document.getElementById("colPickerPopover");
     if (!pop) return;
-    openCenteredPopupElement(pop, tr("colPickerTitle", "Колонки таблицы"), () => {
+    pop.classList.remove("is-custom-positioned");
+    pop.style.left = "";
+    pop.style.top = "";
+    pop.style.transform = "";
+    openCenteredPopupElement(pop, tr("colPickerTitle", "Настройка столбцов таблицы"), () => {
       pop.classList.add("hidden");
+      pop.classList.remove("is-custom-positioned");
+      pop.style.left = "";
+      pop.style.top = "";
+      pop.style.transform = "";
+      requestAnimationFrame(() => syncWinMaxSnapRect(true));
     }, true);
+    restoreModalSize("colPickerPopover", pop);
+    ensureModalResizeHandles(pop, "colPickerPopover");
+    requestAnimationFrame(() => {
+      clampModalCardToViewport(pop);
+      syncWinMaxSnapRect(true);
+    });
   }
 
   function closeInlineCategoryPopover() {
@@ -3836,56 +4175,64 @@
       btn.classList.toggle("active", btn.getAttribute("data-filter") === activeFilter);
     });
 
-    // Categories (union of saved categories and categories referenced by torrents)
+    // Categories (fingerprinted to avoid redundant innerHTML rebuilds)
     const cats = getMergedCategories();
     const catNamesLower = new Set(cats.map((c) => c.name.toLowerCase()));
     const catEl = document.getElementById("sidebarCategories");
-    if (cats.length === 0) {
-      catEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_categories"))}</div>`;
-    } else {
-      catEl.innerHTML = cats
-        .map((c) => {
-          const isAct = activeCategory === c.name;
-          const cnt = catCounts[c.name] || 0;
-          return `
-            <div class="cat-item-wrap">
-              <button class="nav-pill ${isAct ? "active" : ""}" data-select-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(c.save_path || "")}">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
-                <span class="cat-item-name">${escapeHtml(c.name)}</span>
-                <span class="nav-badge">${cnt}</span>
-              </button>
-              <div class="cat-item-actions">
-                <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("edit_category"))}">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
+    const catsKey = `${currentLang()}|${activeCategory}|${cats.map((c) => `${c.name}:${catCounts[c.name] || 0}:${c.save_path || ""}`).join("\u001f")}`;
+    if (catsKey !== lastSidebarCatsKey) {
+      lastSidebarCatsKey = catsKey;
+      if (cats.length === 0) {
+        catEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_categories"))}</div>`;
+      } else {
+        catEl.innerHTML = cats
+          .map((c) => {
+            const isAct = activeCategory === c.name;
+            const cnt = catCounts[c.name] || 0;
+            return `
+              <div class="cat-item-wrap">
+                <button class="nav-pill ${isAct ? "active" : ""}" data-select-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(c.save_path || "")}">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
+                  <span class="cat-item-name">${escapeHtml(c.name)}</span>
+                  <span class="nav-badge">${cnt}</span>
                 </button>
-                <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
-                </button>
-              </div>
-            </div>`;
-        })
-        .join("");
+                <div class="cat-item-actions">
+                  <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("edit_category"))}">
+                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
+                  </button>
+                  <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
+                  </button>
+                </div>
+              </div>`;
+          })
+          .join("");
+      }
     }
 
-    // Tags (filter out exact-category duplicates)
+    // Tags (filter out exact-category duplicates, fingerprinted)
     const allTags = Array.from(new Set([...(appState.tags || []), ...Object.keys(tagCounts)]))
       .filter((tag) => tag && !catNamesLower.has(String(tag).trim().toLowerCase()))
       .sort();
     const tagEl = document.getElementById("sidebarTags");
-    if (allTags.length === 0) {
-      tagEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_tags"))}</div>`;
-    } else {
-      tagEl.innerHTML = allTags
-        .map((tag) => {
-          const isAct = activeTag === tag;
-          const cnt = tagCounts[tag] || 0;
-          return `
-            <div class="sidebar-tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" role="button" tabindex="0">
-              <span>${escapeHtml(tag)} (${cnt})</span>
-              <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" title="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg></button>
-            </div>`;
-        })
-        .join("");
+    const tagsKey = `${currentLang()}|${activeTag}|${allTags.map((tg) => `${tg}:${tagCounts[tg] || 0}`).join("\u001f")}`;
+    if (tagsKey !== lastSidebarTagsKey) {
+      lastSidebarTagsKey = tagsKey;
+      if (allTags.length === 0) {
+        tagEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_tags"))}</div>`;
+      } else {
+        tagEl.innerHTML = allTags
+          .map((tag) => {
+            const isAct = activeTag === tag;
+            const cnt = tagCounts[tag] || 0;
+            return `
+              <div class="sidebar-tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" role="button" tabindex="0">
+                <span>${escapeHtml(tag)} (${cnt})</span>
+                <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" title="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg></button>
+              </div>`;
+          })
+          .join("");
+      }
     }
 
     // Engine Health & MINERVA footer
@@ -4083,27 +4430,39 @@
 
   function renderTableHeaderIfNeeded(visibleCols) {
     const thead = document.getElementById("torrentTableHead");
+    const tableEl = document.getElementById("torrentTable");
+    const colgroupEl = document.getElementById("torrentTableColGroup");
     if (!thead) return;
     const lang = currentLang();
     const s = (appState && appState.settings) || {};
     const activeSortBy = s.sort_by || "added";
     const activeSortDesc = s.sort_desc !== false;
-    const key = `${lang}|${visibleCols.map((c) => `${c.id}:${c.width}`).join(",")}`;
+    const actionsW = getSavedActionsColWidth();
+    const key = `${lang}|${visibleCols.map((c) => `${c.id}:${c.width}`).join(",")}|actions:${actionsW}`;
 
     if (key !== lastTableColsKey && !tableColResizing) {
       lastTableColsKey = key;
+      const totalW = visibleCols.reduce((sum, c) => sum + (Number(c.width) || 100), 0) + actionsW;
+      if (colgroupEl) {
+        colgroupEl.innerHTML = visibleCols.map((c) => `<col data-col-id="${escapeHtml(c.id)}" style="width:${c.width}px;"/>`).join("")
+          + `<col data-col-id="actions" style="width:${actionsW}px;"/>`;
+      }
+      if (tableEl) {
+        tableEl.style.width = `${totalW}px`;
+      }
+      const resizerTip = escapeHtml(trEx("tip_resize_col", "Перетащите для изменения ширины (двойной клик - автоподбор)"));
       const thHtml = visibleCols
         .map((c) => {
           const meta = TABLE_COLUMNS_META[c.id];
           const lbl = tr(meta.labelKey, c.id);
           return `
-            <th class="sortable" data-col-id="${escapeHtml(c.id)}" data-sort="${escapeHtml(meta.sortKey)}" data-col-sort="${escapeHtml(meta.sortKey)}" style="width:${c.width}px;min-width:56px;">
+            <th class="sortable" data-col-id="${escapeHtml(c.id)}" data-sort="${escapeHtml(meta.sortKey)}" data-col-sort="${escapeHtml(meta.sortKey)}" style="width:${c.width}px;min-width:48px;">
               <span>${escapeHtml(lbl)}</span><span class="sort-arrow" aria-hidden="true"></span>
-              <span class="col-resizer" data-col-resize="${escapeHtml(c.id)}"></span>
+              <span class="col-resizer" data-col-resize="${escapeHtml(c.id)}" title="${resizerTip}"></span>
             </th>`;
         })
         .join("");
-      thead.innerHTML = `<tr>${thHtml}<th style="width:78px;min-width:78px;">${escapeHtml(tr("col_actions", "Действия"))}</th></tr>`;
+      thead.innerHTML = `<tr>${thHtml}<th data-col-id="actions" style="width:${actionsW}px;min-width:64px;"><span>${escapeHtml(tr("col_actions", "Действия"))}</span><span class="col-resizer" data-col-resize="actions" title="${resizerTip}"></span></th></tr>`;
       cachedTableSortableThs = Array.from(thead.querySelectorAll("th.sortable"));
     }
 
@@ -4248,7 +4607,16 @@
     return refs;
   }
 
+  function torrentRenderSig(t) {
+    const lang = currentLang();
+    const tagsStr = Array.isArray(t.tags) ? t.tags.slice(0, 4).join(",") : "";
+    return `${lang}|${t.state}|${Math.round((t.progress || 0) * 1000)}|${t.downloaded_bytes || 0}|${t.size_bytes || 0}|${t.remaining_bytes ?? ""}|${t.dl_speed_bps || 0}|${t.up_speed_bps || 0}|${t.avg_dl_speed_bps || 0}|${t.eta_secs ?? ""}|${t.peers_connected || 0}/${t.peers_total || 0}/${t.seeds_connected || 0}/${t.seeds_total || 0}|${(Number(t.availability) || 0).toFixed(2)}|${(t.ratio || 0).toFixed(2)}|${t.name || ""}|${t.category || ""}|${tagsStr}|${t.save_path || ""}|${t.force_start ? 1 : 0}|${t.added_on || 0}|${inlineRenamingHash === t.hash ? 1 : 0}`;
+  }
+
   function patchTorrentCard(cardEl, t) {
+    const sig = torrentRenderSig(t);
+    if (cardEl._stormSig === sig) return;
+    cardEl._stormSig = sig;
     const refs = getCardRefs(cardEl);
     const badge = getTorrentStateBadge(t);
     const bucket = badge.bucket;
@@ -4354,6 +4722,9 @@
   }
 
   function patchTorrentTableRow(rowEl, t) {
+    const sig = torrentRenderSig(t);
+    if (rowEl._stormSig === sig) return;
+    rowEl._stormSig = sig;
     const refs = getRowRefs(rowEl);
     const badge = getTorrentStateBadge(t);
     const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
@@ -4435,49 +4806,29 @@
       return { startIdx: 0, endIdx: listLen, isVirtualized: false };
     }
     const maxIdx = Math.max(0, listLen - 1);
-    const scale = cachedUiScale || 1;
-    if (typeof forcedScrollTop === "number" && forcedScrollTop >= 0) {
-      const activeScroll = getActiveListScrollEl(viewMode);
-      const viewH = (activeScroll && activeScroll.clientHeight) ? activeScroll.clientHeight : (window.innerHeight || 720);
-      const firstVis = Math.max(0, Math.min(maxIdx, Math.floor(forcedScrollTop / rowPitch)));
-      const lastVis = Math.max(firstVis + 1, Math.min(listLen, Math.ceil((forcedScrollTop + viewH) / rowPitch)));
-      const startIdx = Math.max(0, firstVis - VIRTUAL_OVERSCAN);
-      const endIdx = Math.min(listLen, Math.max(startIdx + 1, lastVis + VIRTUAL_OVERSCAN));
-      return { startIdx, endIdx, isVirtualized: true };
+    const activeScroll = getActiveListScrollEl(viewMode);
+    const st = (typeof forcedScrollTop === "number" && forcedScrollTop >= 0)
+      ? forcedScrollTop
+      : (activeScroll ? activeScroll.scrollTop : 0);
+    const viewH = (activeScroll && activeScroll.clientHeight > 0)
+      ? activeScroll.clientHeight
+      : (window.innerHeight || 720);
+
+    let relTop = Math.max(0, st);
+    let relBottom = Math.max(relTop + 1, st + viewH);
+
+    // Zero-reflow path for table mode; cached offset path for cards mode
+    if (viewMode !== "table" && activeScroll && container) {
+      if (cachedCardsOffsetTop < 0) {
+        const scale = cachedUiScale || 1;
+        const sRect = activeScroll.getBoundingClientRect();
+        const lRect = container.getBoundingClientRect();
+        cachedCardsOffsetTop = Math.max(0, ((lRect.top - sRect.top) / scale) + activeScroll.scrollTop);
+      }
+      relTop = Math.max(0, st - cachedCardsOffsetTop);
+      relBottom = Math.max(relTop + 1, (st + viewH) - cachedCardsOffsetTop);
     }
 
-    const scrollEl = document.getElementById("mainScroll");
-    const tableWrapEl = viewMode === "table" ? document.getElementById("torrentTableWrap") : null;
-    let clipTop = 0;
-    let clipBottom = window.innerHeight || 720;
-    if (scrollEl) {
-      const sRect = scrollEl.getBoundingClientRect();
-      if (sRect.height > 0) {
-        clipTop = Math.max(clipTop, sRect.top);
-        clipBottom = Math.min(clipBottom, sRect.bottom);
-      }
-    }
-    if (tableWrapEl && !tableWrapEl.classList.contains("hidden")) {
-      const wRect = tableWrapEl.getBoundingClientRect();
-      if (wRect.height > 0) {
-        clipTop = Math.max(clipTop, wRect.top);
-        clipBottom = Math.min(clipBottom, wRect.bottom);
-      }
-    }
-
-    let relTop = 0;
-    let relBottom = Math.max(1, (scrollEl && scrollEl.clientHeight) ? scrollEl.clientHeight : (window.innerHeight || 720));
-    if (container && clipBottom > clipTop) {
-      const lRect = container.getBoundingClientRect();
-      relTop = Math.max(0, (clipTop - lRect.top) / scale);
-      relBottom = Math.max(relTop + 1, (clipBottom - lRect.top) / scale);
-    } else {
-      const activeScroll = getActiveListScrollEl(viewMode);
-      const st = activeScroll ? activeScroll.scrollTop : 0;
-      const vh = (activeScroll && activeScroll.clientHeight) ? activeScroll.clientHeight : (window.innerHeight || 720);
-      relTop = Math.max(0, st);
-      relBottom = Math.max(relTop + 1, st + vh);
-    }
     const firstVis = Math.max(0, Math.min(maxIdx, Math.floor(relTop / rowPitch)));
     const lastVis = Math.max(firstVis + 1, Math.min(listLen, Math.ceil(relBottom / rowPitch)));
     const startIdx = Math.max(0, firstVis - VIRTUAL_OVERSCAN);
@@ -4608,6 +4959,7 @@
           el.setAttribute("aria-selected", isSel ? "true" : "false");
           el.className = isSel ? (isMulti ? "selected multi-selected" : "selected") : "";
           el.innerHTML = tableRowInnerHtml(t, visibleCols);
+          el._stormSig = torrentRenderSig(t);
         } else {
           el = document.createElement("article");
           el.setAttribute("data-hash", t.hash);
@@ -4616,6 +4968,7 @@
           el.setAttribute("aria-selected", isSel ? "true" : "false");
           el.className = isSel ? (isMulti ? "torrent-card selected multi-selected" : "torrent-card selected") : "torrent-card";
           el.innerHTML = cardInnerHtml(t);
+          el._stormSig = torrentRenderSig(t);
         }
         rowDomByHash.set(t.hash, el);
       } else {
@@ -5627,7 +5980,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5858,7 +6211,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -5887,7 +6240,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
@@ -8537,7 +8890,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.0.8").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.0.9").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -8682,6 +9035,7 @@
     };
 
     card.innerHTML = renderInner();
+    ensureModalResizeHandles(card, "updateModal");
     openModal("updateModal");
     wire();
   }
@@ -8708,6 +9062,7 @@
         <button class="btn-3d btn-ghost" id="mUpdErrClose" type="button" data-i18n="close_btn">${escapeHtml(trEx("close_btn", "Close"))}</button>
         <button class="btn-3d btn-primary" id="mUpdErrRetry" type="button">${escapeHtml(trEx("update_retry", "Retry"))}</button>
       </div>`;
+    ensureModalResizeHandles(card, "updateModal");
     openModal("updateModal");
     const closeBtn = document.getElementById("mUpdErrClose");
     if (closeBtn) closeBtn.onclick = () => closeModalAnimated("updateModal");
@@ -9200,6 +9555,19 @@
   };
 
   window.__stormReceiveDetail = function (detail) {
+    if (
+      detail &&
+      detail.files_omitted &&
+      currentDetail &&
+      currentDetail.torrent &&
+      detail.torrent &&
+      currentDetail.torrent.hash === detail.torrent.hash &&
+      Array.isArray(currentDetail.files) &&
+      currentDetail.files.length > 0
+    ) {
+      detail.files = currentDetail.files;
+      detail.files_omitted = false;
+    }
     currentDetail = detail;
     if (detail && detail.torrent && detail.torrent.hash === selectedHash) {
       try {
@@ -9352,7 +9720,10 @@
   };
 
   function hasAnyOpenOverlay() {
+    if (activeCenteredPopup) return true;
     if (document.querySelector(".modal-backdrop:not(.hidden)")) return true;
+    const popBd = document.querySelector(".storm-popup-backdrop:not(.hidden)");
+    if (popBd) return true;
     const dropEl = document.getElementById("dropOverlay");
     if (dropEl && !dropEl.classList.contains("hidden")) return true;
     return false;
@@ -9664,39 +10035,313 @@
 
   (() => {
     const resizer = document.getElementById("sidebarResizer");
-    if (!resizer) return;
+    const sb = document.getElementById("sidebar");
+    if (!resizer || !sb) return;
     let currentWidth = 268;
-    resizer.addEventListener("mousedown", (e) => {
+    let startX = 0;
+    let startW = 268;
+    resizer.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
+      e.stopPropagation();
+      const sc = cachedUiScale || 1;
       sidebarDragging = true;
       resizer.classList.add("dragging");
-      const sb = document.getElementById("sidebar");
-      currentWidth = sb ? Math.round(sb.getBoundingClientRect().width) : 268;
+      sb.classList.add("is-resizing");
+      startX = e.clientX;
+      startW = Math.round(sb.getBoundingClientRect().width / sc) || 268;
+      currentWidth = startW;
+      if (typeof resizer.setPointerCapture === "function") {
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+      }
+      const onMove = (ev) => {
+        if (!sidebarDragging) return;
+        const curSc = cachedUiScale || 1;
+        const isRtl = document.documentElement.dir === "rtl";
+        const delta = (ev.clientX - startX) / curSc;
+        const rawW = isRtl ? Math.round(startW - delta) : Math.round(startW + delta);
+        currentWidth = Math.max(224, Math.min(560, rawW));
+        document.documentElement.style.setProperty("--sidebar-width", `${currentWidth}px`);
+        cachedCardsOffsetTop = -1;
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        if (!sidebarDragging) return;
+        sidebarDragging = false;
+        resizer.classList.remove("dragging");
+        sb.classList.remove("is-resizing");
+        lastAppearanceKey = "";
+        if (appState && appState.settings) appState.settings.sidebar_width = currentWidth;
+        sendIpc("save_sidebar_width", { width: currentWidth });
+        requestAnimationFrame(() => {
+          redrawVisibleCanvases();
+          if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+          syncWinMaxSnapRect();
+        });
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
     });
     resizer.addEventListener("dblclick", () => {
       currentWidth = 268;
       document.documentElement.style.setProperty("--sidebar-width", "268px");
+      lastAppearanceKey = "";
+      cachedCardsOffsetTop = -1;
       if (appState && appState.settings) appState.settings.sidebar_width = 268;
       sendIpc("save_sidebar_width", { width: 268 });
-      requestAnimationFrame(() => syncWinMaxSnapRect());
-    });
-    window.addEventListener("mousemove", (e) => {
-      if (!sidebarDragging) return;
-      const isRtl = document.documentElement.dir === "rtl";
-      const rawW = isRtl ? Math.round(window.innerWidth - e.clientX) : Math.round(e.clientX);
-      currentWidth = Math.max(224, Math.min(420, rawW));
-      document.documentElement.style.setProperty("--sidebar-width", `${currentWidth}px`);
-    });
-    window.addEventListener("mouseup", () => {
-      if (!sidebarDragging) return;
-      sidebarDragging = false;
-      resizer.classList.remove("dragging");
-      if (appState && appState.settings) appState.settings.sidebar_width = currentWidth;
-      sendIpc("save_sidebar_width", { width: currentWidth });
-      requestAnimationFrame(() => syncWinMaxSnapRect());
+      requestAnimationFrame(() => {
+        redrawVisibleCanvases();
+        syncWinMaxSnapRect();
+      });
     });
   })();
+
+  // Sidebar footer height resizer
+  (() => {
+    const resizer = document.getElementById("sidebarFooterResizer");
+    const footer = document.getElementById("sidebarFooter");
+    if (!resizer || !footer) return;
+    resizer.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const sc = cachedUiScale || 1;
+      const startY = e.clientY;
+      const startH = Math.round(footer.getBoundingClientRect().height / sc) || 132;
+      let curH = startH;
+      resizer.classList.add("is-resizing");
+      if (typeof resizer.setPointerCapture === "function") {
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+      }
+      const onMove = (ev) => {
+        const curSc = cachedUiScale || 1;
+        curH = Math.max(72, Math.min(360, Math.round(startH - (ev.clientY - startY) / curSc)));
+        footer.style.height = `${curH}px`;
+      };
+      const onUp = () => {
+        resizer.classList.remove("is-resizing");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        saveLayoutPatch({ sidebarFooterHeight: curH });
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+    resizer.addEventListener("dblclick", () => {
+      footer.style.height = "";
+      saveLayoutPatch({ sidebarFooterHeight: 0 });
+    });
+  })();
+
+  // Speed chart height resizer
+  (() => {
+    const resizer = document.getElementById("speedChartResizer");
+    const chartBody = document.getElementById("speedChartBody");
+    const chartCard = document.getElementById("speedChartCard");
+    if (!resizer || !chartBody) return;
+    resizer.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (chartCard) chartCard.classList.remove("collapsed");
+      const sc = cachedUiScale || 1;
+      const startY = e.clientY;
+      const startH = Math.round(chartBody.getBoundingClientRect().height / sc) || 116;
+      let curH = startH;
+      resizer.classList.add("is-resizing");
+      if (typeof resizer.setPointerCapture === "function") {
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+      }
+      const onMove = (ev) => {
+        const curSc = cachedUiScale || 1;
+        curH = Math.max(72, Math.min(460, Math.round(startH + (ev.clientY - startY) / curSc)));
+        chartBody.style.height = `${curH}px`;
+        cachedCardsOffsetTop = -1;
+        redrawVisibleCanvases();
+        if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+      };
+      const onUp = () => {
+        resizer.classList.remove("is-resizing");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        saveLayoutPatch({ speedChartHeight: curH });
+        cachedCardsOffsetTop = -1;
+        requestAnimationFrame(() => redrawVisibleCanvases());
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+    resizer.addEventListener("dblclick", () => {
+      chartBody.style.height = "";
+      saveLayoutPatch({ speedChartHeight: 0 });
+      cachedCardsOffsetTop = -1;
+      requestAnimationFrame(() => {
+        redrawVisibleCanvases();
+        if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+      });
+    });
+  })();
+
+  // KPI stats grid height & column width resizers
+  (() => {
+    const hResizer = document.getElementById("statsGridResizer");
+    const statsGrid = document.getElementById("statsGrid");
+    if (!statsGrid) return;
+    if (hResizer) {
+      hResizer.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const sc = cachedUiScale || 1;
+        const firstCard = statsGrid.querySelector(".stat-card");
+        const startY = e.clientY;
+        const startH = firstCard ? (Math.round(firstCard.getBoundingClientRect().height / sc) || 78) : 78;
+        let curH = startH;
+        hResizer.classList.add("is-resizing");
+        if (typeof hResizer.setPointerCapture === "function") {
+          try { hResizer.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+        }
+        const onMove = (ev) => {
+          const curSc = cachedUiScale || 1;
+          curH = Math.max(64, Math.min(220, Math.round(startH + (ev.clientY - startY) / curSc)));
+          statsGrid.querySelectorAll(".stat-card").forEach((c) => { c.style.minHeight = `${curH}px`; });
+          cachedCardsOffsetTop = -1;
+          if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+        };
+        const onUp = () => {
+          hResizer.classList.remove("is-resizing");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          saveLayoutPatch({ statsHeight: curH });
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      });
+      hResizer.addEventListener("dblclick", () => {
+        statsGrid.querySelectorAll(".stat-card").forEach((c) => { c.style.minHeight = ""; });
+        saveLayoutPatch({ statsHeight: 0 });
+        cachedCardsOffsetTop = -1;
+      });
+    }
+
+    statsGrid.querySelectorAll(".kpi-col-resizer[data-kpi-split]").forEach((handle) => {
+      const idx = parseInt(handle.getAttribute("data-kpi-split"), 10);
+      if (Number.isNaN(idx) || idx < 0 || idx > 2) return;
+      handle.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || window.innerWidth <= 1020) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cards = Array.from(statsGrid.querySelectorAll(".stat-card"));
+        if (cards.length !== 4) return;
+        const sc = cachedUiScale || 1;
+        const startX = e.clientX;
+        const widths = cards.map((c) => Math.max(120, c.getBoundingClientRect().width / sc));
+        const pairSum = widths[idx] + widths[idx + 1];
+        const total = widths.reduce((a, b) => a + b, 0) || 1;
+        let frWeights = widths.map((w) => (w / total) * 4);
+        handle.classList.add("is-resizing");
+        if (typeof handle.setPointerCapture === "function") {
+          try { handle.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+        }
+        const onMove = (ev) => {
+          const curSc = cachedUiScale || 1;
+          const dx = (ev.clientX - startX) / curSc;
+          const nextA = Math.max(130, Math.min(pairSum - 130, widths[idx] + dx));
+          const nextB = pairSum - nextA;
+          const copy = widths.slice();
+          copy[idx] = nextA;
+          copy[idx + 1] = nextB;
+          const sum = copy.reduce((a, b) => a + b, 0) || 1;
+          frWeights = copy.map((w) => Number(((w / sum) * 4).toFixed(3)));
+          statsGrid.style.setProperty("--kpi-grid-cols", frWeights.map((f) => `minmax(120px, ${f}fr)`).join(" "));
+        };
+        const onUp = () => {
+          handle.classList.remove("is-resizing");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          saveLayoutPatch({ statsCols: frWeights });
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      });
+      handle.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        statsGrid.style.removeProperty("--kpi-grid-cols");
+        saveLayoutPatch({ statsCols: null });
+      });
+    });
+  })();
+
+  // Grid column resizers for Detail Files & Add-Torrent virtual file table
+  document.addEventListener("pointerdown", (e) => {
+    const handle = e.target.closest(".grid-col-resizer[data-grid-resize]");
+    if (!handle || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = handle.getAttribute("data-grid-resize");
+    const map = {
+      "detail-size": { css: "--detail-file-size-w", field: "detailFileSizeW", def: 100, min: 60, max: 260 },
+      "detail-prog": { css: "--detail-file-prog-w", field: "detailFileProgW", def: 130, min: 70, max: 300 },
+      "detail-prio": { css: "--detail-file-prio-w", field: "detailFilePrioW", def: 130, min: 76, max: 260 },
+      "add-size": { css: "--add-vfile-size-w", field: "addVfileSizeW", def: 96, min: 60, max: 260 },
+      "add-prio": { css: "--add-vfile-prio-w", field: "addVfilePrioW", def: 134, min: 84, max: 280 }
+    };
+    const cfg = map[key];
+    if (!cfg) return;
+    const sc = cachedUiScale || 1;
+    const startX = e.clientX;
+    const parentRect = handle.parentElement ? handle.parentElement.getBoundingClientRect() : null;
+    const startW = parentRect ? Math.round(parentRect.width / sc) : cfg.def;
+    let curW = startW;
+    handle.classList.add("is-resizing");
+    if (typeof handle.setPointerCapture === "function") {
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+    }
+    const onMove = (ev) => {
+      const curSc = cachedUiScale || 1;
+      curW = Math.max(cfg.min, Math.min(cfg.max, Math.round(startW + (ev.clientX - startX) / curSc)));
+      document.documentElement.style.setProperty(cfg.css, `${curW}px`);
+    };
+    const onUp = () => {
+      handle.classList.remove("is-resizing");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      saveLayoutPatch({ [cfg.field]: curW });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  });
+  document.addEventListener("dblclick", (e) => {
+    const handle = e.target.closest(".grid-col-resizer[data-grid-resize]");
+    if (!handle) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const map = {
+      "detail-size": { css: "--detail-file-size-w", field: "detailFileSizeW" },
+      "detail-prog": { css: "--detail-file-prog-w", field: "detailFileProgW" },
+      "detail-prio": { css: "--detail-file-prio-w", field: "detailFilePrioW" },
+      "add-size": { css: "--add-vfile-size-w", field: "addVfileSizeW" },
+      "add-prio": { css: "--add-vfile-prio-w", field: "addVfilePrioW" }
+    };
+    const cfg = map[handle.getAttribute("data-grid-resize")];
+    if (!cfg) return;
+    document.documentElement.style.removeProperty(cfg.css);
+    saveLayoutPatch({ [cfg.field]: 0 });
+  });
 
   document.getElementById("btnWinMin").addEventListener("click", () => sendIpc("window_minimize", {}));
   document.getElementById("btnWinMax").addEventListener("click", () => sendIpc("window_toggle_maximize", {}));
@@ -10035,10 +10680,13 @@
       closeColumnPickerPopover();
     }
   });
-  window.addEventListener("scroll", () => {
-    const pop = document.getElementById("colPickerPopover");
-    if (pop && !pop.classList.contains("hidden")) positionColPickerPopover();
-  }, true);
+  const btnCloseColPicker = document.getElementById("btnCloseColPicker");
+  if (btnCloseColPicker) {
+    btnCloseColPicker.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeColumnPickerPopover();
+    });
+  }
   document.getElementById("colPickerList").addEventListener("change", (e) => {
     const chk = e.target.closest("[data-col-toggle]");
     if (!chk || !appState || !appState.settings) return;
@@ -10059,6 +10707,7 @@
     sendIpc("save_table_columns", { columns: cols });
   });
   document.getElementById("btnResetTableColumns").addEventListener("click", () => {
+    try { localStorage.removeItem(STORM_TABLE_COLS_KEY); } catch (err) { console.debug("[STORM]", err); }
     if (!appState || !appState.settings) return;
     const fresh = DEFAULT_TABLE_COLUMNS.map((c) => Object.assign({}, c));
     appState.settings.table_columns = fresh;
@@ -10097,48 +10746,129 @@
   document.getElementById("btnCollapseChart").addEventListener("click", () => {
     const card = document.getElementById("speedChartCard");
     card.classList.toggle("collapsed");
+    cachedCardsOffsetTop = -1;
     if (!card.classList.contains("collapsed")) {
-      requestAnimationFrame(() => redrawVisibleCanvases());
+      requestAnimationFrame(() => {
+        redrawVisibleCanvases();
+        if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+      });
+    } else if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) {
+      requestAnimationFrame(() => renderVirtualizedSliceOnly());
     }
   });
 
-  // Table header sorting & smooth pointer column resizing
+  // Table header sorting & smooth zoom-aware pointer column resizing (all cols incl. actions)
   document.getElementById("torrentTableHead").addEventListener("pointerdown", (e) => {
     const handle = e.target.closest(".col-resizer[data-col-resize]");
-    if (!handle) return;
+    if (!handle || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const colId = handle.getAttribute("data-col-resize");
     const th = handle.closest("th");
+    const tableEl = document.getElementById("torrentTable");
+    const colgroupEl = document.getElementById("torrentTableColGroup");
     if (!th || !colId) return;
+    const isActions = colId === "actions";
+    const minW = isActions ? 64 : 48;
+    const maxW = isActions ? 260 : 1400;
+    const sc = cachedUiScale || 1;
     const startX = e.clientX;
-    const startW = Math.round(th.getBoundingClientRect().width) || 100;
+    const allThs = Array.from(document.querySelectorAll("#torrentTableHead th"));
+    const allCols = colgroupEl ? Array.from(colgroupEl.querySelectorAll("col")) : [];
+    const snappedWidths = allThs.map((el) => Math.max(48, Math.round(el.getBoundingClientRect().width / sc)));
+    const dragIdx = allThs.indexOf(th);
+    if (dragIdx < 0) return;
+    allThs.forEach((el, i) => {
+      el.style.width = `${snappedWidths[i]}px`;
+      if (allCols[i]) allCols[i].style.width = `${snappedWidths[i]}px`;
+    });
+    const baseTotal = snappedWidths.reduce((a, b) => a + b, 0);
+    if (tableEl) {
+      tableEl.style.minWidth = "0";
+      tableEl.style.width = `${baseTotal}px`;
+    }
+    const startW = snappedWidths[dragIdx] || 100;
+    const matchingCol = allCols[dragIdx] || null;
     tableColResizing = true;
     handle.classList.add("resizing", "is-resizing");
+    if (typeof handle.setPointerCapture === "function") {
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+    }
     let finalW = startW;
 
     const onMove = (mv) => {
-      finalW = Math.max(56, Math.min(640, Math.round(startW + (mv.clientX - startX))));
+      const curSc = cachedUiScale || 1;
+      finalW = Math.max(minW, Math.min(maxW, Math.round(startW + (mv.clientX - startX) / curSc)));
       th.style.width = `${finalW}px`;
+      if (matchingCol) matchingCol.style.width = `${finalW}px`;
+      if (tableEl) {
+        tableEl.style.width = `${Math.max(400, baseTotal + (finalW - startW))}px`;
+      }
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      if (tableEl) {
+        tableEl.style.minWidth = "";
+      }
       handle.classList.remove("resizing", "is-resizing");
       setTimeout(() => { tableColResizing = false; }, 50);
-      if (appState && appState.settings) {
+      saveTableColWidthLocal(colId, finalW);
+      if (!isActions && appState && appState.settings) {
         const cols = getEffectiveTableColumns();
         const found = cols.find((c) => c.id === colId);
         if (found) found.width = finalW;
         appState.settings.table_columns = cols;
         lastTableColsKey = "";
         sendIpc("save_table_columns", { columns: cols });
+      } else {
+        lastTableColsKey = "";
       }
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+  });
+
+  // Double-click column resizer to auto-fit column width to visible header/cells
+  document.getElementById("torrentTableHead").addEventListener("dblclick", (e) => {
+    const handle = e.target.closest(".col-resizer[data-col-resize]");
+    if (!handle) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const colId = handle.getAttribute("data-col-resize");
+    const th = handle.closest("th");
+    const tableEl = document.getElementById("torrentTable");
+    const colgroupEl = document.getElementById("torrentTableColGroup");
+    if (!th || !colId || !tableEl) return;
+    const isActions = colId === "actions";
+    const thIdx = Array.from(th.parentElement.children).indexOf(th);
+    let maxTextPx = isActions ? 86 : 64;
+    if (!isActions) {
+      const span = th.querySelector("span");
+      if (span) maxTextPx = Math.max(maxTextPx, Math.ceil(span.scrollWidth + 34));
+      const rows = tableEl.querySelectorAll("tbody tr:not(.virtual-spacer)");
+      for (let i = 0; i < rows.length && i < 60; i += 1) {
+        const td = rows[i].children[thIdx];
+        if (td) maxTextPx = Math.max(maxTextPx, Math.min(900, Math.ceil(td.scrollWidth + 24)));
+      }
+    }
+    const fitW = Math.max(isActions ? 64 : 64, Math.min(isActions ? 260 : 900, maxTextPx));
+    th.style.width = `${fitW}px`;
+    const matchingCol = colgroupEl ? colgroupEl.querySelector(`col[data-col-id="${CSS.escape ? CSS.escape(colId) : colId}"]`) : null;
+    if (matchingCol) matchingCol.style.width = `${fitW}px`;
+    saveTableColWidthLocal(colId, fitW);
+    if (!isActions && appState && appState.settings) {
+      const cols = getEffectiveTableColumns();
+      const found = cols.find((c) => c.id === colId);
+      if (found) found.width = fitW;
+      appState.settings.table_columns = cols;
+      lastTableColsKey = "";
+      sendIpc("save_table_columns", { columns: cols });
+    } else {
+      lastTableColsKey = "";
+    }
   });
 
   document.getElementById("torrentTableHead").addEventListener("click", (e) => {
@@ -10280,8 +11010,17 @@
       const curTop = scrollEl.scrollTop;
       lastScrollPosByEl.set(scrollEl, curTop);
       const jumpThreshold = Math.max(120, (scrollEl.clientHeight || 400) * 0.25);
+      // Single-pass update: sync immediately on large jumps (0 blank frames) without duplicate rAF.
       if (Math.abs(curTop - prevTop) >= jumpThreshold) {
+        if (isTableWrap && tableWrapScrollRaf !== null) {
+          cancelAnimationFrame(tableWrapScrollRaf);
+          tableWrapScrollRaf = null;
+        } else if (!isTableWrap && mainListScrollRaf !== null) {
+          cancelAnimationFrame(mainListScrollRaf);
+          mainListScrollRaf = null;
+        }
         renderVirtualizedSliceOnly();
+        return;
       }
       if (isTableWrap) {
         if (tableWrapScrollRaf !== null) return;
@@ -10359,7 +11098,14 @@
     }
     const drawer = document.getElementById("detailsDrawer");
     if (drawer.classList.contains("collapsed")) drawer.classList.remove("collapsed");
-    if (selectedHash && selectedHashes.size <= 1) sendIpc("set_selected_torrent", { hash: selectedHash });
+    cachedCardsOffsetTop = -1;
+    sendIpc("set_detail_view_state", {
+      open: true,
+      tab: activeDetailTab,
+      hash: selectedHash,
+      request_now: Boolean(selectedHash && selectedHashes.size <= 1 && activeDetailTab === "files")
+    });
+    if (selectedHash && selectedHashes.size <= 1) sendIpc("set_selected_torrent", { hash: selectedHash, drawer_open: true, include_files: activeDetailTab === "files" });
     renderDetailsDrawer();
     requestAnimationFrame(() => redrawVisibleCanvases());
   });
@@ -10367,30 +11113,91 @@
   document.getElementById("btnToggleDrawer").addEventListener("click", () => {
     const drawer = document.getElementById("detailsDrawer");
     drawer.classList.toggle("collapsed");
-    if (!drawer.classList.contains("collapsed") && selectedHash) {
+    const isOpen = !drawer.classList.contains("collapsed");
+    cachedCardsOffsetTop = -1;
+    sendIpc("set_detail_view_state", {
+      open: isOpen,
+      tab: activeDetailTab,
+      hash: selectedHash,
+      request_now: isOpen && Boolean(selectedHash && activeDetailTab === "files")
+    });
+    if (isOpen && selectedHash) {
       selectTorrentHash(selectedHash);
       renderDetailsDrawer();
       requestAnimationFrame(() => redrawVisibleCanvases());
     }
+    requestAnimationFrame(() => {
+      if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+    });
   });
 
-  // Drawer drag-resize
+  // Drawer drag-resize (zoom-aware, pointer capture, drag-open from collapsed, persisted + dblclick reset)
   (() => {
     const resizer = document.getElementById("detailsResizer");
     const drawer = document.getElementById("detailsDrawer");
-    let resizing = false;
-    resizer.addEventListener("mousedown", (e) => {
+    if (!resizer || !drawer) return;
+    resizer.title = trEx("tip_resize_block", "Перетащите для изменения высоты (двойной клик - сброс)");
+    resizer.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
-      resizing = true;
+      e.stopPropagation();
+      const wasCollapsed = drawer.classList.contains("collapsed");
       drawer.classList.remove("collapsed");
+      drawer.classList.add("is-resizing");
+      resizer.classList.add("is-resizing");
+      if (typeof resizer.setPointerCapture === "function") {
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { console.debug("[STORM]", err); }
+      }
+      const statusBar = document.getElementById("statusBar");
+      let finalH = Math.round(drawer.getBoundingClientRect().height / (cachedUiScale || 1)) || 270;
+      const onMove = (ev) => {
+        const sc = cachedUiScale || 1;
+        const barH = statusBar ? statusBar.getBoundingClientRect().height / sc : 28;
+        const maxH = Math.max(180, Math.round((window.innerHeight || 800) / sc - 130));
+        const rawH = Math.round((window.innerHeight - ev.clientY) / sc - barH);
+        finalH = Math.max(110, Math.min(maxH, rawH));
+        drawer.style.height = `${finalH}px`;
+        cachedCardsOffsetTop = -1;
+        redrawVisibleCanvases();
+        if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        drawer.classList.remove("is-resizing");
+        resizer.classList.remove("is-resizing");
+        saveLayoutPatch({ detailsHeight: finalH });
+        cachedCardsOffsetTop = -1;
+        if (wasCollapsed) {
+          sendIpc("set_detail_view_state", {
+            open: true,
+            tab: activeDetailTab,
+            hash: selectedHash,
+            request_now: Boolean(selectedHash && activeDetailTab === "files")
+          });
+          if (selectedHash) selectTorrentHash(selectedHash);
+          renderDetailsDrawer();
+        }
+        requestAnimationFrame(() => {
+          redrawVisibleCanvases();
+          if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+        });
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
     });
-    window.addEventListener("mousemove", (e) => {
-      if (!resizing) return;
-      const newH = Math.max(160, Math.min(window.innerHeight * 0.65, window.innerHeight - e.clientY));
-      drawer.style.height = `${Math.round(newH)}px`;
-    });
-    window.addEventListener("mouseup", () => {
-      resizing = false;
+    resizer.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      drawer.style.height = "270px";
+      saveLayoutPatch({ detailsHeight: 270 });
+      cachedCardsOffsetTop = -1;
+      requestAnimationFrame(() => {
+        redrawVisibleCanvases();
+        if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) renderVirtualizedSliceOnly();
+      });
     });
   })();
 
@@ -10653,7 +11460,9 @@
         .join("\n");
       if (!text) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(() => {});
+        navigator.clipboard.writeText(text).catch((err) => {
+          console.debug("clipboard write fallback to native IPC:", err);
+        });
       }
       sendIpc("copy_text", { text });
       window.__stormToast("success", tr("logCopied"));
@@ -12178,7 +12987,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.8").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.9").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -12667,6 +13476,7 @@
     pushItem(trEx("stab_speed", "Speed"), cSet, () => openSettingsModal("speed"));
     pushItem(trEx("stab_network", "Network"), cSet, () => openSettingsModal("network"));
     pushItem(trEx("tip_guide", "User Guide"), cAct, () => openGuideModal());
+    pushItem(trEx("reset_layout_sizes", "Reset Panel, Window and Column Sizes"), cAct, () => resetAllLayoutSizes());
     pushItem(trEx("compact_mode", "Compact Mode"), cAct, () => {
       const b = document.getElementById("btnCompact");
       if (b) b.click();
@@ -12970,14 +13780,15 @@
   function startDetailTimer() {
     if (detailTimerId !== null || document.hidden || window.__stormUiHidden) return;
     detailTimerId = setInterval(() => {
+      const drawer = document.getElementById("detailsDrawer");
       if (document.hidden || window.__stormUiHidden) {
         stopDetailTimer();
         return;
       }
-      if (selectedHash && selectedHashes.size <= 1 && !document.getElementById("detailsDrawer").classList.contains("collapsed")) {
-        sendIpc("get_torrent_detail", { hash: selectedHash });
+      if (selectedHash && selectedHashes.size <= 1 && drawer && !drawer.classList.contains("collapsed")) {
+        sendIpc("get_torrent_detail", { hash: selectedHash, include_files: activeDetailTab === "files" });
       }
-    }, 1200);
+    }, 2000);
   }
 
   window.__stormSetHidden = function (hidden) {
@@ -13003,13 +13814,17 @@
 
   startDetailTimer();
 
+  const btnResetLayoutSizesEl = document.getElementById("btnResetLayoutSizes");
+  if (btnResetLayoutSizesEl) {
+    btnResetLayoutSizesEl.addEventListener("click", () => resetAllLayoutSizes());
+  }
+
   window.addEventListener("resize", () => {
+    cachedCardsOffsetTop = -1;
     clampVisibleModals();
     requestAnimationFrame(() => syncWinMaxSnapRect());
     measuredCardHeight = 0;
     measuredTableRowHeight = 0;
-    const colPop = document.getElementById("colPickerPopover");
-    if (colPop && !colPop.classList.contains("hidden")) positionColPickerPopover();
     if (appState) {
       renderHeaderAndKpis();
       renderDetailsDrawer();
@@ -13060,6 +13875,8 @@
   editTagPicker = createTagPicker("editTagPicker");
   setDefaultTagPicker = createTagPicker("setDefaultTagPicker", (tags) => updateSettingsPatch({ default_tags: tags }));
   initResizableDraggableModals();
+  applySavedLayoutSizes();
+  initSubTableResizers();
   syncAllRangeFills();
   initCanvasResizeObservers();
   bindChartHover(document.getElementById("speedChart"));

@@ -2349,14 +2349,30 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback");
-        let addr = listener.local_addr().unwrap();
-
-        let server = tokio::spawn(async move {
-            let mut seen_requests = Vec::new();
-            for _ in 0..3 {
-                let Ok((mut sock, _)) = listener.accept().await else {
+        async fn spawn_one_shot(
+            status: &'static str,
+            ctype: &'static str,
+            body: &'static [u8],
+        ) -> (std::net::SocketAddr, tokio::task::JoinHandle<String>) {
+            static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+            let mut bound_listener = None;
+            let pid_seed = (std::process::id() as u16) % 4000;
+            for _ in 0..64u16 {
+                let offset = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let port = 43000 + ((pid_seed.wrapping_add(offset)) % 6000);
+                if let Ok(l) = TcpListener::bind(("127.0.0.1", port)).await {
+                    bound_listener = Some(l);
                     break;
+                }
+            }
+            let listener = match bound_listener {
+                Some(l) => l,
+                None => TcpListener::bind("127.0.0.1:0").await.expect("bind loopback"),
+            };
+            let addr = listener.local_addr().unwrap();
+            let handle = tokio::spawn(async move {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return String::new();
                 };
                 let mut req_bytes = Vec::with_capacity(1024);
                 let mut chunk = [0u8; 1024];
@@ -2370,19 +2386,6 @@ mod tests {
                     req_bytes.extend_from_slice(&chunk[..n]);
                 }
                 let req = String::from_utf8_lossy(&req_bytes).to_string();
-                let first_line = req.lines().next().unwrap_or("").to_string();
-                seen_requests.push(req);
-                let (status, ctype, body): (&str, &str, &[u8]) = if first_line.contains("/ok.torrent") {
-                    ("200 OK", "application/x-bittorrent", b"d4:infod4:name4:testee")
-                } else if first_line.contains("/bad.torrent") {
-                    ("200 OK", "text/html", b"<html>Not a torrent</html>")
-                } else {
-                    (
-                        "200 OK",
-                        "application/rss+xml",
-                        b"<rss><channel><item><title>Test ISO</title><enclosure url=\"http://127.0.0.1/ok.torrent\" type=\"application/x-bittorrent\"/></item></channel></rss>",
-                    )
-                };
                 let resp = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
@@ -2393,9 +2396,21 @@ mod tests {
                 let mut drain = [0u8; 128];
                 let _ = tokio::time::timeout(Duration::from_millis(250), sock.read(&mut drain)).await;
                 let _ = sock.shutdown().await;
-            }
-            seen_requests
-        });
+                req
+            });
+            (addr, handle)
+        }
+
+        let (ok_addr, ok_srv) =
+            spawn_one_shot("200 OK", "application/x-bittorrent", b"d4:infod4:name4:testee").await;
+        let (bad_addr, bad_srv) =
+            spawn_one_shot("200 OK", "text/html", b"<html>Not a torrent</html>").await;
+        let (rss_addr, rss_srv) = spawn_one_shot(
+            "200 OK",
+            "application/rss+xml",
+            b"<rss><channel><item><title>Test ISO</title><enclosure url=\"http://127.0.0.1/ok.torrent\" type=\"application/x-bittorrent\"/></item></channel></rss>",
+        )
+        .await;
 
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -2404,24 +2419,28 @@ mod tests {
             .build()
             .unwrap();
 
-        let ok_bytes = download_torrent_bytes_from_url(&client, &format!("http://{addr}/ok.torrent"))
+        let ok_bytes = download_torrent_bytes_from_url(&client, &format!("http://{ok_addr}/ok.torrent"))
             .await
             .expect("valid torrent download");
         assert_eq!(ok_bytes, b"d4:infod4:name4:testee");
 
-        let bad_err = download_torrent_bytes_from_url(&client, &format!("http://{addr}/bad.torrent"))
+        let bad_err = download_torrent_bytes_from_url(&client, &format!("http://{bad_addr}/bad.torrent"))
             .await
             .expect_err("html body must fail");
         assert!(bad_err.to_string().contains("valid .torrent"));
 
-        let items = fetch_rss_feed(&client, &format!("http://{addr}/feed.xml"))
+        let items = fetch_rss_feed(&client, &format!("http://{rss_addr}/feed.xml"))
             .await
             .expect("rss fetch");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "Test ISO");
         assert!(items[0].link.ends_with("/ok.torrent"));
 
-        let seen = server.await.expect("server task");
+        let seen = vec![
+            ok_srv.await.expect("ok server task"),
+            bad_srv.await.expect("bad server task"),
+            rss_srv.await.expect("rss server task"),
+        ];
         assert_eq!(seen.len(), 3);
         let expected_ua = format!("user-agent: {}", RSS_USER_AGENT.to_ascii_lowercase());
         for req in seen {

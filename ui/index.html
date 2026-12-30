@@ -1054,7 +1054,7 @@
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><path d="M9 4v16" stroke="var(--ico-indigo)"/><rect x="4" y="5" width="4.5" height="14" rx="1" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="none"/></svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 3.0.8</span>
+        <span class="title-text" id="titleText">STORM TORRENT 3.0.9</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1069,7 +1069,7 @@
 
         <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 16V8" stroke="var(--ico-lime)"/><path d="M8.5 11.5L12 8l3.5 3.5" stroke="var(--ico-lime)"/></svg>
-          <span id="updatePillText">3.0.8</span>
+          <span id="updatePillText">3.0.9</span>
         </button>
 
         <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="cmd_palette_tip" title="Умный поиск и команды (Ctrl+K)" aria-label="Smart Search">
@@ -1240,8 +1240,11 @@
         </div>
         <div class="tag-chips" id="sidebarTags"></div>
 
+        <!-- Sidebar Footer Height Resizer -->
+        <div class="block-resizer-h sidebar-footer-resizer" id="sidebarFooterResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" title="Перетащите для изменения высоты (двойной клик - сброс)"></div>
+
         <!-- Engine Health & MINERVA Footer -->
-        <div class="sidebar-footer">
+        <div class="sidebar-footer" id="sidebarFooter">
           <div class="sidebar-status-card">
             <div class="sidebar-status-row">
               <span id="lblHealthRam">Память процесса</span>
@@ -1383,8 +1386,13 @@
                 </button>
                 <div class="col-picker-popover hidden" id="colPickerPopover">
                   <div class="col-picker-head">
-                    <span id="lblColPickerTitle">Колонки таблицы</span>
-                    <button class="btn-3d btn-ghost btn-sm" id="btnResetTableColumns" type="button">Сбросить</button>
+                    <span class="col-picker-title" id="lblColPickerTitle" data-i18n="colPickerTitle">Настройка столбцов таблицы</span>
+                    <div class="col-picker-head-actions">
+                      <button class="btn-3d btn-ghost btn-sm" id="btnResetTableColumns" type="button" data-i18n="colResetDefaults">Сбросить столбцы по умолчанию</button>
+                      <button class="modal-close" id="btnCloseColPicker" type="button" data-i18n-title="close_btn" title="Закрыть" aria-label="Close">
+                        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" stroke="var(--ico-rose)"/></svg>
+                      </button>
+                    </div>
                   </div>
                   <div class="col-picker-list" id="colPickerList"></div>
                 </div>
@@ -1398,7 +1406,8 @@
           </div>
 
           <!-- 4 KPI Stat Cards -->
-          <section class="stats-grid">
+          <div class="stats-grid-wrap" id="statsGridWrap">
+          <section class="stats-grid" id="statsGrid">
             <div class="stat-card kpi-card" id="kpiCardDl">
               <div class="stat-icon dl">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-sky)"/><path d="M7 10l5 5 5-5H7z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><path d="M5 20h14" stroke="var(--ico-cyan)"/></svg>
@@ -1408,6 +1417,7 @@
                 <div class="stat-value" id="kpiDlSpeed">0 Б/с</div>
                 <div class="stat-sub" id="kpiDlSub">Без ограничений</div>
               </div>
+              <div class="kpi-col-resizer" data-kpi-split="0" data-i18n-title="tip_resize_col" title="Перетащите для изменения ширины (двойной клик - сброс)"></div>
             </div>
 
             <div class="stat-card kpi-card" id="kpiCardUl">
@@ -1419,6 +1429,7 @@
                 <div class="stat-value" id="kpiUlSpeed">0 Б/с</div>
                 <div class="stat-sub" id="kpiUlSub">Без ограничений</div>
               </div>
+              <div class="kpi-col-resizer" data-kpi-split="1" data-i18n-title="tip_resize_col" title="Перетащите для изменения ширины (двойной клик - сброс)"></div>
             </div>
 
             <div class="stat-card kpi-card" id="kpiCardActive">
@@ -1430,6 +1441,7 @@
                 <div class="stat-value" id="kpiActiveTorrents">0 / 0</div>
                 <div class="stat-sub" id="kpiPeersSub">Подключено пиров: 0</div>
               </div>
+              <div class="kpi-col-resizer" data-kpi-split="2" data-i18n-title="tip_resize_col" title="Перетащите для изменения ширины (двойной клик - сброс)"></div>
             </div>
 
             <div class="stat-card kpi-card" id="kpiCardTraffic">
@@ -1443,6 +1455,8 @@
               </div>
             </div>
           </section>
+          <div class="block-resizer-h stats-grid-resizer" id="statsGridResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" title="Перетащите для изменения высоты (двойной клик - сброс)"></div>
+          </div>
 
           <!-- Collapsible Speed Chart Card -->
           <section class="speed-chart-card" id="speedChartCard">
@@ -1473,9 +1487,10 @@
                 </div>
               </div>
             </div>
-            <div class="speed-chart-body">
+            <div class="speed-chart-body" id="speedChartBody">
               <canvas id="speedChart"></canvas>
             </div>
+            <div class="block-resizer-h speed-chart-resizer" id="speedChartResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" title="Перетащите для изменения высоты (двойной клик - сброс)"></div>
           </section>
 
           <!-- Compact Mode 3-Stat Ribbon -->
@@ -1499,6 +1514,7 @@
             <div class="torrent-list" id="torrentCardsList"></div>
             <div class="torrent-table-wrap hidden" id="torrentTableWrap">
               <table class="torrent-table resizable-table" id="torrentTable">
+                <colgroup id="torrentTableColGroup"></colgroup>
                 <thead id="torrentTableHead">
                   <tr></tr>
                 </thead>
@@ -1635,6 +1651,13 @@
                 <button class="btn-3d btn-ghost btn-sm" id="btnDetailSelectFiltered" type="button" data-i18n="select_filtered">Выбрать найденные</button>
                 <button class="btn-3d btn-ghost btn-sm" id="btnDetailDeselectFiltered" type="button" data-i18n="deselect_filtered">Снять найденные</button>
               </div>
+              <div class="detail-files-head" id="detailFilesHead">
+                <span style="width:16px;"></span>
+                <span data-i18n="col_filename">ИМЯ ФАЙЛА</span>
+                <span class="has-grid-resizer" style="text-align:right;" data-i18n="col_filesize">РАЗМЕР<span class="grid-col-resizer" data-grid-resize="detail-size"></span></span>
+                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_progress">ПРОГРЕСС<span class="grid-col-resizer" data-grid-resize="detail-prog"></span></span>
+                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_priority">ПРИОРИТЕТ<span class="grid-col-resizer" data-grid-resize="detail-prio"></span></span>
+              </div>
               <div class="file-list" id="detailFilesList"></div>
             </div>
 
@@ -1662,7 +1685,9 @@
                 <input class="storm-input" id="inpAddTracker" type="text" placeholder="udp://tracker.opentrackr.org:1337/announce"/>
                 <button class="btn-3d btn-ghost btn-sm" id="btnAddTracker" type="button" data-i18n="btn_add">Добавить</button>
               </div>
-              <table class="sub-table">
+              <div class="sub-table-wrap">
+              <table class="sub-table resizable-table" id="detailTrackersTable">
+                <colgroup></colgroup>
                 <thead>
                   <tr>
                     <th data-i18n="tracker_url">Адрес трекера</th>
@@ -1676,6 +1701,7 @@
                 </thead>
                 <tbody id="detailTrackersBody"></tbody>
               </table>
+              </div>
 
               <div class="web-seeds-section" id="detailWebSeedsSection">
                 <div class="web-seeds-head">
@@ -1692,7 +1718,9 @@
 
             <!-- Peers -->
             <div class="details-pane" id="panePeers">
-              <table class="sub-table">
+              <div class="sub-table-wrap">
+              <table class="sub-table resizable-table" id="detailPeersTable">
+                <colgroup></colgroup>
                 <thead>
                   <tr>
                     <th data-i18n="peer_address">Адрес пира</th>
@@ -1707,6 +1735,7 @@
                 </thead>
                 <tbody id="detailPeersBody"></tbody>
               </table>
+              </div>
             </div>
 
             <!-- Selected Torrent Graph -->
@@ -1748,7 +1777,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.8</span>
+        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.0.9</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">LIVE</span>
       </div>
@@ -2223,8 +2252,8 @@
             <div class="vfile-table" id="addVFileTable">
               <div class="vfile-head">
                 <span id="vfileColName"><span data-i18n="col_filename">ИМЯ ФАЙЛА</span> (<span id="vfileColCount">0</span>)</span>
-                <span class="vfile-head-size" data-i18n="col_filesize">РАЗМЕР</span>
-                <span class="vfile-head-prio" data-i18n="col_priority">ПРИОРИТЕТ</span>
+                <span class="vfile-head-size has-grid-resizer" data-i18n="col_filesize">РАЗМЕР<span class="grid-col-resizer" data-grid-resize="add-size"></span></span>
+                <span class="vfile-head-prio has-grid-resizer" data-i18n="col_priority">ПРИОРИТЕТ<span class="grid-col-resizer" data-grid-resize="add-prio"></span></span>
               </div>
               <div class="vfile-root-row vfile-root" id="vfileRootRow">
                 <div class="vfile-root-main">
@@ -2485,6 +2514,12 @@
                 </div>
                 <input class="storm-switch hv-switch-input" id="setEcosystemSync" type="checkbox" checked/>
               </label>
+            </div>
+            <div class="toolbar-group" style="margin-top:10px;">
+              <button class="btn-3d btn-ghost btn-sm" id="btnResetLayoutSizes" type="button">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="var(--ico-sky)"/><polyline points="3 3 3 8 8 8" stroke="var(--ico-indigo)"/></svg>
+                <span data-i18n="reset_layout_sizes">Сбросить размеры панелей, окон и столбцов</span>
+              </button>
             </div>
           </div>
         </div>
@@ -3247,7 +3282,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="9" y="9" width="6" height="6" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.26"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.8</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.0.9</span>
             </div>
             <div class="settings-grid">
               <label class="toggle-label">
@@ -3452,7 +3487,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="about-ver tabular" id="aboutVersion">3.0.8</div>
+              <div class="about-ver tabular" id="aboutVersion">3.0.9</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
@@ -3639,7 +3674,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.8"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.0.9"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>

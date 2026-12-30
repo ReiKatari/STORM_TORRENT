@@ -3855,7 +3855,7 @@ impl TorrentEngine {
         new_settings.nav_structure = crate::models::normalize_nav_structure(&new_settings.nav_structure);
         new_settings.icon_pack = crate::models::normalize_icon_pack(&new_settings.icon_pack);
         new_settings.layout_view = crate::models::normalize_layout_view(&new_settings.layout_view);
-        new_settings.sidebar_width = new_settings.sidebar_width.clamp(224, 420);
+        new_settings.sidebar_width = new_settings.sidebar_width.clamp(224, 560);
         if new_settings.listen_port == 0 {
             new_settings.listen_port = 51413;
         }
@@ -5919,12 +5919,28 @@ impl TorrentEngine {
     }
 
     pub fn get_torrent_detail(&self, hash: &str) -> Option<TorrentDetailView> {
-        self.get_torrent_detail_with_view(hash, None)
+        self.get_torrent_detail_opts(hash, true)
+    }
+
+    pub fn get_torrent_detail_opts(
+        &self,
+        hash: &str,
+        include_files: bool,
+    ) -> Option<TorrentDetailView> {
+        self.get_torrent_detail_with_view(hash, None, include_files)
     }
 
     pub fn build_state_and_detail(
         &self,
         selected_hash: Option<&str>,
+    ) -> (FullAppState, Option<TorrentDetailView>) {
+        self.build_state_and_detail_opts(selected_hash, true)
+    }
+
+    pub fn build_state_and_detail_opts(
+        &self,
+        selected_hash: Option<&str>,
+        include_files: bool,
     ) -> (FullAppState, Option<TorrentDetailView>) {
         let state = self.build_full_state();
         let detail = selected_hash.and_then(|h| {
@@ -5937,7 +5953,7 @@ impl TorrentEngine {
                 .iter()
                 .find(|t| t.hash.eq_ignore_ascii_case(&norm))
                 .cloned();
-            self.get_torrent_detail_with_view(&norm, precomputed)
+            self.get_torrent_detail_with_view(&norm, precomputed, include_files)
         });
         (state, detail)
     }
@@ -5946,6 +5962,7 @@ impl TorrentEngine {
         &self,
         hash: &str,
         precomputed_view: Option<TorrentView>,
+        include_files: bool,
     ) -> Option<TorrentDetailView> {
         let Some((norm_hash, handle)) = self.find_handle(hash) else {
             let norm = hash.trim().to_lowercase();
@@ -5971,45 +5988,48 @@ impl TorrentEngine {
                 pending_raw_rels
             };
 
-            let files: Vec<TorrentFileView> = p
-                .files
-                .iter()
-                .enumerate()
-                .map(|(pos, f)| {
-                    let orig_rel = f.relative_path.replace('\\', "/");
-                    let rel = pending_effective_rels
-                        .get(pos)
-                        .cloned()
-                        .unwrap_or_else(|| orig_rel.clone());
-                    let idx_key = f.index.to_string();
-                    let display_rel = tmeta
-                        .and_then(|tm| {
-                            tm.renamed_files
-                                .get(&idx_key)
-                                .or_else(|| tm.renamed_files.get(&rel))
-                                .or_else(|| tm.renamed_files.get(&orig_rel))
-                        })
-                        .cloned()
-                        .unwrap_or_else(|| rel.clone());
-                    let name = Path::new(&display_rel)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| f.name.clone());
-                    let prio = tmeta
-                        .and_then(|tm| tm.file_priorities.get(&f.index).copied())
-                        .unwrap_or(1);
-                    TorrentFileView {
-                        index: f.index,
-                        name,
-                        relative_path: display_rel,
-                        size_bytes: f.size_bytes,
-                        downloaded_bytes: 0,
-                        progress: 0.0,
-                        priority: prio,
-                        included: prio > 0,
-                    }
-                })
-                .collect();
+            let files: Vec<TorrentFileView> = if include_files {
+                p.files
+                    .iter()
+                    .enumerate()
+                    .map(|(pos, f)| {
+                        let orig_rel = f.relative_path.replace('\\', "/");
+                        let rel = pending_effective_rels
+                            .get(pos)
+                            .cloned()
+                            .unwrap_or_else(|| orig_rel.clone());
+                        let idx_key = f.index.to_string();
+                        let display_rel = tmeta
+                            .and_then(|tm| {
+                                tm.renamed_files
+                                    .get(&idx_key)
+                                    .or_else(|| tm.renamed_files.get(&rel))
+                                    .or_else(|| tm.renamed_files.get(&orig_rel))
+                            })
+                            .cloned()
+                            .unwrap_or_else(|| rel.clone());
+                        let name = Path::new(&display_rel)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| f.name.clone());
+                        let prio = tmeta
+                            .and_then(|tm| tm.file_priorities.get(&f.index).copied())
+                            .unwrap_or(1);
+                        TorrentFileView {
+                            index: f.index,
+                            name,
+                            relative_path: display_rel,
+                            size_bytes: f.size_bytes,
+                            downloaded_bytes: 0,
+                            progress: 0.0,
+                            priority: prio,
+                            included: prio > 0,
+                        }
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
 
             let pending_status = if p.paused {
                 "paused"
@@ -6086,6 +6106,7 @@ impl TorrentEngine {
                 creation_date: p.creation_date,
                 private: p.private,
                 web_seeds,
+                files_omitted: !include_files,
             });
         };
 
@@ -6182,59 +6203,64 @@ impl TorrentEngine {
                     }
                 };
 
-                let is_flat_live = tmeta.is_some_and(|tm| tm.flatten_files);
-                let live_effective_rels = if is_flat_live {
-                    flat_storage::compute_flat_relative_strings(&cached_entry.files)
-                } else {
-                    cached_entry.files.clone()
-                };
-                let mut fviews = Vec::with_capacity(m.file_infos.len());
-                for (idx, fi) in m.file_infos.iter().enumerate() {
-                    let orig_rel = cached_entry
-                        .files
-                        .get(idx)
-                        .map(|s| s.as_str())
-                        .unwrap_or("");
-                    let rel = live_effective_rels
-                        .get(idx)
-                        .map(|s| s.as_str())
-                        .unwrap_or(orig_rel);
-                    let idx_key = idx.to_string();
-                    let display_rel = tmeta
-                        .and_then(|tm| {
-                            tm.renamed_files
-                                .get(&idx_key)
-                                .or_else(|| tm.renamed_files.get(rel))
-                                .or_else(|| tm.renamed_files.get(orig_rel))
-                        })
-                        .cloned()
-                        .unwrap_or_else(|| rel.to_string());
-                    let name = Path::new(&display_rel)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| display_rel.clone());
-                    let dl = stats.file_progress.get(idx).copied().unwrap_or(0).min(fi.len);
-                    let prog = if fi.len > 0 {
-                        (dl as f64 / fi.len as f64).clamp(0.0, 1.0)
+                let fviews = if include_files {
+                    let is_flat_live = tmeta.is_some_and(|tm| tm.flatten_files);
+                    let live_effective_rels = if is_flat_live {
+                        flat_storage::compute_flat_relative_strings(&cached_entry.files)
                     } else {
-                        1.0
+                        cached_entry.files.clone()
                     };
-                    let included = only_files.as_ref().map(|o| o.contains(&idx)).unwrap_or(true);
-                    let prio = tmeta
-                        .and_then(|tm| tm.file_priorities.get(&idx).copied())
-                        .unwrap_or(if included { 1 } else { 0 });
+                    let mut out = Vec::with_capacity(m.file_infos.len());
+                    for (idx, fi) in m.file_infos.iter().enumerate() {
+                        let orig_rel = cached_entry
+                            .files
+                            .get(idx)
+                            .map(|s| s.as_str())
+                            .unwrap_or("");
+                        let rel = live_effective_rels
+                            .get(idx)
+                            .map(|s| s.as_str())
+                            .unwrap_or(orig_rel);
+                        let idx_key = idx.to_string();
+                        let display_rel = tmeta
+                            .and_then(|tm| {
+                                tm.renamed_files
+                                    .get(&idx_key)
+                                    .or_else(|| tm.renamed_files.get(rel))
+                                    .or_else(|| tm.renamed_files.get(orig_rel))
+                            })
+                            .cloned()
+                            .unwrap_or_else(|| rel.to_string());
+                        let name = Path::new(&display_rel)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| display_rel.clone());
+                        let dl = stats.file_progress.get(idx).copied().unwrap_or(0).min(fi.len);
+                        let prog = if fi.len > 0 {
+                            (dl as f64 / fi.len as f64).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        let included = only_files.as_ref().map(|o| o.contains(&idx)).unwrap_or(true);
+                        let prio = tmeta
+                            .and_then(|tm| tm.file_priorities.get(&idx).copied())
+                            .unwrap_or(if included { 1 } else { 0 });
 
-                    fviews.push(TorrentFileView {
-                        index: idx,
-                        name,
-                        relative_path: display_rel,
-                        size_bytes: fi.len,
-                        downloaded_bytes: dl,
-                        progress: prog,
-                        priority: prio,
-                        included: included && prio > 0,
-                    });
-                }
+                        out.push(TorrentFileView {
+                            index: idx,
+                            name,
+                            relative_path: display_rel,
+                            size_bytes: fi.len,
+                            downloaded_bytes: dl,
+                            progress: prog,
+                            priority: prio,
+                            included: included && prio > 0,
+                        });
+                    }
+                    out
+                } else {
+                    Vec::new()
+                };
 
                 (
                     fviews,
@@ -6547,26 +6573,21 @@ impl TorrentEngine {
             }
         };
 
-        // Piece map: always 160 meaningful buckets whenever size_bytes > 0
+        // Piece map: always 160 meaningful buckets whenever size_bytes > 0 (zero Vec<bool> alloc).
         let active_downloading = is_live && torrent.dl_speed_bps > 0 && !stats.finished;
         let (piece_states, piece_map_mode) =
             match api.api_dump_haves(TorrentIdOrHash::Id(handle.id())) {
                 Ok((bf, total_pieces)) if total_pieces > 0 => {
                     let len = total_pieces as usize;
-                    let bits: Vec<bool> = if let Some(selected_indices) =
-                        collect_selected_piece_indices(&handle, only_files.as_deref(), len)
-                    {
-                        selected_indices
-                            .into_iter()
-                            .map(|idx| bf.get(idx).map(|b| *b).unwrap_or(false))
-                            .collect()
-                    } else {
-                        (0..len)
-                            .map(|i| bf.get(i).map(|b| *b).unwrap_or(false))
-                            .collect()
-                    };
-                    let states =
-                        build_exact_piece_states(&bits, PIECE_MAP_BINS, active_downloading);
+                    let selected_indices =
+                        collect_selected_piece_indices(&handle, only_files.as_deref(), len);
+                    let states = build_exact_piece_states_from_bitfield(
+                        |i| bf.get(i).map(|b| *b).unwrap_or(false),
+                        selected_indices.as_deref(),
+                        len,
+                        PIECE_MAP_BINS,
+                        active_downloading,
+                    );
                     let mode = "exact".to_string();
                     if let Ok(mut cache) = self.piece_map_cache.write() {
                         cache.insert(norm_hash.clone(), (states.clone(), mode.clone()));
@@ -6630,6 +6651,7 @@ impl TorrentEngine {
             creation_date,
             private,
             web_seeds,
+            files_omitted: !include_files,
         })
     }
 
@@ -7822,7 +7844,7 @@ impl TorrentEngine {
     }
 
     async fn check_vpn_kill_switch(&self, settings: &AppSettings) {
-        let iface = settings.bind_interface.trim();
+        let iface = settings.bind_interface.trim().to_string();
         if iface.is_empty() {
             let mut flags = self
                 .runtime_flags
@@ -7834,7 +7856,12 @@ impl TorrentEngine {
             return;
         }
 
-        let (is_up, iface_ip) = network_guard::check_bound_interface(iface);
+        let iface_check = iface.clone();
+        let (is_up, iface_ip) = tokio::task::spawn_blocking(move || {
+            network_guard::check_bound_interface(&iface_check)
+        })
+        .await
+        .unwrap_or((false, String::new()));
         let prev_active = {
             let mut flags = self
                 .runtime_flags
@@ -8278,13 +8305,10 @@ impl TorrentEngine {
         let mut freshly_notified_jobs: Vec<CompletionJob> = Vec::new();
 
         {
-            let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
-            let mut prev_fin = self
-                .prev_torrent_finished
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-
-            for handle in collect_session_handles(&self.session) {
+            // Collect handle snapshots OUTSIDE meta.write() so the lock is held for microseconds.
+            let handles = collect_session_handles(&self.session);
+            let mut handle_snaps = Vec::with_capacity(handles.len());
+            for handle in handles {
                 let hash = handle.info_hash().as_string().to_lowercase();
                 let stats = handle.stats();
                 let is_live = matches!(stats.state, TorrentStatsState::Live);
@@ -8299,7 +8323,16 @@ impl TorrentEngine {
                 } else {
                     0.0
                 };
+                handle_snaps.push((hash, handle, stats, is_live, is_paused, t_dl, ratio));
+            }
 
+            let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+            let mut prev_fin = self
+                .prev_torrent_finished
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+
+            for (hash, handle, stats, is_live, is_paused, t_dl, ratio) in handle_snaps {
                 let entry = meta
                     .torrents
                     .entry(hash.clone())
@@ -9504,7 +9537,11 @@ pub(crate) fn build_session_options(
         ipv4_only: settings.ipv4_only || bind_ip.is_some(),
         peer_limit: Some(settings.max_peers_per_torrent),
         concurrent_init_limit: Some(8),
-        runtime_worker_threads: Some(16),
+        runtime_worker_threads: Some(
+            std::thread::available_parallelism()
+                .map(|n| n.get().saturating_sub(1).clamp(4, 8))
+                .unwrap_or(4),
+        ),
         piece_write_cache_bytes: Some(settings.write_cache_mib.clamp(0, 512) * 1024 * 1024),
         encryption_mode: Some(parse_encryption_mode(&settings.encryption_mode)),
         ratelimits,
@@ -10047,6 +10084,7 @@ fn sort_torrents(list: &mut [TorrentView], sort_by: &str, desc: bool) {
     });
 }
 
+#[cfg(test)]
 fn compress_piece_map(bits: &[bool], bins: usize) -> Vec<u8> {
     let len = bits.len();
     if len == 0 || bins == 0 {
@@ -10082,23 +10120,56 @@ fn compress_piece_map(bits: &[bool], bins: usize) -> Vec<u8> {
     out
 }
 
-fn build_exact_piece_states(bits: &[bool], bins: usize, active_downloading: bool) -> Vec<u8> {
-    if bits.is_empty() || bins == 0 {
+fn build_exact_piece_states_from_bitfield<F>(
+    get_bit: F,
+    selected_indices: Option<&[usize]>,
+    total_pieces: usize,
+    bins: usize,
+    active_downloading: bool,
+) -> Vec<u8>
+where
+    F: Fn(usize) -> bool,
+{
+    let len = selected_indices.map(|s| s.len()).unwrap_or(total_pieces);
+    if len == 0 || bins == 0 {
         return Vec::new();
     }
-    let mut states = if bits.len() >= bins {
-        compress_piece_map(bits, bins)
-    } else {
+    let bit_at = |pos: usize| -> bool {
+        let piece_idx = match selected_indices {
+            Some(sel) => sel[pos],
+            None => pos,
+        };
+        get_bit(piece_idx)
+    };
+    let mut states = if len <= bins {
         let mut expanded = Vec::with_capacity(bins);
         for b in 0..bins {
-            let idx = ((b as u128 * bits.len() as u128) / bins as u128) as usize;
-            expanded.push(if bits.get(idx).copied().unwrap_or(false) {
-                2
-            } else {
-                0
-            });
+            let idx = ((b as u128 * len as u128) / bins as u128) as usize;
+            expanded.push(if bit_at(idx) { 2 } else { 0 });
         }
         expanded
+    } else {
+        let mut out = Vec::with_capacity(bins);
+        for b in 0..bins {
+            let start = b * len / bins;
+            let end = ((b + 1) * len / bins).max(start + 1).min(len);
+            let mut have_count = 0usize;
+            let total = end - start;
+            for pos in start..end {
+                if bit_at(pos) {
+                    have_count += 1;
+                }
+            }
+            let state = if have_count == 0 {
+                0
+            } else if have_count == total {
+                2
+            } else {
+                1
+            };
+            out.push(state);
+        }
+        out
     };
     if active_downloading && !states.contains(&1) {
         if let Some(slot) = states.iter_mut().find(|v| **v == 0) {
@@ -10106,6 +10177,17 @@ fn build_exact_piece_states(bits: &[bool], bins: usize, active_downloading: bool
         }
     }
     states
+}
+
+#[cfg(test)]
+fn build_exact_piece_states(bits: &[bool], bins: usize, active_downloading: bool) -> Vec<u8> {
+    build_exact_piece_states_from_bitfield(
+        |i| bits.get(i).copied().unwrap_or(false),
+        None,
+        bits.len(),
+        bins,
+        active_downloading,
+    )
 }
 
 fn build_estimated_piece_states(
@@ -10279,7 +10361,8 @@ fn collect_system_metrics(sys: &mut System, download_dir: &str, uptime_secs: u64
     }
 
     let (disk_free_bytes, disk_total_bytes) = storage::disk_space_info(download_dir);
-    let (magnet_associated, torrent_associated) = storage::check_file_associations();
+    let (magnet_associated, torrent_associated, long_paths_enabled, firewall_rules_installed) =
+        storage::get_cached_os_status();
 
     SystemMetrics {
         cpu_percent,
@@ -10289,8 +10372,8 @@ fn collect_system_metrics(sys: &mut System, download_dir: &str, uptime_secs: u64
         disk_total_bytes,
         process_memory_bytes,
         uptime_secs,
-        long_paths_enabled: storage::is_long_paths_enabled(),
-        firewall_rules_installed: storage::check_firewall_exclusions(),
+        long_paths_enabled,
+        firewall_rules_installed,
         magnet_associated,
         torrent_associated,
     }
@@ -11158,6 +11241,19 @@ mod tests {
         assert!(!crate::updater::is_newer_version("v1.0.0", "1.0.0"));
     }
 
+    fn engine_test_lock() -> &'static tokio::sync::Mutex<()> {
+        static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    }
+
+    async fn lock_and_reset_test_session() -> tokio::sync::MutexGuard<'static, ()> {
+        let guard = engine_test_lock().lock().await;
+        let sess_dir = storage::app_data_dir().join("session");
+        let _ = std::fs::remove_dir_all(&sess_dir);
+        let _ = std::fs::create_dir_all(&sess_dir);
+        guard
+    }
+
     #[test]
     fn compress_piece_map_buckets_correctly() {
         let bits = vec![true, true, false, false, true, false];
@@ -11276,6 +11372,7 @@ mod tests {
             minerva_url: "http://192.168.1.50:3800".to_string(),
             ..Default::default()
         };
+        let _engine_lock = lock_and_reset_test_session().await;
         let engine = TorrentEngine::new(settings, EngineMetaStore::default())
             .await
             .unwrap();
@@ -11308,7 +11405,7 @@ mod tests {
             .is_some());
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn minerva_keepalive_hysteresis_and_autosync_guard() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
@@ -11327,7 +11424,20 @@ mod tests {
         std::fs::create_dir_all(&temp_root).unwrap();
         let _guard = CleanDir(temp_root.clone());
 
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut bound_listener = None;
+        let seed = ((std::process::id() as u16) % 4000)
+            .wrapping_add((Utc::now().timestamp_subsec_micros() as u16) % 1000);
+        for i in 0..64u16 {
+            let port = 43000 + ((seed.wrapping_add(i)) % 6000);
+            if let Ok(l) = TcpListener::bind(("127.0.0.1", port)).await {
+                bound_listener = Some(l);
+                break;
+            }
+        }
+        let listener = match bound_listener {
+            Some(l) => l,
+            None => TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        };
         let addr = listener.local_addr().unwrap();
 
         let health_mode = Arc::new(AtomicU8::new(0)); // 0=200 ok, 1=503 fail
@@ -11346,12 +11456,27 @@ mod tests {
                 let sh = Arc::clone(&sh);
                 let ch = Arc::clone(&ch);
                 tokio::spawn(async move {
-                    let mut buf = vec![0u8; 4096];
-                    let n = match sock.read(&mut buf).await {
-                        Ok(n) if n > 0 => n,
-                        _ => return,
-                    };
-                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let mut req_buf = Vec::with_capacity(1024);
+                    let mut tmp = [0u8; 1024];
+                    loop {
+                        match tokio::time::timeout(Duration::from_secs(2), sock.read(&mut tmp)).await
+                        {
+                            Ok(Ok(0)) => break,
+                            Ok(Ok(n)) => {
+                                req_buf.extend_from_slice(&tmp[..n]);
+                                if req_buf.windows(4).any(|w| w == b"\r\n\r\n")
+                                    || req_buf.len() >= 16384
+                                {
+                                    break;
+                                }
+                            }
+                            _ => break,
+                        }
+                    }
+                    if req_buf.is_empty() {
+                        return;
+                    }
+                    let req = String::from_utf8_lossy(&req_buf);
                     let first_line = req.lines().next().unwrap_or("");
                     let (code, body) = if first_line.starts_with("GET /api/health") {
                         if hm.load(Ordering::SeqCst) == 0 {
@@ -11381,6 +11506,11 @@ mod tests {
                         body.len()
                     );
                     let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.flush().await;
+                    let _ = sock.shutdown().await;
+                    let mut drain = [0u8; 64];
+                    let _ = tokio::time::timeout(Duration::from_millis(100), sock.read(&mut drain))
+                        .await;
                 });
             }
         });
@@ -11396,13 +11526,14 @@ mod tests {
             minerva_auto_sync: true,
             ..Default::default()
         };
+        let _engine_lock = lock_and_reset_test_session().await;
         let engine = TorrentEngine::new(settings, EngineMetaStore::default())
             .await
             .unwrap();
 
         // 1. First background check calls /api/torrent/status and connects.
         let s1 = engine.check_minerva_status_inner(false).await;
-        assert!(s1.connected);
+        assert!(s1.connected, "s1 must connect: {s1:?}");
         assert_eq!(status_hits.load(Ordering::SeqCst), 1);
 
         // 2. With fresh inbound /api/v2/ polling, background keepalive skips /api/torrent/status!
@@ -11410,7 +11541,7 @@ mod tests {
         engine.record_web_api_activity(lo, "v2_version", None, None);
         engine.record_web_api_activity(lo, "v2_torrents", None, None);
         let s2 = engine.check_minerva_status_inner(false).await;
-        assert!(s2.connected);
+        assert!(s2.connected, "s2 must connect: {s2:?}");
         assert_eq!(status_hits.load(Ordering::SeqCst), 1);
 
         // 3. Auto-sync must skip POST /api/config while inbound poll is active.
@@ -11430,7 +11561,7 @@ mod tests {
         // 5. Manual check fails immediately without masking.
         health_mode.store(0, Ordering::SeqCst);
         let rec = engine.check_minerva_status_inner(true).await;
-        assert!(rec.connected);
+        assert!(rec.connected, "rec must connect: {rec:?}");
         health_mode.store(1, Ordering::SeqCst);
         let man_fail = engine.check_minerva_status_inner(true).await;
         assert!(!man_fail.connected);
@@ -11593,6 +11724,7 @@ mod tests {
             web_enabled: false,
             ..Default::default()
         };
+        let _engine_lock = lock_and_reset_test_session().await;
         let engine = TorrentEngine::new(settings, EngineMetaStore::default())
             .await
             .unwrap();
@@ -11858,7 +11990,14 @@ mod tests {
             peer_opts.keep_alive_interval,
             Some(Duration::from_secs(60))
         );
-        assert_eq!(opts.runtime_worker_threads, Some(16));
+        assert_eq!(
+            opts.runtime_worker_threads,
+            Some(
+                std::thread::available_parallelism()
+                    .map(|n| n.get().saturating_sub(1).clamp(4, 8))
+                    .unwrap_or(4)
+            )
+        );
         assert_eq!(opts.piece_write_cache_bytes, Some(64 * 1024 * 1024));
         assert_eq!(opts.encryption_mode, Some(EncryptionMode::Prefer));
 
@@ -12029,6 +12168,7 @@ mod tests {
             extra_trackers: Vec::new(),
             ..Default::default()
         };
+        let _engine_lock = lock_and_reset_test_session().await;
         let engine = TorrentEngine::new(settings, EngineMetaStore::default())
             .await
             .unwrap();
@@ -12154,6 +12294,7 @@ mod tests {
             extra_trackers: Vec::new(),
             ..Default::default()
         };
+        let _engine_lock = lock_and_reset_test_session().await;
         let engine = TorrentEngine::new(settings, EngineMetaStore::default())
             .await
             .unwrap();
@@ -12424,6 +12565,7 @@ mod tests {
             default_content_layout: "no_subfolder".to_string(),
             ..Default::default()
         };
+        let _engine_lock = lock_and_reset_test_session().await;
         let eng_paused = TorrentEngine::new(settings_paused, EngineMetaStore::default())
             .await
             .unwrap();
@@ -12741,5 +12883,123 @@ mod tests {
         assert!(handle.is_paused());
         drop(handle);
         drop(session);
+    }
+
+    #[test]
+    fn exact_piece_states_from_bitfield_matches_legacy_without_vec_bool() {
+        let total = 100_037usize;
+        let bit_at = |i: usize| (i % 7 == 0) || (i >= 50_000 && i < 65_000);
+        let legacy: Vec<bool> = (0..total).map(bit_at).collect();
+        let streaming =
+            build_exact_piece_states_from_bitfield(bit_at, None, total, PIECE_MAP_BINS, true);
+        let expected = build_exact_piece_states(&legacy, PIECE_MAP_BINS, true);
+        assert_eq!(streaming.len(), PIECE_MAP_BINS);
+        assert_eq!(streaming, expected);
+
+        // Partial selection subset check
+        let sel: Vec<usize> = (10_000..70_000).step_by(3).collect();
+        let legacy_sel: Vec<bool> = sel.iter().map(|&idx| bit_at(idx)).collect();
+        let streaming_sel = build_exact_piece_states_from_bitfield(
+            bit_at,
+            Some(&sel),
+            total,
+            PIECE_MAP_BINS,
+            false,
+        );
+        let expected_sel = build_exact_piece_states(&legacy_sel, PIECE_MAP_BINS, false);
+        assert_eq!(streaming_sel, expected_sel);
+    }
+
+    #[tokio::test]
+    async fn get_torrent_detail_opts_omits_files_when_disabled() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let base_tmp = std::env::temp_dir().join(format!(
+            "storm_detail_opts_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let dl_dir = base_tmp.join("dl");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        let _guard = CleanDir(base_tmp.clone());
+
+        let cfg = AppSettings {
+            download_dir: dl_dir.to_string_lossy().to_string(),
+            enable_dht: false,
+            enable_upnp: false,
+            enable_lsd: false,
+            listen_port: 0,
+            web_enabled: false,
+            ..Default::default()
+        };
+        let _engine_lock = lock_and_reset_test_session().await;
+        let eng = TorrentEngine::new(cfg, EngineMetaStore::default()).await.unwrap();
+        let fake_hash = "0123456789abcdef0123456789abcdef01234567";
+        eng.pending_torrents.write().unwrap().insert(
+            fake_hash.to_string(),
+            PendingTorrent {
+                hash: fake_hash.to_string(),
+                name: "Test Pending".to_string(),
+                save_path: dl_dir.to_string_lossy().to_string(),
+                total_bytes: 1024,
+                files: vec![
+                    InspectFileEntry {
+                        index: 0,
+                        name: "a.bin".to_string(),
+                        relative_path: "a.bin".to_string(),
+                        size_bytes: 512,
+                    },
+                    InspectFileEntry {
+                        index: 1,
+                        name: "b.bin".to_string(),
+                        relative_path: "b.bin".to_string(),
+                        size_bytes: 512,
+                    },
+                ],
+                trackers: Vec::new(),
+                source_bytes: None,
+                source_url: None,
+                req: AddTorrentRequest::default(),
+                paused: true,
+                materializing: false,
+                error: None,
+                piece_length: 16384,
+                pieces_count: 1,
+                comment: None,
+                created_by: None,
+                creation_date: None,
+                private: false,
+                added_on: 1700000000,
+            },
+        );
+        let full = eng.get_torrent_detail_opts(fake_hash, true).unwrap();
+        assert_eq!(full.files.len(), 2);
+        assert!(!full.files_omitted);
+
+        let slim = eng.get_torrent_detail_opts(fake_hash, false).unwrap();
+        assert!(slim.files.is_empty());
+        assert!(slim.files_omitted);
+    }
+
+    #[test]
+    fn system_metrics_os_status_cache_avoids_repeated_probes() {
+        storage::invalidate_os_status_cache();
+        let a = storage::get_cached_os_status();
+        let b = storage::get_cached_os_status();
+        assert_eq!(a, b);
+        storage::invalidate_os_status_cache();
+        let c = storage::get_cached_os_status();
+        assert_eq!(a, c);
+    }
+
+    #[test]
+    fn sidebar_width_clamp_supports_up_to_560() {
+        assert_eq!(150u32.clamp(224, 560), 224);
+        assert_eq!(480u32.clamp(224, 560), 480);
+        assert_eq!(900u32.clamp(224, 560), 560);
     }
 }

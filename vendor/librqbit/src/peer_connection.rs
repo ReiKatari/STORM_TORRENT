@@ -631,6 +631,8 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                         .await
                         .map_err(Error::Anyhow)?;
                 }
+                // Release oversized multi-TB Bitfield buffer immediately once consumed.
+                read_buf.shrink_if_oversized();
             }
 
             // For type inference.

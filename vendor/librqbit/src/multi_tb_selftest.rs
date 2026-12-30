@@ -76,9 +76,7 @@ pub async fn verify_peer_connection_multi_tb_roundtrip() {
     let our_peer_id = Id20::new([0x22; 20]);
     let remote_peer_id = Id20::new([0x33; 20]);
 
-    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
+    let listener = bind_loopback_listener().await;
     let addr = listener.local_addr().unwrap();
 
     let (received_tx, received_rx) = tokio::sync::oneshot::channel::<Vec<u8>>();
@@ -239,12 +237,99 @@ pub async fn verify_peer_connection_multi_tb_roundtrip() {
     assert_eq!(received, incoming_bf);
 }
 
+fn next_test_port() -> u16 {
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let cur = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let base = ((std::process::id() as u16) % 4000) + 41000;
+    let offset = cur % 7000;
+    let port = base + offset;
+    if port >= 49000 {
+        41000 + (port - 49000)
+    } else {
+        port
+    }
+}
+
+async fn bind_loopback_listener() -> tokio::net::TcpListener {
+    for _ in 0..64u32 {
+        let port = next_test_port();
+        if let Ok(l) = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+            return l;
+        }
+    }
+    tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap()
+}
+
+async fn loopback_pair() -> (tokio::net::TcpStream, tokio::net::TcpStream) {
+    let mut last_err: Option<String> = None;
+    let mut _held: Vec<tokio::net::TcpListener> = Vec::new();
+    for attempt in 0..32u32 {
+        let listener = bind_loopback_listener().await;
+        let addr = match listener.local_addr() {
+            Ok(a) => a,
+            Err(e) => {
+                last_err = Some(format!("local_addr: {e}"));
+                _held.push(listener);
+                tokio::time::sleep(Duration::from_millis(10 * u64::from(attempt + 1))).await;
+                continue;
+            }
+        };
+        let sock = match tokio::net::TcpSocket::new_v4() {
+            Ok(s) => s,
+            Err(e) => {
+                last_err = Some(format!("new_v4: {e}"));
+                _held.push(listener);
+                tokio::time::sleep(Duration::from_millis(10 * u64::from(attempt + 1))).await;
+                continue;
+            }
+        };
+        let mut bound = false;
+        for _ in 0..8u32 {
+            let cli_port = next_test_port();
+            if cli_port == addr.port() {
+                continue;
+            }
+            if sock
+                .bind(std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, cli_port)))
+                .is_ok()
+            {
+                bound = true;
+                break;
+            }
+        }
+        if !bound {
+            if let Err(e) = sock.bind(std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 0))) {
+                last_err = Some(format!("bind client: {e}"));
+                _held.push(listener);
+                tokio::time::sleep(Duration::from_millis(10 * u64::from(attempt + 1))).await;
+                continue;
+            }
+        }
+        let cli = match sock.connect(addr).await {
+            Ok(s) => s,
+            Err(e) => {
+                last_err = Some(format!("connect {addr}: {e}"));
+                _held.push(listener);
+                tokio::time::sleep(Duration::from_millis(10 * u64::from(attempt + 1))).await;
+                continue;
+            }
+        };
+        match tokio::time::timeout(Duration::from_secs(2), listener.accept()).await {
+            Ok(Ok((srv, _))) => return (srv, cli),
+            Ok(Err(e)) => last_err = Some(format!("accept: {e}")),
+            Err(_) => last_err = Some("accept timed out".to_string()),
+        }
+        _held.push(listener);
+        tokio::time::sleep(Duration::from_millis(10 * u64::from(attempt + 1))).await;
+    }
+    panic!("loopback_pair failed after 32 attempts: {last_err:?}");
+}
+
 /// Verifies fragmented 100 KB Bitfield read (> 64 KiB) followed by automatic shrink back to 64 KiB.
 pub async fn verify_read_buf_large_bitfield_and_shrink() {
-    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let (server_stream, mut w) = loopback_pair().await;
 
     let bf_len = 100_000usize;
     let expected_bf: Vec<u8> = (0..bf_len).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
@@ -252,9 +337,6 @@ pub async fn verify_read_buf_large_bitfield_and_shrink() {
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
     let writer = async move {
-        let mut w = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-            .await
-            .unwrap();
         w.set_nodelay(true).unwrap();
 
         let hs = build_test_handshake([0xaa; 20], [0xbb; 20]);
@@ -283,7 +365,7 @@ pub async fn verify_read_buf_large_bitfield_and_shrink() {
     };
 
     let reader = async {
-        let (stream, _write_half) = listener.accept().await.unwrap().0.into_split();
+        let (stream, _write_half) = server_stream.into_split();
         let mut reader: BoxAsyncReadVectored = Box::new(stream);
         let mut rb = ReadBuf::new();
 
@@ -302,6 +384,9 @@ pub async fn verify_read_buf_large_bitfield_and_shrink() {
             other => panic!("expected Bitfield, got {other:?}"),
         }
         assert!(rb.capacity() > BUFLEN);
+        // Immediate shrink right after consuming the large Bitfield (no wait for next read_message).
+        rb.shrink_if_oversized();
+        assert_eq!(rb.capacity(), BUFLEN);
 
         let msg2 = rb
             .read_message(&mut reader, Duration::from_secs(5))
@@ -325,15 +410,9 @@ pub async fn verify_read_buf_large_bitfield_and_shrink() {
 pub async fn verify_read_buf_dos_oom_guard() {
     // Non-Bitfield claiming 100 KiB must fail at 64 KiB without growing.
     {
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let (server_stream, mut w) = loopback_pair().await;
         let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
         let writer = async move {
-            let mut w = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-                .await
-                .unwrap();
             let mut payload = Vec::with_capacity(5 + 70_000);
             payload.extend_from_slice(&(100_001u32).to_be_bytes());
             payload.push(7u8); // MSGID_PIECE
@@ -342,7 +421,7 @@ pub async fn verify_read_buf_dos_oom_guard() {
             let _ = done_rx.await;
         };
         let reader = async {
-            let (stream, _write_half) = listener.accept().await.unwrap().0.into_split();
+            let (stream, _write_half) = server_stream.into_split();
             let mut reader: BoxAsyncReadVectored = Box::new(stream);
             let mut rb = ReadBuf::new();
             let err = rb
@@ -358,15 +437,9 @@ pub async fn verify_read_buf_dos_oom_guard() {
 
     // Bitfield claiming > MAX_BUFLEN must fail at 64 KiB without growing.
     {
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let (server_stream, mut w) = loopback_pair().await;
         let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
         let writer = async move {
-            let mut w = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-                .await
-                .unwrap();
             let mut payload = Vec::with_capacity(5 + 70_000);
             payload.extend_from_slice(&((MAX_BUFLEN as u32) + 1024).to_be_bytes());
             payload.push(5u8); // MSGID_BITFIELD
@@ -375,7 +448,7 @@ pub async fn verify_read_buf_dos_oom_guard() {
             let _ = done_rx.await;
         };
         let reader = async {
-            let (stream, _write_half) = listener.accept().await.unwrap().0.into_split();
+            let (stream, _write_half) = server_stream.into_split();
             let mut reader: BoxAsyncReadVectored = Box::new(stream);
             let mut rb = ReadBuf::new();
             let err = rb

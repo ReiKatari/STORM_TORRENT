@@ -1016,6 +1016,8 @@ pub struct TorrentDetailView {
     pub private: bool,
     #[serde(default)]
     pub web_seeds: Vec<WebSeedView>,
+    #[serde(default)]
+    pub files_omitted: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

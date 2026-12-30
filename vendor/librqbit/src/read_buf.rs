@@ -155,7 +155,7 @@ impl ReadBuf {
     }
 
     /// Release oversized temporary capacity once the large `Bitfield` has been consumed.
-    fn shrink_if_oversized(&mut self) {
+    pub(crate) fn shrink_if_oversized(&mut self) {
         if self.buf.len() > BUFLEN && self.len <= BUFLEN {
             let mut new = vec![0u8; BUFLEN].into_boxed_slice();
             let (first, second) = as_slices!(self);
