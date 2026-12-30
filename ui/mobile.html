@@ -25,7 +25,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.1.2</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.1.3</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -405,7 +405,7 @@
             <img src="/icon.png" alt="STORM TORRENT" class="mobile-about-icon" width="48" height="48" />
             <div>
               <div class="mobile-about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="mobile-about-ver" id="settings-version">3.1.2</div>
+              <div class="mobile-about-ver" id="settings-version">3.1.3</div>
             </div>
           </div>
           <p class="mobile-about-desc" data-i18n="about_desc">Ultra-light, fast BitTorrent client for Windows and Android powered by Rust and librqbit.</p>
@@ -422,19 +422,19 @@
 
     <!-- Bottom Navigation Bar (4 Tabs) -->
     <nav class="bottom-nav" role="tablist">
-      <button type="button" class="nav-btn active" data-tab="torrents">
+      <button type="button" class="nav-btn active" data-tab="torrents" role="tab" aria-selected="true">
         <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1.2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/><rect x="3" y="10" width="18" height="4" rx="1.2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/><rect x="3" y="16" width="18" height="4" rx="1.2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/></svg>
         <span data-m="tab_torrents">Torrents</span>
       </button>
-      <button type="button" class="nav-btn" data-tab="add">
+      <button type="button" class="nav-btn" data-tab="add" role="tab" aria-selected="false">
         <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>
         <span data-i18n="btn_add">Add</span>
       </button>
-      <button type="button" class="nav-btn" data-tab="stats">
+      <button type="button" class="nav-btn" data-tab="stats" role="tab" aria-selected="false">
         <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>
         <span data-m="tab_stats">Stats</span>
       </button>
-      <button type="button" class="nav-btn" data-tab="settings">
+      <button type="button" class="nav-btn" data-tab="settings" role="tab" aria-selected="false">
         <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
         <span data-i18n="tip_settings">Settings</span>
       </button>
@@ -497,11 +497,11 @@
         </div>
       </div>
 
-      <div class="sheet-tabs">
-        <button type="button" class="sheet-tab active" data-stab="files" data-i18n="tab_files">Files</button>
-        <button type="button" class="sheet-tab" data-stab="trackers" data-i18n="tab_trackers">Trackers</button>
-        <button type="button" class="sheet-tab" data-stab="peers" data-i18n="tab_peers">Peers</button>
-        <button type="button" class="sheet-tab" data-stab="info" data-i18n="tab_general">Info</button>
+      <div class="sheet-tabs" role="tablist">
+        <button type="button" class="sheet-tab active" data-stab="files" role="tab" aria-selected="true" data-i18n="tab_files">Files</button>
+        <button type="button" class="sheet-tab" data-stab="trackers" role="tab" aria-selected="false" data-i18n="tab_trackers">Trackers</button>
+        <button type="button" class="sheet-tab" data-stab="peers" role="tab" aria-selected="false" data-i18n="tab_peers">Peers</button>
+        <button type="button" class="sheet-tab" data-stab="info" role="tab" aria-selected="false" data-i18n="tab_general">Info</button>
       </div>
 
       <div id="sheet-body" class="sheet-body"></div>

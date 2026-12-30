@@ -1056,7 +1056,7 @@
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><path d="M9 4v16" stroke="var(--ico-indigo)"/><rect x="4" y="5" width="4.5" height="14" rx="1" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="none"/></svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 3.1.2</span>
+        <span class="title-text" id="titleText">STORM TORRENT 3.1.3</span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1071,7 +1071,7 @@
 
         <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 16V8" stroke="var(--ico-lime)"/><path d="M8.5 11.5L12 8l3.5 3.5" stroke="var(--ico-lime)"/></svg>
-          <span id="updatePillText">3.1.2</span>
+          <span id="updatePillText">3.1.3</span>
         </button>
 
         <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="cmd_palette_tip" title="Умный поиск и команды (Ctrl+K)" aria-label="Smart Search">
@@ -1658,10 +1658,10 @@
               </div>
               <div class="detail-files-head" id="detailFilesHead">
                 <span style="width:16px;"></span>
-                <span data-i18n="col_filename">ИМЯ ФАЙЛА</span>
-                <span class="has-grid-resizer" style="text-align:right;" data-i18n="col_filesize">РАЗМЕР<span class="grid-col-resizer" data-grid-resize="detail-size"></span></span>
-                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_progress">ПРОГРЕСС<span class="grid-col-resizer" data-grid-resize="detail-prog"></span></span>
-                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_priority">ПРИОРИТЕТ<span class="grid-col-resizer" data-grid-resize="detail-prio"></span></span>
+                <span style="text-align:center;" data-i18n="col_filename">Имя файла</span>
+                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_filesize">Размер<span class="grid-col-resizer" data-grid-resize="detail-size"></span></span>
+                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_progress">Прогресс<span class="grid-col-resizer" data-grid-resize="detail-prog"></span></span>
+                <span class="has-grid-resizer" style="text-align:center;" data-i18n="col_priority">Приоритет<span class="grid-col-resizer" data-grid-resize="detail-prio"></span></span>
               </div>
               <div class="file-list" id="detailFilesList"></div>
             </div>
@@ -1782,7 +1782,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.1.2</span>
+        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.1.3</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">LIVE</span>
       </div>
@@ -1830,76 +1830,76 @@
   </div>
 
   <!-- Context Menu -->
-  <div class="context-menu hidden" id="contextMenu">
-    <button class="context-item" data-ctx="start" type="button">
+  <div class="context-menu hidden" id="contextMenu" role="menu" aria-label="Torrent actions">
+    <button class="context-item" data-ctx="start" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><line x1="6.5" y1="4.5" x2="6.5" y2="19.5" stroke="var(--ico-teal)"/></svg>
       <span data-i18n="ctx_start">Запустить</span>
     </button>
-    <button class="context-item" data-ctx="pause" type="button">
+    <button class="context-item" data-ctx="pause" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>
       <span data-i18n="ctx_pause">Поставить на паузу</span>
     </button>
-    <button class="context-item" data-ctx="force_start" type="button">
+    <button class="context-item" data-ctx="force_start" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="4 5.5 12 12 4 18.5 4 5.5" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/><polygon points="12.5 5.5 20.5 12 12.5 18.5 12.5 5.5" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/></svg>
       <span data-i18n="ctx_force_start">Запустить принудительно</span>
     </button>
     <div class="context-divider"></div>
-    <button class="context-item" data-ctx="open_folder" type="button">
+    <button class="context-item" data-ctx="open_folder" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
       <span data-i18n="ctx_open_folder">Открыть папку загрузки</span>
     </button>
-    <button class="context-item" data-ctx="copy_magnet" type="button">
+    <button class="context-item" data-ctx="copy_magnet" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-sky)"/></svg>
       <span data-i18n="ctx_copy_magnet">Копировать Magnet-ссылку</span>
     </button>
-    <button class="context-item" data-ctx="copy_hash" type="button">
+    <button class="context-item" data-ctx="copy_hash" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9" stroke="var(--ico-cyan)"/><line x1="4" y1="15" x2="20" y2="15" stroke="var(--ico-cyan)"/><line x1="10" y1="3" x2="8" y2="21" stroke="var(--ico-indigo)"/><line x1="16" y1="3" x2="14" y2="21" stroke="var(--ico-indigo)"/></svg>
       <span id="ctxCopyHash">Копировать хеш</span>
     </button>
     <div class="context-divider"></div>
-    <button class="context-item" data-ctx="rename" type="button">
+    <button class="context-item" data-ctx="rename" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
       <span id="ctxRename">Переименовать</span>
     </button>
-    <button class="context-item" data-ctx="move_location" type="button">
+    <button class="context-item" data-ctx="move_location" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.22"/><path d="M12 17v-6M9.5 13.5L12 11l2.5 2.5" stroke="var(--ico-cyan)"/></svg>
       <span data-i18n="ctx_move_storage">Переместить файлы</span>
     </button>
-    <button class="context-item" data-ctx="set_category" type="button">
+    <button class="context-item" data-ctx="set_category" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="7" r="1.5" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.26"/><circle cx="5" cy="12" r="1.5" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.26"/><circle cx="5" cy="17" r="1.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.26"/><path d="M9.5 7H20M9.5 12H20M9.5 17H16" stroke="var(--ico-violet)"/></svg>
       <span id="ctxSetCategory">Изменить категорию</span>
     </button>
-    <button class="context-item" data-ctx="add_tag" type="button">
+    <button class="context-item" data-ctx="add_tag" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><circle cx="7.5" cy="7.5" r="1.4" stroke="var(--ico-rose)" fill="var(--ico-rose)"/></svg>
       <span id="ctxAddTag">Добавить тег</span>
     </button>
     <div class="context-divider"></div>
-    <button class="context-item" data-ctx="queue_top" type="button">
+    <button class="context-item" data-ctx="queue_top" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14" stroke="var(--ico-lime)"/><path d="M12 20V8M7.5 12.5L12 8l4.5 4.5" stroke="var(--ico-emerald)"/></svg>
       <span id="ctxQueueTop">В начало очереди</span>
     </button>
-    <button class="context-item" data-ctx="queue_up" type="button">
+    <button class="context-item" data-ctx="queue_up" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5" stroke="var(--ico-sky)"/><path d="M7 10l5-5 5 5" stroke="var(--ico-cyan)"/></svg>
       <span id="ctxQueueUp">Поднять в очереди</span>
     </button>
-    <button class="context-item" data-ctx="queue_down" type="button">
+    <button class="context-item" data-ctx="queue_down" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14" stroke="var(--ico-amber)"/><path d="M7 14l5 5 5-5" stroke="var(--ico-orange)"/></svg>
       <span id="ctxQueueDown">Опустить в очереди</span>
     </button>
-    <button class="context-item" data-ctx="queue_bottom" type="button">
+    <button class="context-item" data-ctx="queue_bottom" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20h14" stroke="var(--ico-violet)"/><path d="M12 4v12M7.5 11.5L12 16l4.5-4.5" stroke="var(--ico-indigo)"/></svg>
       <span id="ctxQueueBottom">В конец очереди</span>
     </button>
     <div class="context-divider"></div>
-    <button class="context-item" data-ctx="boost_trackers" type="button">
+    <button class="context-item" data-ctx="boost_trackers" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" stroke="var(--ico-lime)" fill="var(--ico-lime)" fill-opacity="0.24"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" stroke="var(--ico-teal)"/></svg>
       <span id="ctxBoostTrackers">Ускорить трекерами</span>
     </button>
-    <button class="context-item" data-ctx="recheck" type="button">
+    <button class="context-item" data-ctx="recheck" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6.2c0 4.6-3.1 8.5-7.5 9.8-4.4-1.3-7.5-5.2-7.5-9.8V5.5l7.5-3z" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><path d="M8.8 12.2l2.3 2.3 4.3-4.6" stroke="var(--ico-sky)"/></svg>
       <span data-i18n="ctx_recheck">Проверить целостность</span>
     </button>
-    <button class="context-item danger" data-ctx="delete" type="button">
+    <button class="context-item danger" data-ctx="delete" type="button" role="menuitem">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>
       <span data-i18n="ctx_remove">Удалить из списка</span>
     </button>
@@ -2256,9 +2256,9 @@
             <!-- Virtualized File Table -->
             <div class="vfile-table" id="addVFileTable">
               <div class="vfile-head">
-                <span id="vfileColName"><span data-i18n="col_filename">ИМЯ ФАЙЛА</span> (<span id="vfileColCount">0</span>)</span>
-                <span class="vfile-head-size has-grid-resizer" data-i18n="col_filesize">РАЗМЕР<span class="grid-col-resizer" data-grid-resize="add-size"></span></span>
-                <span class="vfile-head-prio has-grid-resizer" data-i18n="col_priority">ПРИОРИТЕТ<span class="grid-col-resizer" data-grid-resize="add-prio"></span></span>
+                <span id="vfileColName" style="text-align:center;"><span data-i18n="col_filename">Имя файла</span> (<span id="vfileColCount">0</span>)</span>
+                <span class="vfile-head-size has-grid-resizer" data-i18n="col_filesize">Размер<span class="grid-col-resizer" data-grid-resize="add-size"></span></span>
+                <span class="vfile-head-prio has-grid-resizer" data-i18n="col_priority">Приоритет<span class="grid-col-resizer" data-grid-resize="add-prio"></span></span>
               </div>
               <div class="vfile-root-row vfile-root" id="vfileRootRow">
                 <div class="vfile-root-main">
@@ -3311,7 +3311,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="9" y="9" width="6" height="6" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.26"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.1.2</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.1.3</span>
             </div>
             <div class="settings-grid">
               <label class="toggle-label">
@@ -3519,7 +3519,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="about-ver tabular" id="aboutVersion">3.1.2</div>
+              <div class="about-ver tabular" id="aboutVersion">3.1.3</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
@@ -3706,7 +3706,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.1.2"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.1.3"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>

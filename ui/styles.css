@@ -4940,6 +4940,13 @@ body.theme-day .add-recheck-hint.emerald {
   font-family: var(--mono-family);
 }
 
+.add-source-bar .add-magnet-textarea {
+  height: auto;
+  min-height: 56px;
+  padding: 8px 11px;
+  line-height: 1.4;
+}
+
 .add-files-toolbar {
   display: flex;
   align-items: center;
@@ -5203,15 +5210,15 @@ body.theme-day .rom-savings-badge {
   background: var(--surface-solid);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
   color: var(--muted);
   flex-shrink: 0;
 }
 
 .vfile-head-size {
-  text-align: right;
+  text-align: center;
 }
 
 .vfile-head-prio {
@@ -10053,7 +10060,7 @@ body.theme-day .storm-popup-backdrop {
   max-height: min(78vh, 540px) !important;
   overflow-y: auto;
   z-index: 9650 !important;
-  border-radius: 16px !important;
+  border-radius: 8px !important;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   box-shadow: 0 26px 64px rgba(0, 0, 0, 0.66) !important;
@@ -13813,4 +13820,160 @@ body.compact-mode #settingsModal .modal-card.modal-xl:not(.is-custom-sized),
 .torrent-table tbody td:last-child .btn-icon-sm {
   vertical-align: middle;
   margin: 0 2px;
+}
+
+/* STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+   & DEF-033 Button-to-Block Clearance */
+.storm-action-bar,
+.about-head-actions,
+.storm-btn-row,
+.sys-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.about-header + .about-sys-grid,
+.about-header + .about-card,
+.about-header + .about-ack-card,
+.storm-action-bar + .storm-card,
+.storm-btn-row + .storm-card {
+  margin-top: 12px;
+}
+
+.storm-ctx-menu {
+  position: fixed;
+  z-index: 9850;
+  min-width: 224px;
+  max-width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong, rgba(148, 163, 184, 0.34));
+  background: color-mix(in srgb, var(--surface-solid, #12161f) 96%, transparent);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  color: var(--text, #ffffff);
+  box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font-family: var(--font-family, "Century Gothic", sans-serif);
+  font-size: 12.2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+}
+.storm-ctx-menu[hidden] {
+  display: none !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-menu {
+  background: color-mix(in srgb, var(--surface-solid, #ffffff) 97%, #ffffff);
+  color: #000000;
+  border-color: var(--border-strong, rgba(15, 23, 42, 0.28));
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.storm-ctx-header {
+  text-transform: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text, #ffffff);
+  opacity: 0.78;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.22));
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-header {
+  color: #000000;
+  border-bottom-color: rgba(15, 23, 42, 0.16);
+}
+.storm-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text, #ffffff);
+  font: 600 12.2px/1.25 var(--font-family, "Century Gothic", sans-serif);
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+html[dir="rtl"] .storm-ctx-item {
+  text-align: right;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-item {
+  color: #000000;
+}
+.storm-ctx-item:hover:not(:disabled),
+.storm-ctx-item:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #8b5cf6) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #8b5cf6) 60%, transparent);
+  color: var(--text, #ffffff);
+  outline: none;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-item:hover:not(:disabled),
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-item:focus-visible:not(:disabled) {
+  color: #000000;
+}
+.storm-ctx-item.is-danger {
+  color: #f87171;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-item.is-danger {
+  color: #b91c1c;
+}
+.storm-ctx-item.is-danger:hover:not(:disabled),
+.storm-ctx-item.is-danger:focus-visible:not(:disabled) {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.52);
+}
+.storm-ctx-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.storm-ctx-ico {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.storm-ctx-ico svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+.storm-ctx-lbl {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.storm-ctx-kbd {
+  flex-shrink: 0;
+  font-family: var(--mono-family, "JetBrains Mono", monospace);
+  font-size: 10.2px;
+  opacity: 0.72;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  background: rgba(148, 163, 184, 0.12);
+}
+.storm-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border, rgba(148, 163, 184, 0.22));
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-sep {
+  background: rgba(15, 23, 42, 0.14);
 }

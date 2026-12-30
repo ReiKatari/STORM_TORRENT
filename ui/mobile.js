@@ -464,6 +464,7 @@
     return ["day", "dream", "elements", "city"].includes(normalizeMobileTheme(raw));
   }
 
+  let mobileUniversalCtx = null;
   function syncMobRangeFill(el) {
     if (!el || el.type !== "range") return;
     const min = el.min !== "" ? Number(el.min) : 0;
@@ -525,6 +526,16 @@
     if (metaTheme) metaTheme.setAttribute("content", isLight ? "#f8fafd" : "#0b0e14");
 
     if (fontId) applyFont(fontId);
+
+    // Sync active STORM MONOLITH theme, accent & language to Android native shell
+    try {
+      if (window.StormAndroid && typeof window.StormAndroid.syncTheme === "function") {
+        const langCode = window.STORM_CURRENT_LANG || (s && s.language) || "en";
+        window.StormAndroid.syncTheme(t, acc, String(langCode));
+      }
+    } catch (err) {
+      console.warn("[StormAndroid:syncTheme]", err);
+    }
 
     // DEF-012: zero background canvas shader loops by default
     stopStormCanvas();
@@ -1310,6 +1321,10 @@
     return typeof window.__stormMobileBack === "function" ? window.__stormMobileBack() : false;
   };
   window.__stormMobileBack = () => {
+    if (mobileUniversalCtx && mobileUniversalCtx.isOpen()) {
+      mobileUniversalCtx.close();
+      return true;
+    }
     const sp = document.getElementById("stormSelectPortal");
     if (sp) {
       stormCloseSelectMenu();
@@ -1867,7 +1882,9 @@
     $("delete-confirm-box").classList.add("hidden");
     stopMediaPlayer();
     document.querySelectorAll(".sheet-tab").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-stab") === "files");
+      const isActive = b.getAttribute("data-stab") === "files";
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
     });
     $("detail-backdrop").classList.remove("hidden");
     fetchDetail();
@@ -2729,7 +2746,9 @@
       v.classList.toggle("active", v.id === `view-${tab}`);
     });
     document.querySelectorAll(".nav-btn").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+      const isActive = b.getAttribute("data-tab") === tab;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
     });
     if (tab === "stats" && state.appState) {
       requestAnimationFrame(() => drawSpeedChart(state.appState.speed_history || []));
@@ -2787,8 +2806,12 @@
     document.querySelectorAll(".sheet-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         state.detailTab = tab.getAttribute("data-stab");
-        document.querySelectorAll(".sheet-tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".sheet-tab").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-selected", "false");
+        });
         tab.classList.add("active");
+        tab.setAttribute("aria-selected", "true");
         renderDetailSheet();
       });
     });
@@ -3353,5 +3376,334 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", bootstrap);
+  // STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+  const StormContextMenu = (function () {
+    const ICONS = {
+      copy: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-cyan)"/></svg>',
+      paste: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
+      selectAll: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M8 12h8M12 8v8" stroke="var(--ico-indigo)"/></svg>',
+      refresh: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" stroke="var(--ico-sky)"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
+      theme: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="13.5" cy="6.5" r="1" fill="var(--ico-pink)" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="var(--ico-amber)" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="var(--ico-emerald)" stroke="none"/></svg>',
+      settings: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.18"/></svg>',
+      add: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>',
+      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
+      play: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/></svg>',
+      pause: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>',
+      info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
+      close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>',
+      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 11v6M14 11v6" stroke="var(--ico-rose)"/></svg>'
+    };
+
+    function safeCopy(text) {
+      const val = String(text || "");
+      if (!val) return;
+      try {
+        if (window.StormAndroid && typeof window.StormAndroid.copyText === "function") {
+          window.StormAndroid.copyText(val);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).catch((err) => {
+            console.warn("[StormContextMenu:copy]", err);
+          });
+        }
+        showToast(tr("toast_copied", "Copied"));
+      } catch (err) {
+        console.warn("[StormContextMenu:copy]", err);
+      }
+    }
+
+    function createContextMenu(opts) {
+      const cfg = opts || {};
+      const hostEl = cfg.hostEl || document.body;
+      let menuEl = hostEl.querySelector(":scope > .storm-ctx-menu");
+      if (!menuEl) {
+        menuEl = document.createElement("div");
+        menuEl.className = "storm-ctx-menu";
+        menuEl.setAttribute("role", "menu");
+        menuEl.setAttribute("aria-label", tr("ctx_menu_aria", "Context menu"));
+        menuEl.hidden = true;
+        hostEl.appendChild(menuEl);
+      }
+      let lastTriggerEl = null;
+
+      function isOpen() {
+        return !menuEl.hidden;
+      }
+
+      function getButtons() {
+        return Array.from(menuEl.querySelectorAll("button.storm-ctx-item:not(:disabled)"));
+      }
+
+      function close() {
+        if (menuEl.hidden) return;
+        menuEl.hidden = true;
+        menuEl.innerHTML = "";
+        if (lastTriggerEl && typeof lastTriggerEl.focus === "function" && lastTriggerEl.isConnected) {
+          try {
+            lastTriggerEl.focus({ preventScroll: true });
+          } catch (err) {
+            console.warn("[StormContextMenu:focus]", err);
+          }
+        }
+        lastTriggerEl = null;
+      }
+
+      function openAt(x, y, spec) {
+        const payload = spec && Array.isArray(spec.items) ? spec : { header: "STORM MONOLITH", items: [] };
+        menuEl.setAttribute("aria-label", tr("ctx_menu_aria", "Context menu"));
+        menuEl.innerHTML = "";
+        if (payload.header) {
+          const hd = document.createElement("div");
+          hd.className = "storm-ctx-header";
+          hd.textContent = String(payload.header);
+          menuEl.appendChild(hd);
+        }
+        for (const it of payload.items) {
+          if (!it) continue;
+          if (it.sep) {
+            const sp = document.createElement("div");
+            sp.className = "storm-ctx-sep";
+            sp.setAttribute("role", "separator");
+            menuEl.appendChild(sp);
+            continue;
+          }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "storm-ctx-item" + (it.danger ? " is-danger" : "");
+          btn.setAttribute("role", "menuitem");
+          if (it.disabled) btn.disabled = true;
+          const ico = document.createElement("span");
+          ico.className = "storm-ctx-ico";
+          ico.innerHTML = ICONS[it.icon] || ICONS.info;
+          const lbl = document.createElement("span");
+          lbl.className = "storm-ctx-lbl";
+          lbl.textContent = String(it.label || "");
+          btn.appendChild(ico);
+          btn.appendChild(lbl);
+          if (it.kbd) {
+            const kbd = document.createElement("span");
+            kbd.className = "storm-ctx-kbd";
+            kbd.textContent = String(it.kbd);
+            btn.appendChild(kbd);
+          }
+          btn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            close();
+            if (typeof it.action === "function") {
+              try {
+                it.action();
+              } catch (err) {
+                console.warn("[StormContextMenu:action]", err);
+              }
+            }
+          });
+          menuEl.appendChild(btn);
+        }
+        menuEl.hidden = false;
+        menuEl.style.left = "0px";
+        menuEl.style.top = "0px";
+        const r = menuEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const clampedX = Math.max(8, Math.min(Math.round(x), Math.max(8, Math.round(vw - r.width - 8))));
+        const clampedY = Math.max(8, Math.min(Math.round(y), Math.max(8, Math.round(vh - r.height - 8))));
+        menuEl.style.left = clampedX + "px";
+        menuEl.style.top = clampedY + "px";
+      }
+
+      function handleContextMenu(e) {
+        lastTriggerEl = document.activeElement;
+        const resolved = typeof cfg.resolve === "function" ? cfg.resolve(e.target, e) : null;
+        if (!resolved || !Array.isArray(resolved.items) || !resolved.items.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const ptX = (e.clientX || e.clientY) ? e.clientX : Math.round(window.innerWidth * 0.25);
+        const ptY = (e.clientX || e.clientY) ? e.clientY : Math.round(window.innerHeight * 0.25);
+        openAt(ptX, ptY, resolved);
+      }
+
+      function handleKeyDown(e) {
+        if (menuEl.hidden) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          return;
+        }
+        const btns = getButtons();
+        if (!btns.length) return;
+        const idx = btns.indexOf(document.activeElement);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          btns[(idx + 1 + btns.length) % btns.length].focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          btns[(idx - 1 + btns.length) % btns.length].focus();
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          btns[0].focus();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          btns[btns.length - 1].focus();
+        } else if (e.key === "Enter" || e.key === " ") {
+          if (idx >= 0) {
+            e.preventDefault();
+            btns[idx].click();
+          }
+        }
+      }
+
+      function handleOutsidePointer(e) {
+        if (!menuEl.hidden && !menuEl.contains(e.target)) close();
+      }
+
+      const listenTarget = cfg.listenTarget || document;
+      listenTarget.addEventListener("contextmenu", handleContextMenu);
+      document.addEventListener("mousedown", handleOutsidePointer, true);
+      document.addEventListener("keydown", handleKeyDown, true);
+      window.addEventListener("resize", close);
+      window.addEventListener("blur", close);
+      window.addEventListener("scroll", close, true);
+
+      return {
+        element: menuEl,
+        isOpen,
+        openAt,
+        close,
+        destroy: () => {
+          listenTarget.removeEventListener("contextmenu", handleContextMenu);
+          document.removeEventListener("mousedown", handleOutsidePointer, true);
+          document.removeEventListener("keydown", handleKeyDown, true);
+          window.removeEventListener("resize", close);
+          window.removeEventListener("blur", close);
+          window.removeEventListener("scroll", close, true);
+        }
+      };
+    }
+
+    return { ICONS, safeCopy, createContextMenu, bindUniversalContextMenus: createContextMenu };
+  })();
+
+  function cycleMobileTheme() {
+    const cur = normalizeMobileTheme((state.appState && state.appState.settings && state.appState.settings.theme) || "day");
+    const list = (window.STORM_THEMES || []).map((t) => String(t.id || "").toLowerCase()).filter(Boolean);
+    const themes = list.length ? list : [
+      "day", "night", "midnight", "dream", "elements", "gothic", "energy", "blade", "electro", "fantasy", "cyberpunk_2077", "warhammer_40k", "city"
+    ];
+    const idx = themes.indexOf(cur);
+    const next = themes[(idx + 1 + themes.length) % themes.length] || "day";
+    const accent = (state.appState && state.appState.settings && state.appState.settings.accent) || "#8B5CF6";
+    if (state.appState && state.appState.settings) state.appState.settings.theme = next;
+    applyThemeAndAccent(next, accent);
+    saveSettingsPatch({ theme: next });
+  }
+
+  function resolveMobileContextMenu(target) {
+    const el = target && target.nodeType === 1 ? target : null;
+    if (el && el.closest("input, textarea, select, [contenteditable='true']")) {
+      const inp = el.closest("input, textarea, select, [contenteditable='true']");
+      const writable = inp.tagName !== "SELECT" && !inp.readOnly && !inp.disabled;
+      return {
+        header: tr("ctx_zone_input", "Input field"),
+        items: [
+          { label: tr("ctx_copy_text", "Copy text"), icon: "copy", action: () => StormContextMenu.safeCopy(inp.value || inp.textContent || "") },
+          {
+            label: tr("ctx_paste", "Paste"),
+            icon: "paste",
+            disabled: !writable,
+            action: () => {
+              if (!writable || !navigator.clipboard || !navigator.clipboard.readText) return;
+              navigator.clipboard.readText().then((txt) => {
+                if ("value" in inp && typeof txt === "string") {
+                  inp.value = txt;
+                  inp.dispatchEvent(new Event("input", { bubbles: true }));
+                }
+              }).catch((err) => {
+                console.warn("[StormContextMenu:paste]", err);
+              });
+            }
+          },
+          { label: tr("ctx_select_all", "Select all"), icon: "selectAll", action: () => { if (typeof inp.select === "function") inp.select(); } },
+          { sep: true },
+          {
+            label: tr("ctx_clear_field", "Clear field"),
+            icon: "trash",
+            danger: true,
+            disabled: !writable,
+            action: () => {
+              if ("value" in inp) {
+                inp.value = "";
+                inp.dispatchEvent(new Event("input", { bubbles: true }));
+              }
+            }
+          }
+        ]
+      };
+    }
+    const tCard = el && el.closest(".torrent-card[data-hash]");
+    if (tCard) {
+      const hash = tCard.getAttribute("data-hash");
+      const nameEl = tCard.querySelector(".tc-name, .t-name, .torrent-name");
+      const nameTxt = nameEl ? nameEl.textContent.trim() : hash;
+      return {
+        header: tr("ctx_zone_table", "Torrent"),
+        items: [
+          { label: tr("ctx_open_stats", "Details"), icon: "info", action: () => openDetailSheet(hash) },
+          { label: tr("resume_torrent", "Resume"), icon: "play", action: () => sendStormAction({ action: "resume", hashes: [hash] }) },
+          { label: tr("pause_torrent", "Pause"), icon: "pause", action: () => sendStormAction({ action: "pause", hashes: [hash] }) },
+          { sep: true },
+          { label: tr("ctx_copy_text", "Copy text"), icon: "copy", action: () => StormContextMenu.safeCopy(nameTxt) }
+        ]
+      };
+    }
+    if (el && el.closest(".bottom-nav, .mode-switch-bar, .filter-strip, .nav-btn, .mode-pill, .sheet-tabs, .pc-tabs")) {
+      return {
+        header: tr("ctx_zone_nav", "Navigation"),
+        items: [
+          { label: tr("ctx_add_torrent", "Add torrent"), icon: "add", action: () => switchTab("add") },
+          { label: tr("ctx_open_stats", "Open statistics"), icon: "stats", action: () => switchTab("stats") },
+          { label: tr("ctx_open_settings", "Open settings"), icon: "settings", action: () => switchTab("settings") },
+          { sep: true },
+          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMobileTheme() }
+        ]
+      };
+    }
+    if (el && el.closest("#view-settings, .st-toggle-card, .toggle-row")) {
+      const row = el.closest(".st-toggle-card, .toggle-row") || el;
+      const txt = String(row.innerText || row.textContent || "").replace(/\s+/g, " ").trim().slice(0, 140);
+      return {
+        header: tr("ctx_zone_settings", "Settings"),
+        items: [
+          { label: tr("ctx_copy_text", "Copy text"), icon: "copy", disabled: !txt, action: () => StormContextMenu.safeCopy(txt) },
+          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMobileTheme() },
+          { sep: true },
+          { label: tr("ctx_reset_focus", "Clear focus"), icon: "close", action: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } }
+        ]
+      };
+    }
+    const isAbout = Boolean(el && el.closest(".mobile-about-card"));
+    const sel = String(window.getSelection ? window.getSelection() : "").trim();
+    return {
+      header: isAbout ? tr("ctx_zone_about", "About") : tr("ctx_zone_workspace", "STORM MONOLITH"),
+      items: [
+        { label: tr("ctx_copy_selection", "Copy selection"), icon: "copy", disabled: !sel, action: () => StormContextMenu.safeCopy(sel) },
+        { label: tr("ctx_add_torrent", "Add torrent"), icon: "add", action: () => switchTab("add") },
+        { label: tr("ctx_open_settings", "Open settings"), icon: "settings", action: () => switchTab("settings") },
+        { sep: true },
+        { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMobileTheme() },
+        { label: tr("ctx_refresh_view", "Refresh view"), icon: "refresh", action: () => fetchFullState() }
+      ]
+    };
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    mobileUniversalCtx = StormContextMenu.createContextMenu({
+      hostEl: document.body,
+      listenTarget: document,
+      resolve: resolveMobileContextMenu
+    });
+    window.StormContextMenu = StormContextMenu;
+    if (window.StormMonolith) window.StormMonolith.ContextMenu = StormContextMenu;
+    bootstrap();
+  });
 })();

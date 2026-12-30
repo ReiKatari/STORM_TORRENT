@@ -55,6 +55,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.util.EnumMap
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -62,8 +63,90 @@ class QrScannerActivity : Activity() {
 
     companion object {
         const val EXTRA_QR_TEXT = "qr_text"
+        const val EXTRA_THEME = "storm_theme"
+        const val EXTRA_ACCENT = "storm_accent"
+        const val EXTRA_LANG = "storm_lang"
         private const val REQ_CAMERA = 3101
         private const val REQ_PICK_IMAGE = 3102
+
+        private data class MonolithPalette(
+            val bg: Int,
+            val surface: Int,
+            val fg: Int,
+            val border: Int,
+            val scrim: Int,
+            val accent: Int
+        )
+
+        private data class QrStrings(
+            val scanPrompt: String,
+            val torchOff: String,
+            val torchOn: String,
+            val gallery: String,
+            val cancel: String,
+            val cameraUnavailable: String,
+            val qrNotFound: String,
+            val noFilePicker: String
+        )
+
+        private fun resolvePalette(rawTheme: String?, rawAccent: String?): MonolithPalette {
+            val t = MainActivity.normalizeMonolithTheme(rawTheme)
+            val accent = try {
+                val hex = rawAccent?.trim() ?: "#8B5CF6"
+                if (Regex("^#[0-9a-fA-F]{6}$").matches(hex)) Color.parseColor(hex) else Color.parseColor("#8B5CF6")
+            } catch (e: Exception) {
+                android.util.Log.d("StormTorrent", e.message ?: "accent parse fallback")
+                Color.parseColor("#8B5CF6")
+            }
+            val bg = MainActivity.resolveMonolithBgColor(t)
+            val isLight = t == "day" || t == "dream" || t == "elements" || t == "city"
+            val surface = if (isLight) {
+                when (t) {
+                    "dream" -> Color.parseColor("#E6F7EEFF")
+                    "elements" -> Color.parseColor("#E6FCFBF7")
+                    "city" -> Color.parseColor("#E6D3DCE7")
+                    else -> Color.parseColor("#E6FFFFFF")
+                }
+            } else {
+                when (t) {
+                    "midnight" -> Color.parseColor("#E018163E")
+                    "gothic" -> Color.parseColor("#E021172B")
+                    "energy" -> Color.parseColor("#E015273E")
+                    "blade" -> Color.parseColor("#E01F252D")
+                    "electro" -> Color.parseColor("#E0102D47")
+                    "fantasy" -> Color.parseColor("#E0251C45")
+                    "cyberpunk_2077" -> Color.parseColor("#E01D0C14")
+                    "warhammer_40k" -> Color.parseColor("#E01F1613")
+                    else -> Color.parseColor("#E012161F")
+                }
+            }
+            val fg = if (isLight) Color.BLACK else Color.WHITE
+            val border = if (isLight) Color.parseColor("#470F172A") else Color.parseColor("#52FFFFFF")
+            val scrim = if (isLight) Color.parseColor("#660F172A") else Color.parseColor("#9906070A")
+            return MonolithPalette(bg = bg, surface = surface, fg = fg, border = border, scrim = scrim, accent = accent)
+        }
+
+        private fun resolveStrings(rawLang: String?): QrStrings {
+            val base = (rawLang ?: Locale.getDefault().language).trim().lowercase(Locale.ROOT).substringBefore("-")
+            return when (base) {
+                "ru" -> QrStrings("Сканирование QR-кода", "Фонарик", "Фонарик: ВКЛ", "Галерея", "Отмена", "Камера недоступна - выберите изображение из галереи", "QR-код не найден на изображении", "На устройстве нет выбора файлов")
+                "uk" -> QrStrings("Сканування QR-коду", "Ліхтарик", "Ліхтарик: УВІМК", "Галерея", "Скасувати", "Камера недоступна - оберіть зображення з галереї", "QR-код не знайдено на зображенні", "На пристрої немає вибору файлів")
+                "be" -> QrStrings("Сканіраванне QR-кода", "Ліхтарык", "Ліхтарык: УКЛ", "Галерэя", "Адмена", "Камера недаступная - выберыце выяву з галерэі", "QR-код не знойдзены на выяве", "На прыладзе няма выбару файлаў")
+                "de" -> QrStrings("QR-Code scannen", "Lampe", "Lampe: AN", "Galerie", "Abbrechen", "Kamera nicht verfuegbar - Bild aus Galerie waehlen", "Kein QR-Code im Bild gefunden", "Kein Dateiauswahldialog verfuegbar")
+                "es" -> QrStrings("Escanear codigo QR", "Linterna", "Linterna: ON", "Galeria", "Cancelar", "Camara no disponible - elige imagen de la galeria", "No se encontro codigo QR en la imagen", "No hay selector de archivos disponible")
+                "fr" -> QrStrings("Scanner le code QR", "Torche", "Torche: ON", "Galerie", "Annuler", "Camera indisponible - choisissez une image", "Code QR introuvable dans l'image", "Aucun selecteur de fichiers disponible")
+                "it" -> QrStrings("Scansiona codice QR", "Torcia", "Torcia: ON", "Galleria", "Annulla", "Fotocamera non disponibile - scegli dalla galleria", "Codice QR non trovato nell'immagine", "Nessun selettore file disponibile")
+                "pt" -> QrStrings("Ler codigo QR", "Lanterna", "Lanterna: ON", "Galeria", "Cancelar", "Camera indisponivel - escolha imagem da galeria", "Codigo QR nao encontrado na imagem", "Nenhum seletor de arquivos disponivel")
+                "vi" -> QrStrings("Quet ma QR", "Den pin", "Den pin: BAT", "Thu vien", "Huy", "Khong co camera - chon anh tu thu vien", "Khong tim thay ma QR trong anh", "Khong co trinh chon tep tren thiet bi")
+                "ur" -> QrStrings("QR کوڈ اسکین کریں", "ٹارچ", "ٹارچ: آن", "گیلری", "منسوخ کریں", "کیمرہ دستیاب نہیں - گیلری سے تصویر منتخب کریں", "تصویر میں QR کوڈ نہیں ملا", "آلے پر فائل پکر دستیاب نہیں ہے")
+                "ar" -> QrStrings("مسح رمز QR", "المصباح", "المصباح: مفعل", "المعرض", "إلغاء", "الكاميرا غير متاحة - اختر صورة من المعرض", "لم يتم العثور على رمز QR في الصورة", "لا يوجد منتقي ملفات على الجهاز")
+                "hi" -> QrStrings("QR कोड स्कैन करें", "टॉर्च", "टॉर्च: चालू", "गैलरी", "रद्द करें", "कैमरा अनुपलब्ध - गैलरी से छवि चुनें", "छवि में QR कोड नहीं मिला", "डिवाइस पर फ़ाइल पिकर उपलब्ध नहीं है")
+                "bn" -> QrStrings("QR কোড স্ক্যান করুন", "টর্চ", "টর্চ: চালু", "গ্যালারি", "বাতিল", "ক্যামেরা উপলব্ধ নয় - গ্যালারি থেকে ছবি বাছুন", "ছবিতে QR কোড পাওয়া যায়নি", "ডিভাইসে ফাইল পিকার নেই")
+                "ja" -> QrStrings("QRコードをスキャン", "ライト", "ライト: ON", "ギャラリー", "キャンセル", "カメラを使用できません - ギャラリーから選択してください", "画像内にQRコードが見つかりません", "ファイルピッカーが利用できません")
+                "zh" -> QrStrings("扫描二维码", "手电筒", "手电筒: 开", "相册", "取消", "相机不可用 - 请从相册选择图片", "图片中未找到二维码", "设备无可用文件选择器")
+                else -> QrStrings("Scan QR code", "Torch", "Torch: ON", "Gallery", "Cancel", "Camera unavailable - choose image from Gallery", "QR code not found in image", "No file picker available on device")
+            }
+        }
 
         private fun createQrReader(): MultiFormatReader {
             val hints = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
@@ -118,7 +201,8 @@ class QrScannerActivity : Activity() {
                 } finally {
                     bmp.recycle()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.d("StormTorrent", e.message ?: "qr uri decode error")
                 null
             }
         }
@@ -128,6 +212,8 @@ class QrScannerActivity : Activity() {
     private lateinit var overlayView: ScannerOverlayView
     private lateinit var statusLabel: TextView
     private lateinit var torchBtn: Button
+    private lateinit var palette: MonolithPalette
+    private lateinit var strings: QrStrings
 
     private var cameraId: String? = null
     private var hasFlash: Boolean = false
@@ -151,8 +237,14 @@ class QrScannerActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
 
+        palette = resolvePalette(
+            intent?.getStringExtra(EXTRA_THEME),
+            intent?.getStringExtra(EXTRA_ACCENT)
+        )
+        strings = resolveStrings(intent?.getStringExtra(EXTRA_LANG))
+
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#060918"))
+            setBackgroundColor(palette.bg)
         }
 
         textureView = TextureView(this)
@@ -164,7 +256,7 @@ class QrScannerActivity : Activity() {
             )
         )
 
-        overlayView = ScannerOverlayView(this)
+        overlayView = ScannerOverlayView(this, palette.scrim, palette.accent)
         root.addView(
             overlayView,
             FrameLayout.LayoutParams(
@@ -176,25 +268,36 @@ class QrScannerActivity : Activity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(38), dp(20), dp(12))
+            setPadding(dp(20), dp(28), dp(20), dp(12))
+        }
+        val topCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply {
+                setColor(palette.surface)
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(1), palette.border)
+            }
         }
         val titleView = TextView(this).apply {
             text = "STORM TORRENT"
-            setTextColor(Color.parseColor("#00F0FF"))
+            setTextColor(palette.accent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = 0.08f
             gravity = Gravity.CENTER
         }
         statusLabel = TextView(this).apply {
-            text = "Scan QR code"
-            setTextColor(Color.parseColor("#E2E8F0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            text = strings.scanPrompt
+            setTextColor(palette.fg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, 0)
         }
-        topBar.addView(titleView)
-        topBar.addView(statusLabel)
+        topCard.addView(titleView)
+        topCard.addView(statusLabel)
+        topBar.addView(topCard)
         root.addView(
             topBar,
             FrameLayout.LayoutParams(
@@ -207,35 +310,36 @@ class QrScannerActivity : Activity() {
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(16), dp(16), dp(34))
+            setPadding(dp(16), dp(14), dp(16), dp(28))
         }
 
-        torchBtn = makeActionButton("Torch", "#00F0FF") {
+        torchBtn = makeActionButton(strings.torchOff, palette.accent) {
             toggleTorch()
         }
-        val galleryBtn = makeActionButton("Gallery", "#38BDF8") {
+        val galleryBtn = makeActionButton(strings.gallery, palette.border) {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
             }
             try {
                 startActivityForResult(pick, REQ_PICK_IMAGE)
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                android.util.Log.d("StormTorrent", e.message ?: "open document fallback")
                 val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/*"
                 }
-                runCatching { startActivityForResult(Intent.createChooser(fallback, "Gallery"), REQ_PICK_IMAGE) }
-                    .onFailure { Toast.makeText(this, "No file picker available on device", Toast.LENGTH_SHORT).show() }
+                runCatching { startActivityForResult(Intent.createChooser(fallback, strings.gallery), REQ_PICK_IMAGE) }
+                    .onFailure { Toast.makeText(this, strings.noFilePicker, Toast.LENGTH_SHORT).show() }
             }
         }
-        val cancelBtn = makeActionButton("Cancel", "#DF3BFF") {
+        val cancelBtn = makeActionButton(strings.cancel, Color.parseColor("#DC2626")) {
             setResult(RESULT_CANCELED)
             finish()
         }
 
-        val btnLp = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
-            setMargins(dp(6), 0, dp(6), 0)
+        val btnLp = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(5), 0, dp(5), 0)
         }
         bottomBar.addView(torchBtn, btnLp)
         bottomBar.addView(galleryBtn, LinearLayout.LayoutParams(btnLp))
@@ -250,22 +354,40 @@ class QrScannerActivity : Activity() {
             )
         )
 
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val topInset: Int
+            val botInset: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sb = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                topInset = sb.top
+                botInset = sb.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                topInset = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                botInset = insets.systemWindowInsetBottom
+            }
+            topBar.setPadding(dp(16), topInset + dp(14), dp(16), dp(10))
+            bottomBar.setPadding(dp(14), dp(12), dp(14), botInset + dp(18))
+            insets
+        }
+
         setContentView(root)
         applyImmersiveFullscreen()
         window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
     }
 
-    private fun makeActionButton(label: String, strokeHex: String, onClick: () -> Unit): Button {
+    private fun makeActionButton(label: String, strokeColor: Int, onClick: () -> Unit): Button {
         val bg = GradientDrawable().apply {
-            setColor(Color.parseColor("#CC0A1024"))
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), Color.parseColor(strokeHex))
+            setColor(palette.surface)
+            cornerRadius = dp(6).toFloat()
+            setStroke(dp(1), strokeColor)
         }
         return Button(this).apply {
             text = label
             isAllCaps = false
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(palette.fg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             background = bg
             setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -287,7 +409,7 @@ class QrScannerActivity : Activity() {
             cameraPermRequested = true
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         } else {
-            statusLabel.text = "Camera unavailable - choose image from Gallery"
+            statusLabel.text = strings.cameraUnavailable
         }
     }
 
@@ -311,7 +433,7 @@ class QrScannerActivity : Activity() {
                     textureView.surfaceTextureListener = surfaceListener
                 }
             } else {
-                statusLabel.text = "Camera unavailable - choose image from Gallery"
+                statusLabel.text = strings.cameraUnavailable
             }
         }
     }
@@ -327,7 +449,7 @@ class QrScannerActivity : Activity() {
                     if (!decoded.isNullOrBlank()) {
                         deliverAndFinish(decoded)
                     } else {
-                        Toast.makeText(this, "QR code not found in image", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, strings.qrNotFound, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -481,7 +603,7 @@ class QrScannerActivity : Activity() {
     private fun toggleTorch() {
         if (!hasFlash) return
         torchEnabled = !torchEnabled
-        torchBtn.text = if (torchEnabled) "Torch: ON" else "Torch"
+        torchBtn.text = if (torchEnabled) strings.torchOn else strings.torchOff
         val builder = previewRequestBuilder ?: return
         val session = captureSession ?: return
         builder.set(
@@ -606,22 +728,26 @@ class QrScannerActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private class ScannerOverlayView(context: Context) : View(context) {
+    private class ScannerOverlayView(
+        context: Context,
+        scrimColor: Int,
+        accentColor: Int
+    ) : View(context) {
         private val dimPaint = Paint().apply {
-            color = Color.parseColor("#99060918")
+            color = scrimColor
             style = Paint.Style.FILL
         }
         private val clearPaint = Paint().apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         }
         private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#00F0FF")
+            color = accentColor
             style = Paint.Style.STROKE
-            strokeWidth = 6f * context.resources.displayMetrics.density
+            strokeWidth = 5f * context.resources.displayMetrics.density
             strokeCap = Paint.Cap.ROUND
         }
         private val subtlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#4400F0FF")
+            color = Color.argb(90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
             style = Paint.Style.STROKE
             strokeWidth = 1.5f * context.resources.displayMetrics.density
         }
@@ -639,7 +765,7 @@ class QrScannerActivity : Activity() {
             boxRect.set(left, top, left + size, top + size)
 
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
-            val radius = 16f * resources.displayMetrics.density
+            val radius = 8f * resources.displayMetrics.density
             canvas.drawRoundRect(boxRect, radius, radius, clearPaint)
             canvas.drawRoundRect(boxRect, radius, radius, subtlePaint)
 
