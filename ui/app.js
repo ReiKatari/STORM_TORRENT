@@ -829,7 +829,7 @@
   const cardRefsMap = new WeakMap();
   const rowRefsMap = new WeakMap();
   const VIRTUAL_THRESHOLD = 80;
-  const VIRTUAL_OVERSCAN = 12;
+  const VIRTUAL_OVERSCAN = 24;
   let lastFilteredTorrents = [];
   let lastFilteredIndexByHash = new Map();
   let rowDomByHash = new Map();
@@ -844,9 +844,13 @@
   let detailInfoValEls = new Map();
   let cachedDetailFilesUi = null;
   let mainListScrollRaf = null;
+  let tableWrapScrollRaf = null;
   let lastVirtualSliceKey = "";
   let measuredCardHeight = 148;
+  let measuredTableRowHeight = 0;
   let measuredCardGap = 10;
+  const lastScrollPosByEl = new WeakMap();
+  let isWindowFullscreen = false;
   let virtualTableTopSpacerEl = null;
   let virtualTableBottomSpacerEl = null;
   let virtualCardTopSpacerEl = null;
@@ -889,7 +893,7 @@
       const prev = modalReturnFocus.get(modal.id);
       modalReturnFocus.delete(modal.id);
       if (prev && typeof prev.focus === "function" && document.contains(prev)) {
-        try { prev.focus({ preventScroll: true }); } catch (_) {}
+        try { prev.focus({ preventScroll: true }); } catch (err) { console.debug("[STORM]", err); }
       }
     };
     const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1399,7 +1403,7 @@
       setTimeout(() => {
         if (ctx && typeof ctx.close === "function") ctx.close().catch(() => {});
       }, 900);
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
   }
 
   const SPEED_PROFILES = {
@@ -2282,7 +2286,7 @@
                   `storm_modal_size_${modalId}`,
                   JSON.stringify({ width: rw, height: rh })
                 );
-              } catch (_) {}
+              } catch (err) { console.debug("[STORM]", err); }
               if (modalId === "settingsModal" && appState && appState.settings) {
                 clearTimeout(settingsResizeTimer);
                 settingsResizeTimer = setTimeout(() => {
@@ -2314,7 +2318,7 @@
       if (savedSplit >= 240 && savedSplit <= 460) {
         applyAddSidebarWidth(savedSplit);
       }
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
 
     if (splitter && addBody && !splitter.dataset.bound) {
       splitter.dataset.bound = "1";
@@ -2337,14 +2341,14 @@
             if (cur >= 240 && cur <= 460) {
               localStorage.setItem("storm_add_modal_sidebar_w", String(cur));
             }
-          } catch (_) {}
+          } catch (err) { console.debug("[STORM]", err); }
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
       });
       splitter.addEventListener("dblclick", () => {
         applyAddSidebarWidth(296);
-        try { localStorage.removeItem("storm_add_modal_sidebar_w"); } catch (_) {}
+        try { localStorage.removeItem("storm_add_modal_sidebar_w"); } catch (err) { console.debug("[STORM]", err); }
       });
     }
 
@@ -2365,7 +2369,7 @@
         try {
           localStorage.removeItem("storm_modal_size_addModal");
           localStorage.removeItem("storm_add_modal_sidebar_w");
-        } catch (_) {}
+        } catch (err) { console.debug("[STORM]", err); }
         if (typeof renderVirtualFiles === "function") {
           requestAnimationFrame(() => renderVirtualFiles());
         }
@@ -3035,6 +3039,7 @@
     if (measuredCardGap !== nextGap || window.__stormLastCardLayoutKey !== nextCardLayoutKey) {
       measuredCardGap = nextGap;
       measuredCardHeight = 0;
+      measuredTableRowHeight = 0;
       window.__stormLastCardLayoutKey = nextCardLayoutKey;
     }
 
@@ -3474,7 +3479,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -4411,25 +4416,70 @@
     return 42;
   }
 
-  function computeVirtualRange(listLen, container, rowPitch) {
+  function getEffectiveTableRowHeight() {
+    return measuredTableRowHeight >= 24 ? measuredTableRowHeight : getTableRowHeight();
+  }
+
+  function getActiveListScrollEl(viewMode) {
+    if (viewMode === "table") {
+      const wrap = document.getElementById("torrentTableWrap");
+      if (wrap && !wrap.classList.contains("hidden") && wrap.scrollHeight > wrap.clientHeight + 2) {
+        return wrap;
+      }
+    }
+    return document.getElementById("mainScroll");
+  }
+
+  function computeVirtualRange(listLen, container, rowPitch, viewMode, forcedScrollTop) {
     if (listLen <= VIRTUAL_THRESHOLD) {
       return { startIdx: 0, endIdx: listLen, isVirtualized: false };
     }
-    const scrollEl = document.getElementById("mainScroll");
-    const scale = cachedUiScale || 1;
-    const viewH = (scrollEl && scrollEl.clientHeight) ? scrollEl.clientHeight : (window.innerHeight || 720);
-    const scrollTop = scrollEl ? scrollEl.scrollTop : 0;
-    let listOffsetInScroll = 0;
-    if (scrollEl && container) {
-      const sRect = scrollEl.getBoundingClientRect();
-      const lRect = container.getBoundingClientRect();
-      listOffsetInScroll = ((lRect.top - sRect.top) / scale) + scrollTop;
-    }
-    const relTop = Math.max(0, scrollTop - listOffsetInScroll);
-    const relBottom = Math.max(0, scrollTop + viewH - listOffsetInScroll);
     const maxIdx = Math.max(0, listLen - 1);
-    const firstVis = Math.min(maxIdx, Math.floor(relTop / rowPitch));
-    const lastVis = Math.min(listLen, Math.ceil(relBottom / rowPitch));
+    const scale = cachedUiScale || 1;
+    if (typeof forcedScrollTop === "number" && forcedScrollTop >= 0) {
+      const activeScroll = getActiveListScrollEl(viewMode);
+      const viewH = (activeScroll && activeScroll.clientHeight) ? activeScroll.clientHeight : (window.innerHeight || 720);
+      const firstVis = Math.max(0, Math.min(maxIdx, Math.floor(forcedScrollTop / rowPitch)));
+      const lastVis = Math.max(firstVis + 1, Math.min(listLen, Math.ceil((forcedScrollTop + viewH) / rowPitch)));
+      const startIdx = Math.max(0, firstVis - VIRTUAL_OVERSCAN);
+      const endIdx = Math.min(listLen, Math.max(startIdx + 1, lastVis + VIRTUAL_OVERSCAN));
+      return { startIdx, endIdx, isVirtualized: true };
+    }
+
+    const scrollEl = document.getElementById("mainScroll");
+    const tableWrapEl = viewMode === "table" ? document.getElementById("torrentTableWrap") : null;
+    let clipTop = 0;
+    let clipBottom = window.innerHeight || 720;
+    if (scrollEl) {
+      const sRect = scrollEl.getBoundingClientRect();
+      if (sRect.height > 0) {
+        clipTop = Math.max(clipTop, sRect.top);
+        clipBottom = Math.min(clipBottom, sRect.bottom);
+      }
+    }
+    if (tableWrapEl && !tableWrapEl.classList.contains("hidden")) {
+      const wRect = tableWrapEl.getBoundingClientRect();
+      if (wRect.height > 0) {
+        clipTop = Math.max(clipTop, wRect.top);
+        clipBottom = Math.min(clipBottom, wRect.bottom);
+      }
+    }
+
+    let relTop = 0;
+    let relBottom = Math.max(1, (scrollEl && scrollEl.clientHeight) ? scrollEl.clientHeight : (window.innerHeight || 720));
+    if (container && clipBottom > clipTop) {
+      const lRect = container.getBoundingClientRect();
+      relTop = Math.max(0, (clipTop - lRect.top) / scale);
+      relBottom = Math.max(relTop + 1, (clipBottom - lRect.top) / scale);
+    } else {
+      const activeScroll = getActiveListScrollEl(viewMode);
+      const st = activeScroll ? activeScroll.scrollTop : 0;
+      const vh = (activeScroll && activeScroll.clientHeight) ? activeScroll.clientHeight : (window.innerHeight || 720);
+      relTop = Math.max(0, st);
+      relBottom = Math.max(relTop + 1, st + vh);
+    }
+    const firstVis = Math.max(0, Math.min(maxIdx, Math.floor(relTop / rowPitch)));
+    const lastVis = Math.max(firstVis + 1, Math.min(listLen, Math.ceil(relBottom / rowPitch)));
     const startIdx = Math.max(0, firstVis - VIRTUAL_OVERSCAN);
     const endIdx = Math.min(listLen, Math.max(startIdx + 1, lastVis + VIRTUAL_OVERSCAN));
     return { startIdx, endIdx, isVirtualized: true };
@@ -4442,16 +4492,25 @@
       tr.className = "virtual-spacer";
       tr.setAttribute("aria-hidden", "true");
       const td = document.createElement("td");
+      const inner = document.createElement("div");
+      inner.className = "virtual-spacer-inner";
+      td.appendChild(inner);
       tr.appendChild(td);
     }
     const td = tr.firstElementChild;
+    const hStr = `${Math.round(heightPx)}px`;
     if (td) {
       if (td.colSpan !== colCount) td.colSpan = colCount;
-      const hStr = `${Math.round(heightPx)}px`;
       if (td.style.height !== hStr) td.style.height = hStr;
+      let inner = td.firstElementChild;
+      if (!inner) {
+        inner = document.createElement("div");
+        inner.className = "virtual-spacer-inner";
+        td.appendChild(inner);
+      }
+      if (inner.style.height !== hStr) inner.style.height = hStr;
     }
-    const trH = `${Math.round(heightPx)}px`;
-    if (tr.style.height !== trH) tr.style.height = trH;
+    if (tr.style.height !== hStr) tr.style.height = hStr;
     return tr;
   }
 
@@ -4473,6 +4532,9 @@
     const container = viewMode === "table" ? tableBodyEl : cardsEl;
     if (!container) return;
 
+    const activeScroll = getActiveListScrollEl(viewMode);
+    const savedScrollTop = needStructuralRebuild && activeScroll ? activeScroll.scrollTop : 0;
+
     if (needStructuralRebuild) {
       container.innerHTML = "";
       rowDomByHash.clear();
@@ -4480,6 +4542,7 @@
       if (viewMode === "table") {
         virtualTableTopSpacerEl = null;
         virtualTableBottomSpacerEl = null;
+        measuredTableRowHeight = 0;
       } else {
         virtualCardTopSpacerEl = null;
         virtualCardBottomSpacerEl = null;
@@ -4488,10 +4551,11 @@
 
     const gap = viewMode === "table" ? 0 : (measuredCardGap || 10);
     const estCardH = measuredCardHeight > 40 ? measuredCardHeight : 148;
-    const rowPitch = viewMode === "table" ? getTableRowHeight() : (estCardH + gap);
+    const rowPitch = viewMode === "table" ? getEffectiveTableRowHeight() : (estCardH + gap);
     const colCount = visibleCols ? (visibleCols.length + 1) : 1;
 
-    const { startIdx, endIdx, isVirtualized } = computeVirtualRange(list.length, container, rowPitch);
+    const forcedScrollTop = needStructuralRebuild && savedScrollTop > 0 ? savedScrollTop : undefined;
+    const { startIdx, endIdx, isVirtualized } = computeVirtualRange(list.length, container, rowPitch, viewMode, forcedScrollTop);
     const sliceKey = `${viewMode}:${startIdx}:${endIdx}:${list.length}:${rowPitch}`;
     if (!forcePatch && !needStructuralRebuild && sliceKey === lastVirtualSliceKey) {
       return;
@@ -4575,11 +4639,19 @@
       if (firstCard && firstCard.offsetHeight > 40) {
         measuredCardHeight = firstCard.offsetHeight;
       }
+    } else if (viewMode === "table" && measuredTableRowHeight === 0 && startIdx < endIdx) {
+      const firstRow = rowDomByHash.get(list[startIdx].hash);
+      if (firstRow) {
+        const rh = firstRow.getBoundingClientRect().height / (cachedUiScale || 1);
+        if (rh >= 24 && rh <= 80) {
+          measuredTableRowHeight = Math.round(rh);
+        }
+      }
     }
 
     const remCount = isVirtualized ? Math.max(0, list.length - endIdx) : 0;
     const actualCardH = measuredCardHeight > 40 ? measuredCardHeight : estCardH;
-    const actualPitch = viewMode === "table" ? rowPitch : (actualCardH + gap);
+    const actualPitch = viewMode === "table" ? getEffectiveTableRowHeight() : (actualCardH + gap);
     const botPx = remCount > 0 ? Math.max(0, remCount * actualPitch - gap) : 0;
 
     if (viewMode === "table") {
@@ -4603,6 +4675,10 @@
         virtualCardBottomSpacerEl.remove();
       }
     }
+
+    if (needStructuralRebuild && activeScroll && savedScrollTop > 0) {
+      activeScroll.scrollTop = savedScrollTop;
+    }
   }
 
   function renderVirtualizedSliceOnly() {
@@ -4615,7 +4691,8 @@
   function ensureTorrentIndexVisible(idx, hash) {
     if (idx < 0 || idx >= lastFilteredTorrents.length) return;
     const rowEl = rowDomByHash.get(hash);
-    const scrollEl = document.getElementById("mainScroll");
+    const viewMode = (appState && appState.settings && appState.settings.view_mode) || "cards";
+    const scrollEl = getActiveListScrollEl(viewMode);
     if (!scrollEl) return;
     if (rowEl && lastFilteredTorrents.length <= VIRTUAL_THRESHOLD) {
       if (typeof rowEl.scrollIntoView === "function") {
@@ -4623,9 +4700,8 @@
       }
       return;
     }
-    const viewMode = (appState && appState.settings && appState.settings.view_mode) || "cards";
     const gap = viewMode === "table" ? 0 : (measuredCardGap || 10);
-    const rowH = viewMode === "table" ? getTableRowHeight() : (measuredCardHeight > 40 ? measuredCardHeight : 148);
+    const rowH = viewMode === "table" ? getEffectiveTableRowHeight() : (measuredCardHeight > 40 ? measuredCardHeight : 148);
     const pitch = rowH + gap;
     const container = viewMode === "table" ? document.getElementById("torrentTableBody") : document.getElementById("torrentCardsList");
     const scale = cachedUiScale || 1;
@@ -4637,10 +4713,10 @@
     }
     const itemTop = listOffsetInScroll + idx * pitch;
     const itemBottom = itemTop + rowH;
-    const viewTop = scrollEl.scrollTop + (viewMode === "table" ? 42 : 0);
+    const viewTop = scrollEl.scrollTop + (viewMode === "table" ? rowH : 0);
     const viewBottom = scrollEl.scrollTop + scrollEl.clientHeight;
     if (itemTop < viewTop) {
-      scrollEl.scrollTop = Math.max(0, itemTop - (viewMode === "table" ? 42 : 8));
+      scrollEl.scrollTop = Math.max(0, itemTop - (viewMode === "table" ? rowH : 8));
       renderVirtualizedSliceOnly();
     } else if (itemBottom > viewBottom) {
       scrollEl.scrollTop = Math.max(0, itemBottom - scrollEl.clientHeight + 8);
@@ -5551,7 +5627,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -5782,7 +5858,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -5811,7 +5887,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.0.8").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
@@ -6339,7 +6415,7 @@
     pill.classList.remove("loaded", "loading");
     if (status === "loaded") {
       pill.classList.add("loaded");
-      txt.textContent = `✓ ${tr("metadata_loaded")}`;
+      txt.textContent = tr("metadata_loaded");
     } else if (status === "loading") {
       pill.classList.add("loading");
       txt.textContent = tr("metadata_loading");
@@ -8461,7 +8537,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.0.7").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.0.8").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -8485,7 +8561,7 @@
         if (!Number.isNaN(d.getTime())) {
           dateStr = formatDateTime(Math.floor(d.getTime() / 1000)).split(" ")[0] || formatDateTime(Math.floor(d.getTime() / 1000));
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
 
     const activeMeta = () => {
@@ -8585,7 +8661,7 @@
       if (laterBtn) laterBtn.onclick = () => closeModalAnimated("updateModal");
       const skipBtn = document.getElementById("mSkipVer");
       if (skipBtn) skipBtn.onclick = () => {
-        try { localStorage.setItem("storm_skipped_ver", newVer); } catch (_) {}
+        try { localStorage.setItem("storm_skipped_ver", newVer); } catch (err) { console.debug("[STORM]", err); }
         updateSettingsPatch({ skipped_update_version: newVer });
         closeModalAnimated("updateModal");
       };
@@ -9164,8 +9240,8 @@
       msgBox.className = `minerva-error-box ${connected ? "is-ok" : "is-err"}`;
     }
 
-    try { renderSidebar(); } catch (_) {}
-    try { updateSettingsLiveIndicators(); } catch (_) {}
+    try { renderSidebar(); } catch (err) { console.debug("[STORM]", err); }
+    try { updateSettingsLiveIndicators(); } catch (err) { console.debug("[STORM]", err); }
 
     lastMinervaToastAt = Date.now();
     window.__stormToast(connected ? "success" : "error", msgText, true);
@@ -9390,7 +9466,7 @@
     if (dnMatch && dnMatch[1]) {
       try {
         preview = decodeURIComponent(dnMatch[1].replace(/\+/g, " "));
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
     uriEl.textContent = preview;
     uriEl.title = uri;
@@ -9660,16 +9736,66 @@
       window.StormAndroid.onAction(String(msg.action || ""));
     }
   };
+  window.__stormSetFullscreen = function (active) {
+    isWindowFullscreen = !!active;
+    document.body.classList.toggle("storm-fullscreen", isWindowFullscreen);
+    document.documentElement.dataset.stormFullscreen = isWindowFullscreen ? "1" : "0";
+  };
+
+  function toggleWindowFullscreen(targetState) {
+    const next = typeof targetState === "boolean"
+      ? targetState
+      : !(isWindowFullscreen || !!document.fullscreenElement);
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      sendIpc("toggle_fullscreen", { fullscreen: next });
+      return;
+    }
+    if (next) {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch((err) => console.debug("[STORM] requestFullscreen:", err));
+      }
+      window.__stormSetFullscreen(true);
+    } else {
+      if (document.exitFullscreen && document.fullscreenElement) {
+        document.exitFullscreen().catch((err) => console.debug("[STORM] exitFullscreen:", err));
+      }
+      window.__stormSetFullscreen(false);
+    }
+  }
+
+  document.addEventListener("fullscreenchange", () => {
+    window.__stormSetFullscreen(!!document.fullscreenElement);
+  });
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!el.isContentEditable;
+  }
+
   document.getElementById("btnToggleSidebar").addEventListener("click", () => {
     if (window.innerWidth <= 860) {
       setMobileDrawerOpen(!mobileDrawerOpen);
       return;
     }
-    const nextCollapsed = !document.body.classList.contains("sidebar-collapsed");
+    const currentlyCollapsed =
+      document.body.classList.contains("sidebar-collapsed") ||
+      document.body.classList.contains("icon-only-nav") ||
+      document.body.getAttribute("data-icon-only") === "1";
+    const nextCollapsed = !currentlyCollapsed;
     document.body.classList.toggle("sidebar-collapsed", nextCollapsed);
+    if (!nextCollapsed) {
+      document.body.classList.remove("icon-only-nav");
+      document.body.setAttribute("data-icon-only", "0");
+    }
     document.getElementById("btnToggleSidebar").classList.toggle("active", nextCollapsed);
     if (appState && appState.settings) {
       appState.settings.sidebar_collapsed = nextCollapsed;
+      if (!nextCollapsed && appState.settings.icon_only_nav) {
+        appState.settings.icon_only_nav = false;
+        updateSettingsPatch({ icon_only_nav: false, sidebar_collapsed: false });
+        return;
+      }
     }
     sendIpc("save_sidebar_collapsed", { collapsed: nextCollapsed });
   });
@@ -10146,17 +10272,34 @@
   document.getElementById("torrentCardsList").addEventListener("contextmenu", handleTorrentContextMenu);
   document.getElementById("torrentTableBody").addEventListener("contextmenu", handleTorrentContextMenu);
 
-  const mainScrollEl = document.getElementById("mainScroll");
-  if (mainScrollEl) {
-    mainScrollEl.addEventListener("scroll", () => {
+  function attachVirtualScrollListener(scrollEl, isTableWrap) {
+    if (!scrollEl) return;
+    scrollEl.addEventListener("scroll", () => {
       if (lastFilteredTorrents.length <= VIRTUAL_THRESHOLD) return;
-      if (mainListScrollRaf !== null) return;
-      mainListScrollRaf = requestAnimationFrame(() => {
-        mainListScrollRaf = null;
+      const prevTop = lastScrollPosByEl.get(scrollEl) || 0;
+      const curTop = scrollEl.scrollTop;
+      lastScrollPosByEl.set(scrollEl, curTop);
+      const jumpThreshold = Math.max(120, (scrollEl.clientHeight || 400) * 0.25);
+      if (Math.abs(curTop - prevTop) >= jumpThreshold) {
         renderVirtualizedSliceOnly();
-      });
+      }
+      if (isTableWrap) {
+        if (tableWrapScrollRaf !== null) return;
+        tableWrapScrollRaf = requestAnimationFrame(() => {
+          tableWrapScrollRaf = null;
+          renderVirtualizedSliceOnly();
+        });
+      } else {
+        if (mainListScrollRaf !== null) return;
+        mainListScrollRaf = requestAnimationFrame(() => {
+          mainListScrollRaf = null;
+          renderVirtualizedSliceOnly();
+        });
+      }
     }, { passive: true });
   }
+  attachVirtualScrollListener(document.getElementById("mainScroll"), false);
+  attachVirtualScrollListener(document.getElementById("torrentTableWrap"), true);
 
   document.getElementById("contextMenu").addEventListener("click", (e) => {
     const item = e.target.closest("[data-ctx]");
@@ -11035,7 +11178,7 @@
         void ghost.offsetWidth;
         try {
           e.dataTransfer.setDragImage(ghost, 14, 16);
-        } catch (_) {}
+        } catch (err) { console.debug("[STORM]", err); }
         setTimeout(() => ghost.classList.add("hidden"), 0);
       }
     }
@@ -12035,7 +12178,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.7").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.8").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -12630,9 +12773,34 @@
       else openCmdPalette();
       return;
     }
+    if (e.key === "F11" || e.code === "F11") {
+      e.preventDefault();
+      toggleWindowFullscreen();
+      return;
+    }
     if (e.key === "F1") {
       e.preventDefault();
       openGuideModal();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyB" && !isTypingTarget(e.target)) {
+      e.preventDefault();
+      const sbBtn = document.getElementById("btnToggleSidebar");
+      if (sbBtn) sbBtn.click();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.code === "Comma") {
+      e.preventDefault();
+      openSettingsModal("appearance");
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyF") {
+      e.preventDefault();
+      const inp = document.getElementById("searchInput");
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
       return;
     }
     if (e.key === "Escape") {
@@ -12666,6 +12834,10 @@
       if (topModal) {
         if (topModal.id === "addModal") closeAddModal(false);
         else closeModalAnimated(topModal);
+        return;
+      }
+      if (isWindowFullscreen || document.fullscreenElement) {
+        toggleWindowFullscreen(false);
         return;
       }
       return;
@@ -12835,6 +13007,7 @@
     clampVisibleModals();
     requestAnimationFrame(() => syncWinMaxSnapRect());
     measuredCardHeight = 0;
+    measuredTableRowHeight = 0;
     const colPop = document.getElementById("colPickerPopover");
     if (colPop && !colPop.classList.contains("hidden")) positionColPickerPopover();
     if (appState) {

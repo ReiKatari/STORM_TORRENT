@@ -715,7 +715,7 @@
   function writePwaProfiles(list) {
     try {
       localStorage.setItem(PWA_PROFILES_KEY, JSON.stringify(list || []));
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
   }
 
   function normalizeProfile(raw) {
@@ -773,7 +773,7 @@
           renderSavedProfiles();
           return state.remoteProfiles;
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
     state.remoteProfiles = readPwaProfiles().map(normalizeProfile).filter(Boolean);
     if (state.activeProfile) {
@@ -811,7 +811,7 @@
     state.mode = "pc";
     try {
       localStorage.setItem(LAST_PROFILE_ID_KEY, targetProfile.id);
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
     closeDetailSheet();
     stopStreams();
     state.appState = null;
@@ -1078,7 +1078,7 @@
             if (!payload.name && rData.host_name) resolvedName = rData.host_name;
           }
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
     const prof = normalizeProfile({
       id: `pwa_${Date.now()}`,
@@ -1154,7 +1154,7 @@
     if (state.qrStream) {
       try {
         state.qrStream.getTracks().forEach((t) => t.stop());
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
       state.qrStream = null;
     }
     const video = $("pc-qr-video");
@@ -1198,7 +1198,7 @@
                 return;
               }
             }
-          } catch (_) {}
+          } catch (err) { console.debug("[STORM]", err); }
           state.qrScanRaf = requestAnimationFrame(scanFrame);
         };
         state.qrScanRaf = requestAnimationFrame(scanFrame);
@@ -1352,7 +1352,7 @@
           state.remoteProfiles = rawList.map(normalizeProfile).filter(Boolean);
           renderSavedProfiles();
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     } else {
       loadRemoteProfiles();
     }
@@ -1378,7 +1378,7 @@
           }
         }
       }
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
 
     let hashAuthOk = false;
     if (hashPair) {
@@ -1409,7 +1409,7 @@
             showLoginOverlay(false);
           }
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
     if (!hashAuthOk && hashPin) {
       try {
@@ -1428,7 +1428,7 @@
           $("btn-logout").classList.remove("hidden");
           showLoginOverlay(false);
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
 
     try {
@@ -1503,7 +1503,7 @@
           return;
         }
         onStateUpdate(data);
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     };
 
     es.onerror = () => {
@@ -1548,7 +1548,7 @@
       if (state._lastFgKey !== key) {
         state._lastFgKey = key;
         const summary = activeCount > 0 ? `${activeCount} active - ${formatSpeed(data.total_dl_bps || 0)} / ${formatSpeed(data.total_up_bps || 0)}` : "";
-        try { window.StormAndroid.setForegroundActive(activeCount > 0, summary); } catch (_) {}
+        try { window.StormAndroid.setForegroundActive(activeCount > 0, summary); } catch (err) { console.debug("[STORM]", err); }
       }
     }
 
@@ -1855,7 +1855,7 @@
       }
       state.detailData = await res.json();
       renderDetailSheet();
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
   }
 
   function isStreamableMedia(name) {
@@ -2167,7 +2167,7 @@
       const preview = await res.json();
       state.inspectPreview = preview;
       renderInspectPreview(preview);
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
   }
 
   function renderInspectPreview(preview) {

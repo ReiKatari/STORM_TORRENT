@@ -635,6 +635,7 @@ fn sync_webview_to_client_rect(hwnd: isize) {
 /// Law 70 / DEF-016: guard normal window bounds persistence against transient startup moves/resizes.
 const STARTUP_PLACEMENT_GRACE_MS: u64 = 650;
 
+#[cfg(test)]
 fn should_persist_normal_bounds(
     elapsed_since_startup_ms: u64,
     is_visible: bool,
@@ -642,11 +643,30 @@ fn should_persist_normal_bounds(
     is_maximized: bool,
     is_minimized: bool,
 ) -> bool {
+    should_persist_bounds_in_mode(
+        elapsed_since_startup_ms,
+        is_visible,
+        is_compact,
+        is_maximized,
+        is_minimized,
+        false,
+    )
+}
+
+fn should_persist_bounds_in_mode(
+    elapsed_since_startup_ms: u64,
+    is_visible: bool,
+    is_compact: bool,
+    is_maximized: bool,
+    is_minimized: bool,
+    is_fullscreen: bool,
+) -> bool {
     elapsed_since_startup_ms >= STARTUP_PLACEMENT_GRACE_MS
         && is_visible
         && !is_compact
         && !is_maximized
         && !is_minimized
+        && !is_fullscreen
 }
 
 fn clamp_window_rect_to_work_area(
@@ -721,6 +741,7 @@ pub(crate) enum UserEvent {
     HideToTray,
     MinimizeWindow,
     ToggleMaximizeWindow,
+    ToggleFullscreen(Option<bool>),
     UpdateSnapOverlay(SnapMaxRect),
     DragWindow,
     DragResizeWindow(ResizeDirection),
@@ -1617,6 +1638,10 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 compact,
                 always_on_top: top,
             });
+        }
+        "toggle_fullscreen" | "window_toggle_fullscreen" => {
+            let target = msg.payload.get("fullscreen").and_then(|v| v.as_bool());
+            let _ = ctrl.proxy.send_event(UserEvent::ToggleFullscreen(target));
         }
         "copy_text" => {
             if let Some(txt) = msg.payload.get("text").and_then(|v| v.as_str()) {
@@ -4343,6 +4368,8 @@ fn main() {
     }
     // DEF-016: defer set_maximized(true) strictly until after WebViewBuilder::build & set_visible(true)
     let mut pending_startup_maximize = !settings.compact_mode && settings.window_maximized;
+    let mut pre_fullscreen_was_maximized = false;
+    let mut pre_fullscreen_bounds: Option<(i32, i32, u32, u32)> = None;
     let startup_placement_at = Instant::now();
 
     let taskbar = taskbar::TaskbarProgress::new(win_hwnd);
@@ -4527,12 +4554,13 @@ fn main() {
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .compact_mode;
-                if should_persist_normal_bounds(
+                if should_persist_bounds_in_mode(
                     startup_placement_at.elapsed().as_millis() as u64,
                     is_visible,
                     is_compact,
                     is_maximized,
                     window.is_minimized(),
+                    window.fullscreen().is_some(),
                 ) {
                     let logical = new_size.to_logical::<f64>(window.scale_factor());
                     let lw = logical.width.round() as u32;
@@ -4605,12 +4633,13 @@ fn main() {
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .compact_mode;
-                if should_persist_normal_bounds(
+                if should_persist_bounds_in_mode(
                     startup_placement_at.elapsed().as_millis() as u64,
                     is_visible,
                     is_compact,
                     window.is_maximized(),
                     window.is_minimized(),
+                    window.fullscreen().is_some(),
                 ) {
                     if let Some((nx, ny, nw, nh, nmax)) = capture_window_placement(win_hwnd) {
                         let changed = {
@@ -4662,18 +4691,20 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                if let Some((nx, ny, nw, nh, nmax)) = capture_window_placement(win_hwnd) {
-                    let mut s = ctrl
-                        .engine
-                        .settings
-                        .write()
-                        .unwrap_or_else(|e| e.into_inner());
-                    if !s.compact_mode {
-                        s.window_x = Some(nx);
-                        s.window_y = Some(ny);
-                        s.window_width = nw;
-                        s.window_height = nh;
-                        s.window_maximized = nmax;
+                if window.fullscreen().is_none() {
+                    if let Some((nx, ny, nw, nh, nmax)) = capture_window_placement(win_hwnd) {
+                        let mut s = ctrl
+                            .engine
+                            .settings
+                            .write()
+                            .unwrap_or_else(|e| e.into_inner());
+                        if !s.compact_mode {
+                            s.window_x = Some(nx);
+                            s.window_y = Some(ny);
+                            s.window_width = nw;
+                            s.window_height = nh;
+                            s.window_maximized = nmax;
+                        }
                     }
                 }
                 let close_to_tray = ctrl
@@ -4827,6 +4858,60 @@ fn main() {
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormSetMaximized && window.__stormSetMaximized({next});window.__stormWindowState && window.__stormWindowState({{ maximized: {next} }});"
                     ));
+                }
+                UserEvent::ToggleFullscreen(req) => {
+                    let is_fs = window.fullscreen().is_some();
+                    let next_fs = req.unwrap_or(!is_fs);
+                    if next_fs && !is_fs {
+                        pre_fullscreen_was_maximized = window.is_maximized();
+                        if !pre_fullscreen_was_maximized {
+                            if let Ok(pos) = window.outer_position() {
+                                let size = window.inner_size();
+                                pre_fullscreen_bounds =
+                                    Some((pos.x, pos.y, size.width, size.height));
+                            } else if let Some((nx, ny, lw, lh, _)) =
+                                capture_window_placement(win_hwnd)
+                            {
+                                let sf = window.scale_factor();
+                                let pw = (lw as f64 * sf).round().clamp(420.0, 7680.0) as u32;
+                                let ph = (lh as f64 * sf).round().clamp(500.0, 4320.0) as u32;
+                                pre_fullscreen_bounds = Some((nx, ny, pw, ph));
+                            }
+                        }
+                        if let Some(sc) = SNAP_SUBCLASS_STATE.get() {
+                            let overlay_raw = sc.snap_overlay_hwnd.load(Ordering::Relaxed);
+                            if overlay_raw != 0 {
+                                unsafe {
+                                    ShowWindow(overlay_raw as HWND, SW_HIDE);
+                                }
+                            }
+                        }
+                        window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+                        sync_webview_to_client_rect(win_hwnd);
+                        let _ = webview.evaluate_script(
+                            "window.__stormSetFullscreen && window.__stormSetFullscreen(true);",
+                        );
+                    } else if !next_fs && is_fs {
+                        window.set_fullscreen(None);
+                        if pre_fullscreen_was_maximized {
+                            window.set_maximized(true);
+                        } else if let Some((px, py, pw, ph)) = pre_fullscreen_bounds.take() {
+                            let (cx, cy, cw, ch) = clamp_window_rect_to_work_area(
+                                win_hwnd,
+                                Some(px),
+                                Some(py),
+                                pw as i32,
+                                ph as i32,
+                            );
+                            window.set_inner_size(tao::dpi::PhysicalSize::new(cw as u32, ch as u32));
+                            window.set_outer_position(tao::dpi::PhysicalPosition::new(cx, cy));
+                        }
+                        sync_webview_to_client_rect(win_hwnd);
+                        let is_max = window.is_maximized();
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormSetFullscreen && window.__stormSetFullscreen(false);window.__stormSetMaximized && window.__stormSetMaximized({is_max});"
+                        ));
+                    }
                 }
                 UserEvent::UpdateSnapOverlay(rect) => {
                     sync_snap_overlay_hwnd(win_hwnd, rect);
@@ -5262,6 +5347,13 @@ mod tests {
         assert!(!should_persist_normal_bounds(800, true, false, true, false));
         assert!(!should_persist_normal_bounds(800, true, false, false, true));
         assert!(should_persist_normal_bounds(650, true, false, false, false));
+    }
+
+    #[test]
+    fn fullscreen_does_not_overwrite_saved_normal_bounds() {
+        assert!(!should_persist_bounds_in_mode(1000, true, false, false, false, true));
+        assert!(!should_persist_bounds_in_mode(1000, true, false, true, false, true));
+        assert!(should_persist_bounds_in_mode(1000, true, false, false, false, false));
     }
 
     #[test]

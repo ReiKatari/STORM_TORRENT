@@ -95,7 +95,7 @@ class MainActivity : Activity() {
             for (sub in listOf("Downloads", "torrents", "settings", "updates", "logs", "exports")) {
                 File(root, sub).mkdirs()
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
     }
 
     private fun detectOsLanguage(): String {
@@ -603,8 +603,7 @@ class MainActivity : Activity() {
             return
         } catch (_: ActivityNotFoundException) {
             // Fallback 1: ACTION_GET_CONTENT for MIUI/Redmi ROMs lacking DocumentsUI (Law 67)
-        } catch (_: Throwable) {
-        }
+        } catch (e: Throwable) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
         val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -626,9 +625,7 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(openDoc, REQ_PICK_QR_IMAGE)
             return
-        } catch (_: ActivityNotFoundException) {
-        } catch (_: Throwable) {
-        }
+        } catch (e: ActivityNotFoundException) { android.util.Log.d("StormTorrent", e.message ?: "ignored") } catch (e: Throwable) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
         val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
@@ -636,8 +633,7 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(Intent.createChooser(getContent, "STORM TORRENT"), REQ_PICK_QR_IMAGE)
             return
-        } catch (_: Throwable) {
-        }
+        } catch (e: Throwable) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
         showBuiltinFileBrowser(forQrImage = true)
     }
 
@@ -652,9 +648,7 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(treeIntent, REQ_PICK_FOLDER)
             return
-        } catch (_: ActivityNotFoundException) {
-        } catch (_: Throwable) {
-        }
+        } catch (e: ActivityNotFoundException) { android.util.Log.d("StormTorrent", e.message ?: "ignored") } catch (e: Throwable) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
         showBuiltinFolderBrowser()
     }
 

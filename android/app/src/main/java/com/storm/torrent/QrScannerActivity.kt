@@ -91,8 +91,7 @@ class QrScannerActivity : Activity() {
                 try {
                     val res = reader.decodeWithState(bb)
                     if (!res.text.isNullOrBlank()) return res.text
-                } catch (_: Exception) {
-                } finally {
+                } catch (e: Exception) { android.util.Log.d("StormTorrent", e.message ?: "ignored") } finally {
                     reader.reset()
                 }
             }
@@ -560,8 +559,7 @@ class QrScannerActivity : Activity() {
             try {
                 val res = yuvReader.decodeWithState(bb)
                 if (!res.text.isNullOrBlank()) return res.text
-            } catch (_: Exception) {
-            } finally {
+            } catch (e: Exception) { android.util.Log.d("StormTorrent", e.message ?: "ignored") } finally {
                 yuvReader.reset()
             }
         }

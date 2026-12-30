@@ -1151,11 +1151,30 @@ async fn serve_manifest() -> impl IntoResponse {
     )
 }
 
+fn record_web_activity(
+    state: &WebState,
+    peer_ip: SocketAddr,
+    headers: &HeaderMap,
+    endpoint: &str,
+) {
+    let origin_or_referer = headers
+        .get(axum::http::header::ORIGIN)
+        .or_else(|| headers.get(axum::http::header::REFERER))
+        .and_then(|hv| hv.to_str().ok());
+    let ua = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|hv| hv.to_str().ok());
+    state
+        .engine
+        .record_web_api_activity(peer_ip.ip(), endpoint, origin_or_referer, ua);
+}
+
 async fn storm_info(
     State(state): State<Arc<WebState>>,
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
+    record_web_activity(&state, peer_ip, &headers, "storm_info");
     let auth_required =
         state.auth_required_for(peer_ip) && !state.is_authorized(peer_ip, &headers, None);
     let (web_port, pairing_enabled) = {
@@ -1190,6 +1209,7 @@ struct LoginForm {
 async fn qbit_auth_login(
     State(state): State<Arc<WebState>>,
     ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let now = Instant::now();
@@ -1215,6 +1235,7 @@ async fn qbit_auth_login(
 
     if state.verify_login(&form.username, &form.password, &form.pin) {
         state.reset_login_failures(client_ip);
+        record_web_activity(&state, peer_ip, &headers, "v2_login");
         let token = state.create_session();
         let cookie = format!("SID={token}; Path=/; HttpOnly; SameSite=Lax");
         let mut resp = (StatusCode::OK, "Ok.").into_response();
@@ -1309,6 +1330,7 @@ async fn qbit_app_version(
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
+    record_web_activity(&state, peer_ip, &headers, "v2_version");
     env!("CARGO_PKG_VERSION").into_response()
 }
 
@@ -1680,6 +1702,7 @@ async fn qbit_torrents_info(
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
+    record_web_activity(&state, peer_ip, &headers, "v2_torrents");
 
     let hash_filter: Option<HashSet<String>> = q.get("hashes").and_then(|raw| {
         let trimmed = raw.trim();

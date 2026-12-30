@@ -1265,7 +1265,7 @@ namespace StormTorrent.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         public static FontFamily? TryGet(string name)
@@ -1569,7 +1569,7 @@ namespace StormTorrent.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             finally
             {
                 if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
@@ -1588,7 +1588,7 @@ namespace StormTorrent.Installer
                 });
                 return;
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
 
             try
             {
@@ -1599,7 +1599,7 @@ namespace StormTorrent.Installer
                     UseShellExecute = true
                 });
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private const uint MSGFLT_ALLOW = 1;
@@ -2079,14 +2079,14 @@ namespace StormTorrent.Installer
 
         public InstallerForm()
         {
-            try { SetCurrentProcessExplicitAppUserModelID("STORM.TORRENT.INSTALLER"); } catch { }
+            try { SetCurrentProcessExplicitAppUserModelID("STORM.TORRENT.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
             {
                 var selfPath = Environment.ProcessPath;
                 if (!string.IsNullOrEmpty(selfPath))
                     DeleteFileW(selfPath + ":Zone.Identifier");
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
             InitializeComponent();
@@ -2161,7 +2161,7 @@ namespace StormTorrent.Installer
                 using var col = new System.Drawing.Text.InstalledFontCollection();
                 foreach (var fam in col.Families) set.Add(fam.Name);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             return set;
         }
 
@@ -2280,7 +2280,7 @@ namespace StormTorrent.Installer
                     var loc = k?.GetValue("InstallLocation") as string;
                     if (!string.IsNullOrWhiteSpace(loc)) return loc;
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
             return null;
         }
@@ -2321,7 +2321,7 @@ namespace StormTorrent.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -2331,7 +2331,7 @@ namespace StormTorrent.Installer
             {
                 int dark = isDayTheme ? 0 : 1;
                 DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
-                try { RevokeDragDrop(this.Handle); } catch { }
+                try { RevokeDragDrop(this.Handle); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 DragAcceptFiles(this.Handle, true);
                 ChangeWindowMessageFilterEx(this.Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
@@ -2340,7 +2340,7 @@ namespace StormTorrent.Installer
                 ChangeWindowMessageFilter(WM_COPYDATA, MSGFLT_ALLOW);
                 ChangeWindowMessageFilter(WM_COPYGLOBALDATA, MSGFLT_ALLOW);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         protected override void WndProc(ref Message m)
@@ -2797,7 +2797,7 @@ namespace StormTorrent.Installer
             if (IsHandleCreated)
             {
                 int dark = isDayTheme ? 0 : 1;
-                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch { }
+                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
             headerPanel.Invalidate();
             bodyPanel.Invalidate();
@@ -3032,7 +3032,7 @@ namespace StormTorrent.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 }
             }
 
@@ -3064,7 +3064,7 @@ namespace StormTorrent.Installer
                         break;
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
 
             // Clean up any leftover *.old_storm files from earlier in-place upgrades
@@ -3072,10 +3072,10 @@ namespace StormTorrent.Installer
             {
                 foreach (var oldFile in Directory.GetFiles(opts.TargetDir, "*.old_storm", SearchOption.AllDirectories))
                 {
-                    try { File.Delete(oldFile); } catch { }
+                    try { File.Delete(oldFile); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
 
             onProgress?.Invoke(35, "extract");
             var asm = Assembly.GetExecutingAssembly();
@@ -3121,7 +3121,7 @@ namespace StormTorrent.Installer
                 File.WriteAllText(Path.Combine(opts.TargetDir, ".portable"), AppDisplayName + "\n");
                 Directory.CreateDirectory(Path.Combine(opts.TargetDir, "data"));
             }
-            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch { }
+            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
 
             onProgress?.Invoke(85, "integrate");
             if (opts.DesktopShortcut)
@@ -3135,7 +3135,7 @@ namespace StormTorrent.Installer
                 string startDir = Path.Combine(programs, AppFolderName);
                 Directory.CreateDirectory(startDir);
                 string legacyStartLnk = Path.Combine(programs, $"{AppDisplayName}.lnk");
-                try { if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk); } catch { }
+                try { if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 CreateShortcut(Path.Combine(startDir, $"{AppDisplayName}.lnk"), targetExe, targetIco, AppDisplayName);
             }
             if (!opts.Portable)
@@ -3150,21 +3150,21 @@ namespace StormTorrent.Installer
                         File.Copy(selfExe, uninstExe, overwrite: true);
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
 
                 try
                 {
                     string legacyStartLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppDisplayName}.lnk");
                     if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk);
                 }
-                catch { }
-                try { Registry.CurrentUser.DeleteSubKeyTree(LegacyUninstallSubKey, throwOnMissingSubKey: false); } catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                try { Registry.CurrentUser.DeleteSubKeyTree(LegacyUninstallSubKey, throwOnMissingSubKey: false); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 try
                 {
                     string legacyExe = Path.Combine(opts.TargetDir, "storm_torrent.exe");
                     if (File.Exists(legacyExe)) File.Delete(legacyExe);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 using var key = Registry.CurrentUser.CreateSubKey(UninstallSubKey);
                 key?.SetValue("DisplayName", AppDisplayName);
                 key?.SetValue("DisplayVersion", AppVersion);
@@ -3202,7 +3202,7 @@ namespace StormTorrent.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 }
             }
 
@@ -3213,13 +3213,13 @@ namespace StormTorrent.Installer
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
                 if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
             {
                 string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName);
                 if (Directory.Exists(startDir)) Directory.Delete(startDir, recursive: true);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
@@ -3227,7 +3227,7 @@ namespace StormTorrent.Installer
                 string legacyStartLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppDisplayName}.lnk");
                 if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
                 string full = Path.GetFullPath(installDir);
@@ -3245,7 +3245,7 @@ namespace StormTorrent.Installer
                 psi.ArgumentList.Add("Hidden");
                 psi.ArgumentList.Add("-Command");
                 psi.ArgumentList.Add(psScript);
-                try { Process.Start(psi); } catch { }
+                try { Process.Start(psi); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
 
             SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
@@ -3262,7 +3262,7 @@ namespace StormTorrent.Installer
                 using var key = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\FileSystem");
                 key?.SetValue("LongPathsEnabled", 1, RegistryValueKind.DWord);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private static void RegisterTorrentAssociations(string targetExe, string targetIco)
@@ -3304,7 +3304,7 @@ namespace StormTorrent.Installer
                     k?.SetValue("", cmdVal);
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private static void RemoveTorrentAssociations()
@@ -3319,12 +3319,12 @@ namespace StormTorrent.Installer
                         k?.DeleteValue("", throwOnMissingValue: false);
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{progId}", throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
             {
                 bool ours = false;
@@ -3337,7 +3337,7 @@ namespace StormTorrent.Installer
                 if (ours)
                     Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\magnet", throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private static void RunNetsh(params string[] args)
@@ -3354,7 +3354,7 @@ namespace StormTorrent.Installer
                 using var p = Process.Start(psi);
                 p?.WaitForExit(4000);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private static void AddFirewallRules(string exePath, string name)
@@ -3408,7 +3408,7 @@ namespace StormTorrent.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private static void CreateShortcut(string lnkPath, string targetExe, string iconPath, string desc)
@@ -3425,7 +3425,7 @@ namespace StormTorrent.Installer
                 sc.Description = desc;
                 sc.Save();
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
     }
 
@@ -3453,7 +3453,7 @@ namespace StormTorrent.Installer
                                 ?? Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_TORRENT");
                     dir = k?.GetValue("InstallLocation") as string ?? "";
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 if (string.IsNullOrWhiteSpace(dir)) dir = AppDomain.CurrentDomain.BaseDirectory;
                 InstallerForm.PerformUninstall(dir, silent);
                 return;

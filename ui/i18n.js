@@ -16128,7 +16128,7 @@
         const matched = resolveLangCode(item);
         if (matched) return matched;
       }
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
     return "en";
   }
 

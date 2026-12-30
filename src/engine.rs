@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -112,6 +112,16 @@ pub struct PendingTorrent {
     pub added_on: i64,
 }
 
+#[derive(Default)]
+struct MinervaInboundActivity {
+    last_v2_version_at: Option<Instant>,
+    last_v2_version_ip: Option<IpAddr>,
+    last_v2_torrents_at: Option<Instant>,
+    last_v2_torrents_ip: Option<IpAddr>,
+    last_explicit_minerva_at: Option<Instant>,
+    last_explicit_minerva_ip: Option<IpAddr>,
+}
+
 pub struct TorrentEngine {
     pub session: Arc<Session>,
     pub settings: RwLock<AppSettings>,
@@ -128,6 +138,9 @@ pub struct TorrentEngine {
     minerva_status: RwLock<MinervaStatus>,
     minerva_check_in_flight: Arc<AtomicBool>,
     minerva_health_ok: AtomicBool,
+    minerva_consecutive_failures: AtomicU8,
+    minerva_last_connected_at: Mutex<Option<Instant>>,
+    minerva_inbound: RwLock<MinervaInboundActivity>,
     minerva_last_auto_sync: Mutex<Option<Instant>>,
     update_info: RwLock<Option<UpdateInfo>>,
     sys: Mutex<System>,
@@ -639,6 +652,9 @@ impl TorrentEngine {
             minerva_status: RwLock::new(minerva_initial),
             minerva_check_in_flight: Arc::new(AtomicBool::new(false)),
             minerva_health_ok: AtomicBool::new(false),
+            minerva_consecutive_failures: AtomicU8::new(0),
+            minerva_last_connected_at: Mutex::new(None),
+            minerva_inbound: RwLock::new(MinervaInboundActivity::default()),
             minerva_last_auto_sync: Mutex::new(None),
             update_info: RwLock::new(None),
             sys: Mutex::new(sys),
@@ -6806,6 +6822,124 @@ impl TorrentEngine {
         state
     }
 
+    pub fn record_web_api_activity(
+        &self,
+        peer_ip: IpAddr,
+        endpoint: &str,
+        origin_or_referer: Option<&str>,
+        user_agent: Option<&str>,
+    ) {
+        let norm_ip = normalize_peer_ip(peer_ip);
+        let now = Instant::now();
+        let configured = self
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .minerva_url
+            .trim()
+            .to_string();
+        let configured_parsed = Url::parse(&configured).ok();
+        let configured_host = configured_parsed
+            .as_ref()
+            .and_then(|u| u.host_str())
+            .map(|h| h.to_ascii_lowercase());
+        let configured_port = configured_parsed
+            .as_ref()
+            .and_then(|u| u.port_or_known_default())
+            .unwrap_or(3800);
+
+        let ua_is_minerva = user_agent
+            .map(|ua| ua.to_ascii_lowercase().contains("storm-minerva"))
+            .unwrap_or(false);
+        let origin_matches_minerva = origin_or_referer
+            .and_then(|raw| Url::parse(raw.trim()).ok())
+            .map(|u| {
+                let h = u.host_str().map(|s| s.to_ascii_lowercase());
+                let p = u.port_or_known_default();
+                (configured_host.is_some() && h == configured_host && p == Some(configured_port))
+                    || (p == Some(3800) && is_local_or_lan_url(u.as_str()))
+            })
+            .unwrap_or(false);
+
+        let mut act = self
+            .minerva_inbound
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        if ua_is_minerva || origin_matches_minerva {
+            act.last_explicit_minerva_at = Some(now);
+            act.last_explicit_minerva_ip = Some(norm_ip);
+        }
+        match endpoint {
+            "v2_version" => {
+                act.last_v2_version_at = Some(now);
+                act.last_v2_version_ip = Some(norm_ip);
+            }
+            "v2_torrents" => {
+                act.last_v2_torrents_at = Some(now);
+                act.last_v2_torrents_ip = Some(norm_ip);
+            }
+            _ => {}
+        }
+    }
+
+    fn fresh_minerva_inbound_poll(
+        &self,
+        configured_host: Option<&str>,
+        max_age: Duration,
+    ) -> Option<IpAddr> {
+        let act = self
+            .minerva_inbound
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let is_fresh = |t: Option<Instant>| {
+            t.map(|ts| now.saturating_duration_since(ts) <= max_age)
+                .unwrap_or(false)
+        };
+        if is_fresh(act.last_explicit_minerva_at) {
+            if let Some(ip) = act.last_explicit_minerva_ip {
+                if configured_host.is_none() || peer_matches_host(ip, configured_host) {
+                    return Some(ip);
+                }
+            }
+        }
+        if is_fresh(act.last_v2_version_at) && is_fresh(act.last_v2_torrents_at) {
+            if let (Some(v_ip), Some(t_ip)) = (act.last_v2_version_ip, act.last_v2_torrents_ip) {
+                if v_ip == t_ip {
+                    let local_lan = storage::get_lan_ip();
+                    if peer_matches_configured_or_same_machine(
+                        v_ip,
+                        configured_host,
+                        local_lan.as_deref(),
+                    ) {
+                        return Some(v_ip);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn fresh_any_v2_poll_peer(&self, max_age: Duration) -> Option<IpAddr> {
+        let act = self
+            .minerva_inbound
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let is_fresh = |t: Option<Instant>| {
+            t.map(|ts| now.saturating_duration_since(ts) <= max_age)
+                .unwrap_or(false)
+        };
+        if is_fresh(act.last_v2_version_at) && is_fresh(act.last_v2_torrents_at) {
+            if let (Some(v_ip), Some(t_ip)) = (act.last_v2_version_ip, act.last_v2_torrents_ip) {
+                if v_ip == t_ip {
+                    return Some(v_ip);
+                }
+            }
+        }
+        None
+    }
+
     pub fn minerva_status_json(status: &MinervaStatus) -> serde_json::Value {
         serde_json::json!({
             "ok": status.connected,
@@ -6823,14 +6957,17 @@ impl TorrentEngine {
     }
 
     pub async fn check_and_auto_sync_minerva(&self) -> MinervaStatus {
-        let status = self.check_minerva_status().await;
+        let status = self.check_minerva_status_inner(false).await;
         let auto_sync = self
             .settings
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .minerva_auto_sync;
         let health_ok = self.minerva_health_ok.load(Ordering::Relaxed);
-        if auto_sync && health_ok && !status.connected {
+        let inbound_active = self
+            .fresh_minerva_inbound_poll(None, Duration::from_secs(20))
+            .is_some();
+        if auto_sync && health_ok && !status.connected && !inbound_active {
             let can_sync = {
                 let guard = self
                     .minerva_last_auto_sync
@@ -6862,6 +6999,10 @@ impl TorrentEngine {
     }
 
     pub async fn check_minerva_status(&self) -> MinervaStatus {
+        self.check_minerva_status_inner(true).await
+    }
+
+    async fn check_minerva_status_inner(&self, is_manual: bool) -> MinervaStatus {
         let base_url = self
             .settings
             .read()
@@ -6871,106 +7012,306 @@ impl TorrentEngine {
             .trim_end_matches('/')
             .to_string();
 
+        let prev_status = self
+            .minerva_status
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let prev_connected = prev_status.connected;
+
         let mut status = MinervaStatus {
             url: base_url.clone(),
-            last_sync: self
-                .minerva_status
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .last_sync,
+            last_sync: prev_status.last_sync,
             ..Default::default()
         };
 
         if base_url.is_empty() {
             self.minerva_health_ok.store(false, Ordering::Relaxed);
+            self.minerva_consecutive_failures.store(0, Ordering::SeqCst);
             status.error_code = "invalid_url".to_string();
             status.error = Some("Minerva URL is empty".to_string());
             *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
             return status;
         }
 
-        match Url::parse(&base_url) {
-            Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.host().is_some() => {}
+        let parsed_base = match Url::parse(&base_url) {
+            Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.host().is_some() => {
+                parsed
+            }
             _ => {
                 self.minerva_health_ok.store(false, Ordering::Relaxed);
+                self.minerva_consecutive_failures.store(0, Ordering::SeqCst);
                 status.error_code = "invalid_url".to_string();
                 status.error = Some(format!("Invalid Minerva URL: {base_url}"));
                 *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
                 return status;
             }
-        }
+        };
 
-        let client = self.http_for_url(&base_url);
-        let endpoint = format!("{base_url}/api/health");
-        match client.get(&endpoint).send().await {
-            Ok(resp) => {
-                if resp.status().is_success() {
-                    self.minerva_health_ok.store(true, Ordering::Relaxed);
-                    if let Ok(val) = resp.json::<serde_json::Value>().await {
-                        status.version = extract_minerva_version(&val)
-                            .or_else(|| Some("STORM MINERVA".to_string()));
-                        status.indexed_items = val
-                            .get("indexed_items")
-                            .or_else(|| val.get("indexedItems"))
-                            .or_else(|| val.get("items"))
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0);
-                    } else {
-                        status.version = Some("STORM MINERVA".to_string());
-                    }
+        let mut effective_url = base_url.clone();
+        let mut effective_host = parsed_base.host_str().map(|s| s.to_string());
+        let base_port = parsed_base.port_or_known_default().unwrap_or(3800);
+        let client = self.http_for_url(&effective_url);
+        let primary_health_url = format!("{effective_url}/api/health");
+        let health_resp = client
+            .get(&primary_health_url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await;
 
-                    let torrent_status_url = format!("{base_url}/api/torrent/status");
-                    match client.get(&torrent_status_url).send().await {
-                        Ok(ts_resp) => {
-                            if ts_resp.status().is_success() {
-                                if let Ok(ts_val) = ts_resp.json::<serde_json::Value>().await {
-                                    let (connected, err_msg) =
-                                        evaluate_minerva_torrent_status(&ts_val);
-                                    status.connected = connected;
-                                    status.error = err_msg;
-                                    status.error_code = String::new();
-                                    status.status_code = Some(200);
-                                } else {
-                                    status.connected = false;
-                                    status.error_code = "http_error".to_string();
-                                    status.status_code = Some(200);
-                                    status.error = Some(
-                                        "STORM MINERVA /api/torrent/status returned invalid JSON"
-                                            .to_string(),
-                                    );
+        let mut health_json_override: Option<serde_json::Value> = None;
+        let primary_is_loopback = is_loopback_host(effective_host.as_deref());
+        let primary_ok = matches!(&health_resp, Ok(r) if r.status().is_success());
+        if !primary_ok && (!is_manual || primary_is_loopback) {
+            if let Some(peer_ip) = self.fresh_any_v2_poll_peer(Duration::from_secs(20)) {
+                if !peer_ip.is_loopback() {
+                    let cand_url = format!("http://{peer_ip}:{base_port}");
+                    let cand_client = self.http_for_url(&cand_url);
+                    if let Ok(cand_resp) = cand_client
+                        .get(format!("{cand_url}/api/health"))
+                        .timeout(Duration::from_secs(4))
+                        .send()
+                        .await
+                    {
+                        if cand_resp.status().is_success() {
+                            if let Ok(val) = cand_resp.json::<serde_json::Value>().await {
+                                let is_minerva = val
+                                    .get("service")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_ascii_uppercase().contains("STORM MINERVA"))
+                                    .unwrap_or(false);
+                                if is_minerva {
+                                    effective_url = cand_url;
+                                    effective_host = Some(peer_ip.to_string());
+                                    status.url = effective_url.clone();
+                                    health_json_override = Some(val);
                                 }
-                            } else {
-                                let code = ts_resp.status();
-                                status.connected = false;
-                                status.error_code = "http_error".to_string();
-                                status.status_code = Some(code.as_u16());
-                                status.error = Some(format!(
-                                    "STORM MINERVA reachable, /api/torrent/status HTTP {code}"
-                                ));
                             }
                         }
-                        Err(err) => {
-                            let (code, detail) = classify_reqwest_error(&err);
-                            status.connected = false;
-                            status.error_code = code.to_string();
-                            status.error = Some(format!(
-                                "STORM MINERVA reachable, /api/torrent/status error: {detail}"
-                            ));
-                        }
                     }
-                } else {
+                }
+            }
+        }
+
+        let apply_hysteresis = |err_code: &str,
+                                status_code: Option<u16>,
+                                err_msg: String,
+                                inbound_active: bool,
+                                health_ok_now: bool|
+         -> Option<MinervaStatus> {
+            if is_manual || !prev_connected {
+                self.minerva_consecutive_failures.store(0, Ordering::SeqCst);
+                return None;
+            }
+            let fails = self
+                .minerva_consecutive_failures
+                .fetch_add(1, Ordering::SeqCst)
+                .saturating_add(1);
+            let transient =
+                is_transient_minerva_failure(err_code, status_code, Some(err_msg.as_str()));
+            if fails < 3 && (transient || inbound_active || (health_ok_now && fails == 1)) {
+                let mut held = prev_status.clone();
+                held.connected = true;
+                held.error = None;
+                held.error_code.clear();
+                *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = held.clone();
+                return Some(held);
+            }
+            self.minerva_consecutive_failures.store(fails, Ordering::SeqCst);
+            None
+        };
+
+        let mark_connected = |s: &mut MinervaStatus| {
+            s.connected = true;
+            s.status_code = Some(200);
+            s.error = None;
+            s.error_code.clear();
+            if s.version.is_none() {
+                s.version = prev_status
+                    .version
+                    .clone()
+                    .or_else(|| Some("STORM MINERVA".to_string()));
+            }
+            if s.indexed_items == 0 && prev_status.indexed_items > 0 {
+                s.indexed_items = prev_status.indexed_items;
+            }
+            self.minerva_consecutive_failures.store(0, Ordering::SeqCst);
+            *self
+                .minerva_last_connected_at
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        };
+
+        let health_val_opt = if let Some(val) = health_json_override {
+            self.minerva_health_ok.store(true, Ordering::Relaxed);
+            Some(val)
+        } else {
+            match health_resp {
+                Ok(resp) if resp.status().is_success() => {
+                    self.minerva_health_ok.store(true, Ordering::Relaxed);
+                    resp.json::<serde_json::Value>().await.ok()
+                }
+                Ok(resp) => {
                     let code = resp.status();
                     self.minerva_health_ok.store(false, Ordering::Relaxed);
+                    let err_msg = format!("HTTP {code}");
+                    let inbound_active = self
+                        .fresh_minerva_inbound_poll(
+                            effective_host.as_deref(),
+                            Duration::from_secs(20),
+                        )
+                        .is_some();
+                    if let Some(held) = apply_hysteresis(
+                        "http_error",
+                        Some(code.as_u16()),
+                        err_msg.clone(),
+                        inbound_active,
+                        false,
+                    ) {
+                        return held;
+                    }
                     status.error_code = "http_error".to_string();
                     status.status_code = Some(code.as_u16());
-                    status.error = Some(format!("HTTP {code}"));
+                    status.error = Some(err_msg);
+                    *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
+                    return status;
+                }
+                Err(err) => {
+                    let (code, detail) = classify_reqwest_error(&err);
+                    self.minerva_health_ok.store(false, Ordering::Relaxed);
+                    let inbound_active = self
+                        .fresh_minerva_inbound_poll(
+                            effective_host.as_deref(),
+                            Duration::from_secs(20),
+                        )
+                        .is_some();
+                    if let Some(held) =
+                        apply_hysteresis(code, None, detail.clone(), inbound_active, false)
+                    {
+                        return held;
+                    }
+                    status.error_code = code.to_string();
+                    status.error = Some(detail);
+                    *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
+                    return status;
+                }
+            }
+        };
+
+        if let Some(val) = health_val_opt {
+            status.version = extract_minerva_version(&val)
+                .or_else(|| prev_status.version.clone())
+                .or_else(|| Some("STORM MINERVA".to_string()));
+            status.indexed_items = val
+                .get("indexed_items")
+                .or_else(|| val.get("indexedItems"))
+                .or_else(|| val.get("items"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+        } else {
+            status.version = prev_status
+                .version
+                .clone()
+                .or_else(|| Some("STORM MINERVA".to_string()));
+        }
+
+        let inbound_peer =
+            self.fresh_minerva_inbound_poll(effective_host.as_deref(), Duration::from_secs(20));
+        let inbound_active = inbound_peer.is_some();
+
+        // Non-destructive keepalive fast-path: skip /api/torrent/status (which calls resetAuthCaches())
+        // when background-checking an already-connected STORM MINERVA that is actively polling us.
+        if !is_manual && prev_connected && inbound_active {
+            mark_connected(&mut status);
+            *self.minerva_status.write().unwrap_or_else(|e| e.into_inner()) = status.clone();
+            return status;
+        }
+
+        let eff_client = self.http_for_url(&effective_url);
+        let torrent_status_url = format!("{effective_url}/api/torrent/status");
+        match eff_client
+            .get(&torrent_status_url)
+            .timeout(Duration::from_secs(12))
+            .send()
+            .await
+        {
+            Ok(ts_resp) => {
+                if ts_resp.status().is_success() {
+                    if let Ok(ts_val) = ts_resp.json::<serde_json::Value>().await {
+                        let (connected, err_msg) = evaluate_minerva_torrent_status(&ts_val);
+                        if connected {
+                            mark_connected(&mut status);
+                        } else if inbound_active
+                            && (is_transient_minerva_failure("", Some(200), err_msg.as_deref())
+                                || (!is_loopback_host(effective_host.as_deref())
+                                    && is_lan_guest_session_status(&ts_val)))
+                        {
+                            mark_connected(&mut status);
+                        } else {
+                            let msg = err_msg.unwrap_or_else(|| {
+                                "STORM MINERVA reachable, waiting for sync".to_string()
+                            });
+                            if let Some(held) =
+                                apply_hysteresis("", Some(200), msg.clone(), inbound_active, true)
+                            {
+                                return held;
+                            }
+                            status.connected = false;
+                            status.error = Some(msg);
+                            status.error_code = String::new();
+                            status.status_code = Some(200);
+                        }
+                    } else {
+                        let msg = "STORM MINERVA /api/torrent/status returned invalid JSON"
+                            .to_string();
+                        if let Some(held) = apply_hysteresis(
+                            "http_error",
+                            Some(200),
+                            msg.clone(),
+                            inbound_active,
+                            true,
+                        ) {
+                            return held;
+                        }
+                        status.connected = false;
+                        status.error_code = "http_error".to_string();
+                        status.status_code = Some(200);
+                        status.error = Some(msg);
+                    }
+                } else {
+                    let code = ts_resp.status();
+                    let msg = format!("STORM MINERVA reachable, /api/torrent/status HTTP {code}");
+                    if let Some(held) = apply_hysteresis(
+                        "http_error",
+                        Some(code.as_u16()),
+                        msg.clone(),
+                        inbound_active,
+                        true,
+                    ) {
+                        return held;
+                    }
+                    status.connected = false;
+                    status.error_code = "http_error".to_string();
+                    status.status_code = Some(code.as_u16());
+                    status.error = Some(msg);
                 }
             }
             Err(err) => {
                 let (code, detail) = classify_reqwest_error(&err);
-                self.minerva_health_ok.store(false, Ordering::Relaxed);
-                status.error_code = code.to_string();
-                status.error = Some(detail);
+                if inbound_active && is_transient_minerva_failure(code, None, Some(&detail)) {
+                    mark_connected(&mut status);
+                } else {
+                    let msg =
+                        format!("STORM MINERVA reachable, /api/torrent/status error: {detail}");
+                    if let Some(held) =
+                        apply_hysteresis(code, None, msg.clone(), inbound_active, true)
+                    {
+                        return held;
+                    }
+                    status.connected = false;
+                    status.error_code = code.to_string();
+                    status.error = Some(msg);
+                }
             }
         }
 
@@ -7072,9 +7413,10 @@ impl TorrentEngine {
         }
         let token_version = extract_minerva_version(&token_json);
 
+        let storm_host = resolve_minerva_sync_host(&base_url, storage::get_lan_ip());
         let payload = serde_json::json!({
             "torrentClient": "storm_torrent",
-            "stormTorrentHost": "127.0.0.1",
+            "stormTorrentHost": storm_host,
             "stormTorrentPort": settings.web_port,
             "stormTorrentUser": settings.web_username,
             "stormTorrentPass": settings.web_password,
@@ -7083,6 +7425,7 @@ impl TorrentEngine {
 
         let mut req = client
             .post(format!("{base_url}/api/config"))
+            .timeout(Duration::from_secs(12))
             .header("X-STORM-CSRF", &csrf_token)
             .header(reqwest::header::ORIGIN, &base_url)
             .header(reqwest::header::REFERER, format!("{base_url}/"))
@@ -7437,13 +7780,18 @@ impl TorrentEngine {
             }
         }
 
-        // 7. Periodic non-blocking STORM MINERVA health check + auto-sync (10s disconnected / 30s connected)
+        // 7. Periodic non-blocking STORM MINERVA health check + auto-sync (10s disconnected/retrying / 30s connected)
         let minerva_connected = self
             .minerva_status
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .connected;
-        let minerva_interval = if minerva_connected { 30 } else { 10 };
+        let minerva_retrying = self.minerva_consecutive_failures.load(Ordering::Relaxed) > 0;
+        let minerva_interval = if minerva_connected && !minerva_retrying {
+            30
+        } else {
+            10
+        };
         if tick > 0
             && tick % minerva_interval == 0
             && !settings.minerva_url.trim().is_empty()
@@ -10637,6 +10985,116 @@ fn build_pending_torrent_view(
     }
 }
 
+fn normalize_peer_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map(IpAddr::V4)
+            .unwrap_or(IpAddr::V6(v6)),
+        IpAddr::V4(v4) => IpAddr::V4(v4),
+    }
+}
+
+fn is_loopback_host(host: Option<&str>) -> bool {
+    match host.map(|s| s.trim().trim_matches(['[', ']']).to_ascii_lowercase()) {
+        Some(h) if h == "localhost" || h == "127.0.0.1" || h == "::1" => true,
+        Some(h) => h.parse::<IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false),
+        None => false,
+    }
+}
+
+fn resolve_minerva_sync_host(minerva_base_url: &str, lan_ip: Option<String>) -> String {
+    let host = Url::parse(minerva_base_url)
+        .ok()
+        .and_then(|u| u.host_str().map(|s| s.to_string()));
+    if is_loopback_host(host.as_deref()) {
+        "127.0.0.1".to_string()
+    } else {
+        lan_ip
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string())
+    }
+}
+
+fn peer_matches_host(ip: IpAddr, configured_host: Option<&str>) -> bool {
+    let Some(host) = configured_host.map(|s| s.trim().trim_matches(['[', ']'])) else {
+        return false;
+    };
+    if host.is_empty() {
+        return false;
+    }
+    if is_loopback_host(Some(host)) {
+        return ip.is_loopback();
+    }
+    host.parse::<IpAddr>()
+        .map(|h_ip| normalize_peer_ip(h_ip) == normalize_peer_ip(ip))
+        .unwrap_or_else(|_| host.eq_ignore_ascii_case(&ip.to_string()))
+}
+
+fn peer_matches_configured_or_same_machine(
+    ip: IpAddr,
+    configured_host: Option<&str>,
+    local_lan_ip: Option<&str>,
+) -> bool {
+    if peer_matches_host(ip, configured_host) {
+        return true;
+    }
+    if configured_host.is_none() || is_loopback_host(configured_host) {
+        if ip.is_loopback() {
+            return true;
+        }
+        if let Some(lan) = local_lan_ip {
+            if let Ok(lan_addr) = lan.trim().parse::<IpAddr>() {
+                if normalize_peer_ip(lan_addr) == normalize_peer_ip(ip) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn is_transient_minerva_failure(
+    error_code: &str,
+    status_code: Option<u16>,
+    error_msg: Option<&str>,
+) -> bool {
+    if matches!(error_code, "timeout" | "network_error") {
+        return true;
+    }
+    if let Some(code) = status_code {
+        if code >= 500 || code == 429 {
+            return true;
+        }
+    }
+    if let Some(msg) = error_msg {
+        let lower = msg.to_ascii_lowercase();
+        if lower.contains("timeout")
+            || lower.contains("timed out")
+            || msg.to_lowercase().contains("таймаут")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_lan_guest_session_status(val: &serde_json::Value) -> bool {
+    let connected = val
+        .get("connected")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if connected {
+        return false;
+    }
+    let client_type = val
+        .get("clientType")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    client_type.is_empty() || client_type == "qbittorrent"
+}
+
 fn extract_minerva_version(val: &serde_json::Value) -> Option<String> {
     val.get("version")
         .or_else(|| val.get("serverVersion"))
@@ -10762,6 +11220,222 @@ mod tests {
             err3.as_deref(),
             Some("STORM MINERVA reachable, waiting for sync")
         );
+    }
+
+    #[test]
+    fn minerva_helpers_resolve_lan_host_and_guest_status() {
+        assert_eq!(
+            resolve_minerva_sync_host("http://127.0.0.1:3800", Some("192.168.1.191".to_string())),
+            "127.0.0.1"
+        );
+        assert_eq!(
+            resolve_minerva_sync_host("http://localhost:3800", Some("192.168.1.191".to_string())),
+            "127.0.0.1"
+        );
+        assert_eq!(
+            resolve_minerva_sync_host("http://192.168.1.50:3800", Some("192.168.1.191".to_string())),
+            "192.168.1.191"
+        );
+        assert!(is_lan_guest_session_status(&serde_json::json!({
+            "connected": false,
+            "clientType": "qbittorrent"
+        })));
+        assert!(!is_lan_guest_session_status(&serde_json::json!({
+            "connected": false,
+            "clientType": "transmission"
+        })));
+        assert!(is_transient_minerva_failure("timeout", None, None));
+        assert!(is_transient_minerva_failure("", Some(503), None));
+        assert!(is_transient_minerva_failure("", Some(200), Some("Таймаут ответа торрент-клиента (4с)")));
+        assert!(!is_transient_minerva_failure("connection_refused", None, Some("Connection refused")));
+    }
+
+    #[tokio::test]
+    async fn minerva_inbound_poll_detection_tracks_local_and_lan_peers() {
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let temp_root = std::env::temp_dir().join(format!(
+            "storm_minerva_in_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&temp_root).unwrap();
+        let _guard = CleanDir(temp_root.clone());
+
+        let settings = AppSettings {
+            download_dir: temp_root.to_string_lossy().to_string(),
+            enable_dht: false,
+            enable_upnp: false,
+            enable_lsd: false,
+            listen_port: 0,
+            web_enabled: false,
+            minerva_url: "http://192.168.1.50:3800".to_string(),
+            ..Default::default()
+        };
+        let engine = TorrentEngine::new(settings, EngineMetaStore::default())
+            .await
+            .unwrap();
+
+        let lan_mapped: IpAddr = "::ffff:192.168.1.50".parse().unwrap();
+        let other_ip: IpAddr = "192.168.1.99".parse().unwrap();
+        // Single endpoint from unrelated IP is not enough.
+        engine.record_web_api_activity(other_ip, "v2_version", None, None);
+        assert!(engine
+            .fresh_minerva_inbound_poll(Some("192.168.1.50"), Duration::from_secs(20))
+            .is_none());
+
+        // Matching LAN peer hitting both v2_version and v2_torrents counts as active MINERVA poll.
+        engine.record_web_api_activity(lan_mapped, "v2_version", None, None);
+        engine.record_web_api_activity(lan_mapped, "v2_torrents", None, None);
+        assert_eq!(
+            engine.fresh_minerva_inbound_poll(Some("192.168.1.50"), Duration::from_secs(20)),
+            Some("192.168.1.50".parse().unwrap())
+        );
+
+        // Explicit STORM-MINERVA UA also tracks origin activity.
+        engine.record_web_api_activity(
+            lan_mapped,
+            "storm_info",
+            Some("http://192.168.1.50:3800"),
+            Some("Mozilla/5.0 STORM-MINERVA/1.0"),
+        );
+        assert!(engine
+            .fresh_minerva_inbound_poll(Some("192.168.1.50"), Duration::from_secs(20))
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn minerva_keepalive_hysteresis_and_autosync_guard() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        struct CleanDir(PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let temp_root = std::env::temp_dir().join(format!(
+            "storm_minerva_mock_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&temp_root).unwrap();
+        let _guard = CleanDir(temp_root.clone());
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let health_mode = Arc::new(AtomicU8::new(0)); // 0=200 ok, 1=503 fail
+        let status_hits = Arc::new(AtomicU64::new(0));
+        let config_hits = Arc::new(AtomicU64::new(0));
+        let hm = Arc::clone(&health_mode);
+        let sh = Arc::clone(&status_hits);
+        let ch = Arc::clone(&config_hits);
+
+        let srv = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let hm = Arc::clone(&hm);
+                let sh = Arc::clone(&sh);
+                let ch = Arc::clone(&ch);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = match sock.read(&mut buf).await {
+                        Ok(n) if n > 0 => n,
+                        _ => return,
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let (code, body) = if first_line.starts_with("GET /api/health") {
+                        if hm.load(Ordering::SeqCst) == 0 {
+                            (
+                                "200 OK",
+                                r#"{"status":"ok","service":"STORM MINERVA","version":"1.1.33"}"#,
+                            )
+                        } else {
+                            ("503 Service Unavailable", r#"{"error":"busy"}"#)
+                        }
+                    } else if first_line.starts_with("GET /api/torrent/status") {
+                        sh.fetch_add(1, Ordering::SeqCst);
+                        (
+                            "200 OK",
+                            r#"{"connected":true,"clientType":"storm_torrent"}"#,
+                        )
+                    } else if first_line.starts_with("GET /api/auth-tokens") {
+                        ("200 OK", r#"{"csrfToken":"tok"}"#)
+                    } else if first_line.starts_with("POST /api/config") {
+                        ch.fetch_add(1, Ordering::SeqCst);
+                        ("200 OK", r#"{"ok":true}"#)
+                    } else {
+                        ("404 Not Found", r#"{}"#)
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let settings = AppSettings {
+            download_dir: temp_root.to_string_lossy().to_string(),
+            enable_dht: false,
+            enable_upnp: false,
+            enable_lsd: false,
+            listen_port: 0,
+            web_enabled: false,
+            minerva_url: format!("http://{addr}"),
+            minerva_auto_sync: true,
+            ..Default::default()
+        };
+        let engine = TorrentEngine::new(settings, EngineMetaStore::default())
+            .await
+            .unwrap();
+
+        // 1. First background check calls /api/torrent/status and connects.
+        let s1 = engine.check_minerva_status_inner(false).await;
+        assert!(s1.connected);
+        assert_eq!(status_hits.load(Ordering::SeqCst), 1);
+
+        // 2. With fresh inbound /api/v2/ polling, background keepalive skips /api/torrent/status!
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        engine.record_web_api_activity(lo, "v2_version", None, None);
+        engine.record_web_api_activity(lo, "v2_torrents", None, None);
+        let s2 = engine.check_minerva_status_inner(false).await;
+        assert!(s2.connected);
+        assert_eq!(status_hits.load(Ordering::SeqCst), 1);
+
+        // 3. Auto-sync must skip POST /api/config while inbound poll is active.
+        let _ = engine.check_and_auto_sync_minerva().await;
+        assert_eq!(config_hits.load(Ordering::SeqCst), 0);
+
+        // 4. Two transient 503 blips hold connected=true; third drops to false.
+        health_mode.store(1, Ordering::SeqCst);
+        let h1 = engine.check_minerva_status_inner(false).await;
+        assert!(h1.connected, "blip 1 must hold connected");
+        let h2 = engine.check_minerva_status_inner(false).await;
+        assert!(h2.connected, "blip 2 must hold connected");
+        let h3 = engine.check_minerva_status_inner(false).await;
+        assert!(!h3.connected, "blip 3 must drop connected");
+        assert_eq!(h3.error_code, "http_error");
+
+        // 5. Manual check fails immediately without masking.
+        health_mode.store(0, Ordering::SeqCst);
+        let rec = engine.check_minerva_status_inner(true).await;
+        assert!(rec.connected);
+        health_mode.store(1, Ordering::SeqCst);
+        let man_fail = engine.check_minerva_status_inner(true).await;
+        assert!(!man_fail.connected);
+
+        srv.abort();
     }
 
     fn bencode_str(s: &[u8]) -> Vec<u8> {

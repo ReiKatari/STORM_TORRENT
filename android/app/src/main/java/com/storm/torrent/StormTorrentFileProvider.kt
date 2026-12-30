@@ -78,7 +78,7 @@ class StormTorrentFileProvider : ContentProvider() {
                     if (fc.startsWith(rc + File.separator) && flat.exists() && flat.isFile) {
                         return flat
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
             }
             return null
         }

@@ -958,6 +958,7 @@ body.theme-day .sidebar {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 16px 22px 22px 20px;
   display: flex;
   flex-direction: column;
@@ -1534,6 +1535,7 @@ body.theme-day .speed-limit-pill.active {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-anchor: none;
 }
 
 .torrent-card {
@@ -1791,6 +1793,8 @@ body.theme-day .torrent-progress-track {
   border: 1px solid var(--border);
   background: var(--surface-solid);
   overflow-x: auto;
+  overflow-y: auto;
+  overflow-anchor: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 22px rgba(0, 0, 0, 0.16);
 }
 
@@ -1801,11 +1805,20 @@ body.theme-day .torrent-progress-track {
   font-variant-numeric: tabular-nums;
 }
 
+.torrent-table tbody {
+  overflow-anchor: none;
+}
+
+.torrent-table thead {
+  background: var(--surface-solid);
+}
+
 .torrent-table thead th {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   background: var(--surface-solid);
+  background-clip: padding-box;
   border-bottom: 1px solid var(--border-strong);
   border-right: 1px solid rgba(var(--accent-rgb), 0.16);
   padding: 10px 12px;
@@ -1819,7 +1832,7 @@ body.theme-day .torrent-progress-track {
   white-space: nowrap;
   cursor: pointer;
   outline: none;
-  box-shadow: none;
+  box-shadow: 0 1px 0 var(--border-strong);
 }
 
 .torrent-table thead th:last-child,
@@ -1862,7 +1875,9 @@ body.density-spacious .torrent-table tbody tr:not(.virtual-spacer) {
   border: none;
   cursor: default;
   pointer-events: none;
-  contain: strict;
+  overflow-anchor: none;
+  transition: none !important;
+  animation: none !important;
 }
 
 .torrent-table tbody tr.virtual-spacer td {
@@ -1870,13 +1885,26 @@ body.density-spacious .torrent-table tbody tr:not(.virtual-spacer) {
   border: none !important;
   line-height: 0;
   font-size: 0;
+  transition: none !important;
+  animation: none !important;
+}
+
+.torrent-table tbody tr.virtual-spacer td .virtual-spacer-inner {
+  display: block;
+  width: 1px;
+  pointer-events: none;
+  transition: none !important;
+  animation: none !important;
 }
 
 .virtual-card-spacer {
   flex: 0 0 auto;
   width: 100%;
   pointer-events: none;
-  contain: strict;
+  contain: layout style;
+  overflow-anchor: none;
+  transition: none !important;
+  animation: none !important;
 }
 
 .torrent-table tbody tr:hover {
@@ -11837,6 +11865,14 @@ table:not(.hv-plain) th.num,
   border-right: 1px solid var(--table-border);
 }
 
+.torrent-table thead,
+.torrent-table thead tr,
+.torrent-table thead th,
+table.torrent-table:not(.hv-plain) thead th {
+  background: var(--surface-solid) !important;
+  opacity: 1 !important;
+}
+
 table:not(.hv-plain) th:last-child,
 .sub-table th:last-child {
   border-right: none;
@@ -12394,6 +12430,18 @@ body.reduced-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+body.reduced-motion .virtual-card-spacer,
+body.reduced-motion .virtual-spacer,
+body.reduced-motion .virtual-spacer td,
+body.reduced-motion .virtual-spacer-inner,
+.virtual-card-spacer,
+.virtual-spacer,
+.virtual-spacer td,
+.virtual-spacer-inner {
+  transition: none !important;
+  transition-duration: 0s !important;
+  animation: none !important;
 }
 
 /* =========================================================================

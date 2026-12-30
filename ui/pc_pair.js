@@ -47,7 +47,7 @@
       try {
         window.ipc.postMessage(JSON.stringify({ cmd, payload }));
         return true;
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }
     return false;
   }
@@ -61,7 +61,7 @@
         showToast("success", tr("toast_saved", "Copied"));
         return;
       }
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
     const ta = document.createElement("textarea");
     ta.value = val;
     ta.style.position = "fixed";
@@ -71,7 +71,7 @@
     try {
       document.execCommand("copy");
       showToast("success", tr("toast_saved", "Copied"));
-    } catch (_) {}
+    } catch (err) { console.debug("[STORM]", err); }
     ta.remove();
   }
 
@@ -245,7 +245,7 @@
           const data = await res.json();
           applyPairInfo(data);
         }
-      } catch (_) {}
+      } catch (err) { console.debug("[STORM]", err); }
     }, waitMs);
   }
 
