@@ -51,6 +51,10 @@ fn default_layout_view() -> String {
     "flagship".to_string()
 }
 
+fn default_glass_blur() -> u8 {
+    18
+}
+
 fn default_torrent_management_mode() -> String {
     "manual".to_string()
 }
@@ -448,7 +452,7 @@ pub struct AppSettings {
     pub skipped_update_version: Option<String>,
     #[serde(default = "default_true")]
     pub ecosystem_profile_sync: bool,
-    // STORM HYPERION 2026 (3.0.0, Law 76) appearance & architecture controls
+    // STORM MONOLITH (4.0.0, Law 79) appearance & material controls
     #[serde(default = "default_nav_structure")]
     pub nav_structure: String,
     #[serde(default = "default_icon_pack")]
@@ -459,6 +463,12 @@ pub struct AppSettings {
     pub icon_only_nav: bool,
     #[serde(default)]
     pub reduced_motion: bool,
+    #[serde(default = "default_glass_blur")]
+    pub glass_blur: u8,
+    #[serde(default = "default_true")]
+    pub glass_enabled: bool,
+    #[serde(default = "default_true")]
+    pub dot_grid_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -485,6 +495,12 @@ pub struct EcosystemProfile {
     pub layout_view: Option<String>,
     #[serde(default)]
     pub icon_only_nav: Option<bool>,
+    #[serde(default)]
+    pub glass_blur: Option<u8>,
+    #[serde(default)]
+    pub glass_enabled: Option<bool>,
+    #[serde(default)]
+    pub dot_grid_enabled: Option<bool>,
     #[serde(default)]
     pub change_source: Option<String>,
     #[serde(default)]
@@ -790,6 +806,9 @@ impl Default for AppSettings {
             layout_view: default_layout_view(),
             icon_only_nav: false,
             reduced_motion: false,
+            glass_blur: default_glass_blur(),
+            glass_enabled: true,
+            dot_grid_enabled: true,
         }
     }
 }
@@ -808,6 +827,9 @@ impl AppSettings {
             || normalize_icon_pack(&self.icon_pack) != normalize_icon_pack(&other.icon_pack)
             || normalize_layout_view(&self.layout_view) != normalize_layout_view(&other.layout_view)
             || self.icon_only_nav != other.icon_only_nav
+            || self.glass_blur != other.glass_blur
+            || self.glass_enabled != other.glass_enabled
+            || self.dot_grid_enabled != other.dot_grid_enabled
     }
     /// Returns a clone with `web_password`, `web_pin`, and `proxy_password_enc` cleared for safe UI/API serialization.
     pub fn redacted_for_ui(&self) -> Self {
@@ -1767,6 +1789,18 @@ mod tests {
         assert_eq!(parsed.layout_view, "flagship");
         assert!(!parsed.icon_only_nav);
         assert!(!parsed.reduced_motion);
+        assert_eq!(parsed.glass_blur, 18);
+        assert!(parsed.glass_enabled);
+        assert!(parsed.dot_grid_enabled);
+        let mut altered = parsed.clone();
+        altered.glass_blur = 24;
+        assert!(altered.appearance_changed_vs(&parsed));
+        altered.glass_blur = 18;
+        altered.glass_enabled = false;
+        assert!(altered.appearance_changed_vs(&parsed));
+        altered.glass_enabled = true;
+        altered.dot_grid_enabled = false;
+        assert!(altered.appearance_changed_vs(&parsed));
         assert!(parsed.remember_last_save_path);
         assert!(parsed.last_save_path.is_empty());
         assert!(parsed.default_category.is_empty());

@@ -46,12 +46,12 @@ namespace StormTorrent.Installer
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
-            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 6);
 
             if (!_pressed)
             {
                 Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
-                using var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9);
+                using var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 6);
                 using var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(140, 0, 0, 0));
                 g.FillPath(shadowBrush, shadowPath);
             }
@@ -90,9 +90,14 @@ namespace StormTorrent.Installer
             {
                 g.FillPath(grad, path);
             }
-            using (var topPen = new Pen(borderCol, 1.2f))
+            using (var topPen = new Pen(borderCol, 1.1f))
             {
                 g.DrawPath(topPen, path);
+            }
+            // STORM MONOLITH top glass bevel highlight
+            using (var bevelPen = new Pen(Color.FromArgb(IsDayTheme ? 150 : 48, 255, 255, 255), 1f))
+            {
+                g.DrawLine(bevelPen, rect.X + 6, rect.Y + 1, rect.Right - 6, rect.Y + 1);
             }
 
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
@@ -327,10 +332,10 @@ namespace StormTorrent.Installer
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
-            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 6);
 
             Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
-            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9))
+            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 6))
             using (var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(120, 0, 0, 0)))
             {
                 g.FillPath(shadowBrush, shadowPath);
@@ -2417,6 +2422,17 @@ namespace StormTorrent.Installer
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                // STORM MONOLITH ambient radial accent tint + top glass rim
+                using (var glowPath = new GraphicsPath())
+                {
+                    glowPath.AddEllipse(-60, -70, 520, 210);
+                    using var pgb = new PathGradientBrush(glowPath)
+                    {
+                        CenterColor = Color.FromArgb(isDayTheme ? 24 : 38, currentAccent),
+                        SurroundColors = new[] { Color.Transparent }
+                    };
+                    e.Graphics.FillPath(pgb, glowPath);
+                }
                 if (_headerLogoBitmap != null)
                 {
                     e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(20, 18, 54, 54));
@@ -2545,6 +2561,21 @@ namespace StormTorrent.Installer
                 Location = new Point(22, 102),
                 Size = new Size(796, 408 + extraH),
                 BackColor = Color.FromArgb(13, 11, 24)
+            };
+            bodyPanel.Paint += (s, e) =>
+            {
+                // STORM MONOLITH 22x22 px optical dot-field
+                Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255);
+                using var dotBrush = new SolidBrush(dotCol);
+                int w = bodyPanel.ClientSize.Width;
+                int h = bodyPanel.ClientSize.Height;
+                for (int y = 11; y < h; y += 22)
+                {
+                    for (int x = 11; x < w; x += 22)
+                    {
+                        e.Graphics.FillRectangle(dotBrush, x, y, 2, 2);
+                    }
+                }
             };
 
             lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };

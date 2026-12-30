@@ -237,7 +237,7 @@ fn normalize_initial_snapshot(mut snap: FloatingWidgetSnapshot) -> FloatingWidge
         snap.ul_speed_text = "0 B/s".to_string();
     }
     if snap.theme.is_empty() {
-        snap.theme = "midnight".to_string();
+        snap.theme = "day".to_string();
     }
     if snap.accent.is_empty() {
         snap.accent = "#8B5CF6".to_string();
@@ -819,7 +819,7 @@ impl FloatingWidgetHandle {
         let initial_snapshot = FloatingWidgetSnapshot {
             dl_speed_text: "0 B/s".to_string(),
             ul_speed_text: "0 B/s".to_string(),
-            theme: "midnight".to_string(),
+            theme: "day".to_string(),
             accent: "#8B5CF6".to_string(),
             opacity: 92,
             lang: "ru".to_string(),

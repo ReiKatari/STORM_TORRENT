@@ -4,7 +4,7 @@
   --border: rgba(15, 23, 42, 0.18);
   --border-strong: rgba(var(--accent-rgb), 0.55);
 
-  /* STORM HYPERION 2026 Velvet & Thin 1px Facet Tokens */
+  /* STORM MONOLITH Material & Thin 1px Facet Tokens */
   --s-border: rgba(15, 23, 42, 0.16);
   --s-border-hi: rgba(15, 23, 42, 0.28);
   --s-hi: rgba(255, 255, 255, 0.72);
@@ -47,7 +47,7 @@
 }
 
 /* =========================================================================
-   STORM HYPERION 2026 (3.0.0) - 13 Canonical STORM Themes (Law 76 SSOT)
+   STORM MONOLITH (4.0.0) - 13 Canonical STORM Themes (Law 79 SSOT)
    Pure #000000 Light | Pure #ffffff Dark | Zero dim gray | Zero capsules
    ========================================================================= */
 body.theme-day {
@@ -3299,7 +3299,7 @@ html.is-android .resize-grip {
 }
 
 /* ============================================================================
-   STORM HYPER VELVET 2.0.0 - Mobile PWA Canonical Ecosystem Layer (Team 48)
+   STORM MONOLITH - Mobile PWA Canonical Ecosystem Layer (Team 48)
    VELVET NEUMORPH highlights + Thin 1px Faceted Bevels + Bold Field Labels
    + Harmonized #ffffff Jewel Buttons (WCAG AA >= 4.5:1) + Focus Accessibility
    ============================================================================ */
@@ -3734,7 +3734,7 @@ body.theme-day .tc-speeds {
 
 
 /* =========================================================================
-   STORM HYPERION 2026 (3.0.0) MOBILE PWA LAYER (DEF-009..DEF-012)
+   STORM MONOLITH MOBILE PWA LAYER (DEF-009..DEF-029)
    ========================================================================= */
 html, body, .mobile-shell, .main-content {
   max-width: 100vw;
@@ -3958,4 +3958,249 @@ body.reduced-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+
+/* STORM MONOLITH (4.0.0, Law 79 / G-STORM-MONOLITH / DEF-029) - Mobile Layer */
+
+/* =========================================================================
+   STORM MONOLITH (4.0.0, Law 79 / G-STORM-MONOLITH / DEF-029) - Mobile Layer
+   Frosted Obsidian & Crystal Porcelain Glass | 22x22 px Optical Dot-Field
+   Machined Hardware Controls | Zero Native White Sliders | Zero Overflow
+   ========================================================================= */
+:root {
+  --st-glass-blur: 18px;
+  --st-pane-bg: rgba(12, 16, 24, 0.80);
+  --st-module-bg: rgba(14, 18, 28, 0.74);
+  --st-module-elev: rgba(25, 32, 46, 0.82);
+  --st-chassis-grad:
+    radial-gradient(ellipse 85% 48% at 50% 0%, rgba(var(--accent-rgb), 0.08), transparent 65%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(255, 255, 255, 0.008) 22%, rgba(0, 0, 0, 0.20) 100%),
+    var(--st-module-bg);
+  --st-pane-grad:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.028) 0%, transparent 18%, rgba(0, 0, 0, 0.14) 100%),
+    var(--st-pane-bg);
+  --st-line: rgba(255, 255, 255, 0.08);
+  --st-line-hi: rgba(255, 255, 255, 0.14);
+  --st-rim-top: rgba(255, 255, 255, 0.10);
+  --st-rim-bottom: rgba(0, 0, 0, 0.45);
+  --st-well-bg: rgba(5, 7, 12, 0.86);
+  --st-well-border: rgba(255, 255, 255, 0.09);
+  --st-well-shadow: inset 0 8px 18px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --st-control-bg: rgba(21, 26, 37, 0.74);
+  --st-control-solid: #141925;
+  --st-seg-bg: rgba(8, 11, 18, 0.82);
+  --st-stage-dot: rgba(255, 255, 255, 0.048);
+  --st-shadow-module: 0 14px 32px -20px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) {
+  --st-pane-bg: rgba(255, 255, 255, 0.72);
+  --st-module-bg: rgba(255, 255, 255, 0.68);
+  --st-module-elev: rgba(241, 245, 251, 0.84);
+  --st-chassis-grad:
+    radial-gradient(ellipse 85% 48% at 50% 0%, rgba(var(--accent-rgb), 0.08), transparent 65%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.58) 100%),
+    var(--st-module-bg);
+  --st-pane-grad:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(255, 255, 255, 0.56) 100%),
+    var(--st-pane-bg);
+  --st-line: rgba(15, 23, 42, 0.12);
+  --st-line-hi: rgba(15, 23, 42, 0.20);
+  --st-rim-top: rgba(255, 255, 255, 0.94);
+  --st-rim-bottom: rgba(15, 23, 42, 0.10);
+  --st-well-bg: rgba(219, 231, 247, 0.76);
+  --st-well-border: rgba(15, 23, 42, 0.16);
+  --st-well-shadow: inset 0 4px 12px rgba(15, 23, 42, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  --st-control-bg: rgba(255, 255, 255, 0.80);
+  --st-control-solid: #ffffff;
+  --st-seg-bg: rgba(226, 234, 245, 0.76);
+  --st-stage-dot: rgba(15, 23, 42, 0.08);
+  --st-shadow-module: 0 10px 26px -18px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+/* 22x22 px Optical Dot-Field Backdrop */
+.mobile-shell {
+  background-color: var(--bg) !important;
+  background-image:
+    radial-gradient(ellipse 68% 42% at 24% 20%, rgba(var(--accent-rgb), 0.12), transparent 68%),
+    radial-gradient(ellipse 56% 38% at 84% 76%, rgba(56, 189, 248, 0.09), transparent 68%),
+    radial-gradient(var(--st-stage-dot) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 22px 22px !important;
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+body.theme-day .mobile-shell {
+  background-color: #eaf3fd !important;
+  background-image:
+    radial-gradient(ellipse 72% 48% at 18% 18%, rgba(186, 224, 255, 0.82), transparent 68%),
+    radial-gradient(ellipse 60% 48% at 86% 80%, rgba(165, 214, 255, 0.60), transparent 68%),
+    radial-gradient(rgba(30, 64, 175, 0.085) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 22px 22px !important;
+}
+body.st-no-dots .mobile-shell {
+  background-image:
+    radial-gradient(ellipse 68% 42% at 24% 20%, rgba(var(--accent-rgb), 0.10), transparent 68%) !important;
+  background-size: 100% 100% !important;
+}
+
+/* Real Frosted Glass Chrome & Cards (zero blur on dynamic scrolled rows) */
+:is(.top-header, .bottom-nav, .panel-card, .bottom-sheet, .pc-modal-card, .login-card) {
+  background: var(--st-chassis-grad) !important;
+  border-color: var(--st-line-hi) !important;
+  box-shadow: var(--st-shadow-module) !important;
+  backdrop-filter: blur(var(--st-glass-blur, 18px)) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(var(--st-glass-blur, 18px)) saturate(145%) !important;
+}
+body.st-no-glass {
+  --st-glass-blur: 0px;
+}
+body.st-no-glass :is(.top-header, .bottom-nav, .panel-card, .bottom-sheet, .pc-modal-card, .login-card) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--surface-solid) !important;
+}
+
+/* Machined Active Bottom Bar for Nav, Sheet Tabs & Login Mode Tabs */
+.bottom-nav .nav-btn,
+.sheet-tab,
+.mode-tab {
+  position: relative;
+}
+.bottom-nav .nav-btn.active::after,
+.sheet-tab.active::after,
+.mode-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.85);
+}
+
+/* Isolated Toggle & Slider Cards */
+.st-toggle-card,
+.st-slider-card {
+  border-radius: 6px;
+  border: 1px solid var(--st-line-hi);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.08) 100%), var(--st-control-bg);
+  box-shadow: inset 0 1px 0 var(--st-rim-top);
+}
+.st-slider-card {
+  padding: 10px 12px;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+.st-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.st-slider-val {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.st-range-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.st-range-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 5px;
+  pointer-events: none;
+}
+.st-range-ticks span {
+  width: 1px;
+  height: 4px;
+  background: var(--st-line-hi);
+}
+
+/* DEF-029 Machined Console Fader Slider (Zero Native White Sliders) */
+input[type="range"],
+input[type="range"].st-range {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 100% !important;
+  height: 6px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--st-well-border) !important;
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) var(--st-pct, var(--range-pct, 64%)), var(--st-well-bg) var(--st-pct, var(--range-pct, 64%)), var(--st-well-bg) 100%) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35) !important;
+  outline: none !important;
+  cursor: pointer;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(input[type="range"], input[type="range"].st-range) {
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) var(--st-pct, var(--range-pct, 64%)), rgba(203, 213, 225, 0.72) var(--st-pct, var(--range-pct, 64%)), rgba(203, 213, 225, 0.72) 100%) !important;
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
+}
+input[type="range"]::-webkit-slider-thumb,
+input[type="range"].st-range::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 16px !important;
+  height: 20px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--st-line-hi) !important;
+  background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+input[type="range"]::-moz-range-thumb,
+input[type="range"].st-range::-moz-range-thumb {
+  width: 16px !important;
+  height: 20px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--st-line-hi) !important;
+  background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Angular Hardware Toggle Switches (40x20px, 5px radius, :not(:checked) scoped!) */
+input[type="checkbox"].storm-switch,
+.storm-switch {
+  width: 40px !important;
+  height: 20px !important;
+  min-width: 40px !important;
+  min-height: 20px !important;
+  border-radius: 5px !important;
+  flex-shrink: 0;
+}
+input[type="checkbox"].storm-switch::after,
+.storm-switch::after {
+  width: 14px !important;
+  height: 14px !important;
+  top: 2px !important;
+  left: 2px !important;
+  border-radius: 3px !important;
+}
+input[type="checkbox"].storm-switch:checked::after,
+.storm-switch:checked::after {
+  transform: translateX(20px) !important;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(input[type="checkbox"].storm-switch, .storm-switch):not(:checked) {
+  background: rgba(203, 213, 225, 0.85) !important;
+  border-color: rgba(15, 23, 42, 0.24) !important;
+}
+input[type="checkbox"].storm-switch:checked,
+.storm-switch:checked {
+  background: linear-gradient(180deg, var(--s-btn-top), var(--s-btn-bot)) !important;
+  border-color: rgba(var(--accent-rgb), 0.88) !important;
+  box-shadow: 0 0 10px -2px rgba(var(--accent-rgb), 0.65) !important;
+}
+
+/* Layout View Modes on Mobile */
+body[data-layout-view="minimal"] {
+  --st-glass-blur: 6px;
+}
+body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .st-slider-card) {
+  border-radius: 3px !important;
 }

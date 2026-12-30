@@ -3285,6 +3285,10 @@
     const layoutView = normalizeLayoutView(settings.layout_view || "flagship");
     const iconOnly = !!settings.icon_only_nav;
     const reducedMotion = !!settings.reduced_motion;
+    const rawBlur = Number(settings.glass_blur);
+    const glassBlur = Math.max(0, Math.min(28, Number.isFinite(rawBlur) ? Math.round(rawBlur) : 18));
+    const glassEnabled = settings.glass_enabled !== false;
+    const dotGridEnabled = settings.dot_grid_enabled !== false;
     const compact = !!settings.compact_mode;
     const density = settings.ui_density || "comfortable";
     const dense = density === "compact";
@@ -3299,13 +3303,13 @@
     const rawLang = settings.language || "auto";
     const normLang = String(rawLang).trim().toLowerCase() === "auto" ? detectOsLangFromState() : normalizeLang(rawLang);
 
-    const appearanceKey = `${theme}|${navStruct}|${iconPack}|${layoutView}|${iconOnly ? 1 : 0}|${reducedMotion ? 1 : 0}|${compact ? 1 : 0}|${density}|${sbCollapsed ? 1 : 0}|${isMax ? 1 : 0}|${isMobDrawer ? 1 : 0}|${accent}|${activeFontId}|${rawScale}|${swVal}|${normLang}`;
+    const appearanceKey = `${theme}|${navStruct}|${iconPack}|${layoutView}|${iconOnly ? 1 : 0}|${reducedMotion ? 1 : 0}|${glassBlur}|${glassEnabled ? 1 : 0}|${dotGridEnabled ? 1 : 0}|${compact ? 1 : 0}|${density}|${sbCollapsed ? 1 : 0}|${isMax ? 1 : 0}|${isMobDrawer ? 1 : 0}|${accent}|${activeFontId}|${rawScale}|${swVal}|${normLang}`;
     if (appearanceKey === lastAppearanceKey) {
       return;
     }
     lastAppearanceKey = appearanceKey;
 
-    document.body.className = `${cssTheme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${reducedMotion ? " reduced-motion" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
+    document.body.className = `${cssTheme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${reducedMotion ? " reduced-motion" : ""}${!glassEnabled ? " st-no-glass" : ""}${!dotGridEnabled ? " st-no-dots" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
     document.body.setAttribute("data-struct", navStruct);
     document.body.setAttribute("data-icon-pack", iconPack);
     document.body.setAttribute("data-layout-view", layoutView);
@@ -3332,11 +3336,27 @@
     if (sbBtn) sbBtn.classList.toggle("active", sbCollapsed);
 
     const btnGrad = resolveAccentButtonGradient(accent);
+    const accentRgb = hexToRgbTuple(accent);
+    const lightMode = isLightTheme(theme);
     document.documentElement.style.setProperty("--accent", accent);
-    document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
+    document.documentElement.style.setProperty("--accent-rgb", accentRgb);
+    document.documentElement.style.setProperty("--t-accent", accent);
+    document.documentElement.style.setProperty("--t-accent-rgb", accentRgb);
     document.documentElement.style.setProperty("--accent-fg", "#ffffff");
     document.documentElement.style.setProperty("--s-btn-top", btnGrad.top);
     document.documentElement.style.setProperty("--s-btn-bot", btnGrad.bot);
+    document.documentElement.style.setProperty("--st-glass-blur", `${glassBlur}px`);
+    let metaScheme = document.querySelector('meta[name="color-scheme"]');
+    if (!metaScheme) {
+      metaScheme = document.createElement("meta");
+      metaScheme.name = "color-scheme";
+      document.head.appendChild(metaScheme);
+    }
+    metaScheme.content = lightMode ? "only light" : "only dark";
+    let metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      metaThemeColor.content = lightMode ? "#f8fafd" : "#0b0e14";
+    }
 
     const fontEntry = FONTS.find((f) => f.id === activeFontId) || FONTS[0];
     const resolvedFont = fontEntry ? (FONT_STACKS[fontEntry.id] || fontEntry.family) : '"Century Gothic", "Segoe UI", sans-serif';
@@ -3353,6 +3373,7 @@
     const scaleVal = rawScale === "auto" ? 1 : (parseInt(rawScale, 10) || 100) / 100;
     cachedUiScale = scaleVal;
     document.documentElement.style.setProperty("--ui-scale", String(scaleVal));
+    document.documentElement.style.setProperty("--storm-ui-scale", String(scaleVal));
     const nextGap = compact ? 6 : (dense ? 7 : 10);
     const nextCardLayoutKey = `${compact}|${density}|${scaleVal}|${activeFontId}|${layoutView}`;
     if (measuredCardGap !== nextGap || window.__stormLastCardLayoutKey !== nextCardLayoutKey) {
@@ -3733,6 +3754,10 @@
     applyAppearance(merged);
     if (patch && patch.language !== undefined && patch.language !== prevLang) {
       translateStaticUi(true);
+      const sm = document.getElementById("settingsModal");
+      if (sm && !sm.classList.contains("hidden")) {
+        renderSettingsModal();
+      }
     }
     sendIpc("update_settings", merged);
     renderAll();
@@ -3797,7 +3822,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
 
@@ -3908,6 +3933,7 @@
 
     document.getElementById("chartDlLive").textContent = formatSpeed(dl);
     document.getElementById("chartUlLive").textContent = formatSpeed(ul);
+    updateSpeedLedMeter(dl, ul);
 
     const cDl = document.getElementById("compactDlSpeed");
     const cUl = document.getElementById("compactUlSpeed");
@@ -5980,7 +6006,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6211,7 +6237,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6233,14 +6259,14 @@
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><strong class="about-sys-val">Windows x64</strong></div>
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><strong class="about-sys-val">Rust + librqbit</strong></div>
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><strong class="about-sys-val">${escapeHtml(modeLabel)}</strong></div>
-        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><strong class="about-sys-val">DPAPI + .bak</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(trEx("about_design_system", "Дизайн-система"))}</span><strong class="about-sys-val">STORM MONOLITH</strong></div>
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_torrents_count"))}</span><strong class="about-sys-val tabular">${torrentsCount}</strong></div>`;
     }
   }
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.0.9").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.1.0").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
 
@@ -6282,7 +6308,21 @@
     const setEcoEl = document.getElementById("setEcosystemSync");
     if (setEcoEl) setEcoEl.checked = s.ecosystem_profile_sync !== false;
 
-    // 13 Canonical STORM HYPERION 2026 Themes (equal-column grid)
+    const rawGb = Number(s.glass_blur);
+    const gbVal = Math.max(0, Math.min(28, Number.isFinite(rawGb) ? Math.round(rawGb) : 18));
+    const gbRange = document.getElementById("setGlassBlur");
+    if (gbRange) {
+      gbRange.value = String(gbVal);
+      syncRangeFill(gbRange);
+    }
+    const gbLbl = document.getElementById("lblGlassBlurVal");
+    if (gbLbl) gbLbl.textContent = `${gbVal} px`;
+    const glassSw = document.getElementById("setGlassEnabled");
+    if (glassSw) glassSw.checked = s.glass_enabled !== false;
+    const dotSw = document.getElementById("setDotGridEnabled");
+    if (dotSw) dotSw.checked = s.dot_grid_enabled !== false;
+
+    // 13 Canonical STORM MONOLITH Themes (equal-column grid)
     const curTheme = normalizeThemeId(s.theme || "day");
     const tcEl = document.getElementById("themeChips");
     tcEl.innerHTML = THEMES.map((t) => {
@@ -8770,6 +8810,24 @@
     const pctStr = `${pct.toFixed(2)}%`;
     el.style.setProperty("--range-pct", pctStr);
     el.style.setProperty("--slider-pct", pctStr);
+    el.style.setProperty("--st-pct", pctStr);
+  }
+
+  let lastSpeedLedLit = -1;
+  function updateSpeedLedMeter(dlBps, upBps) {
+    const meter = document.getElementById("speedLedMeter");
+    if (!meter) return;
+    const total = Math.max(0, Number(dlBps || 0) + Number(upBps || 0));
+    const maxLog = Math.log10(1 + (100 * 1024 * 1024) / 65536);
+    const ratio = total <= 0 ? 0 : Math.max(0, Math.min(1, Math.log10(1 + total / 65536) / maxLog));
+    const lit = total <= 0 ? 0 : Math.max(1, Math.min(12, Math.round(ratio * 12)));
+    if (lit === lastSpeedLedLit) return;
+    lastSpeedLedLit = lit;
+    meter.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+    const segs = meter.querySelectorAll(".st-meter-seg");
+    segs.forEach((seg, idx) => {
+      seg.classList.toggle("is-on", idx < lit);
+    });
   }
 
   function syncAllRangeFills(root) {
@@ -8890,7 +8948,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.0.9").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.1.0").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -12478,6 +12536,27 @@
   if (iconOnlySw) iconOnlySw.addEventListener("change", (e) => updateSettingsPatch({ icon_only_nav: e.target.checked }));
   const redMotSw = document.getElementById("setReducedMotion");
   if (redMotSw) redMotSw.addEventListener("change", (e) => updateSettingsPatch({ reduced_motion: e.target.checked }));
+  const glassBlurEl = document.getElementById("setGlassBlur");
+  if (glassBlurEl) {
+    glassBlurEl.addEventListener("input", (e) => {
+      syncRangeFill(e.target);
+      const val = Math.max(0, Math.min(28, Number.isFinite(Number(e.target.value)) ? Math.round(Number(e.target.value)) : 18));
+      document.documentElement.style.setProperty("--st-glass-blur", `${val}px`);
+      const lbl = document.getElementById("lblGlassBlurVal");
+      if (lbl) lbl.textContent = `${val} px`;
+    });
+    glassBlurEl.addEventListener("change", (e) => {
+      const val = Math.max(0, Math.min(28, Number.isFinite(Number(e.target.value)) ? Math.round(Number(e.target.value)) : 18));
+      document.documentElement.style.setProperty("--st-glass-blur", `${val}px`);
+      const lbl = document.getElementById("lblGlassBlurVal");
+      if (lbl) lbl.textContent = `${val} px`;
+      updateSettingsPatch({ glass_blur: val });
+    });
+  }
+  const glassEnSw = document.getElementById("setGlassEnabled");
+  if (glassEnSw) glassEnSw.addEventListener("change", (e) => updateSettingsPatch({ glass_enabled: e.target.checked }));
+  const dotGridSw = document.getElementById("setDotGridEnabled");
+  if (dotGridSw) dotGridSw.addEventListener("change", (e) => updateSettingsPatch({ dot_grid_enabled: e.target.checked }));
 
   document.getElementById("btnBrowseDownloadDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_download_dir" }));
   document.getElementById("btnBrowseWatchDir").addEventListener("click", () => sendIpc("browse_folder", { target: "set_watch_dir" }));
@@ -12987,7 +13066,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.0.9").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.1.0").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -13903,7 +13982,7 @@
     }, delayMs);
   });
 
-  // STORM HYPER VELVET 2.0.0: Modal Focus Trap, Keyboard List Navigation & Radial Energy Ripple
+  // STORM MONOLITH: Modal Focus Trap, Keyboard List Navigation & Radial Energy Ripple
   document.addEventListener("keydown", (e) => {
     if (e.key === "Tab") {
       const topModal = getTopmostVisibleModal();
@@ -13963,5 +14042,13 @@
     btn.appendChild(rip);
     setTimeout(() => rip.remove(), 460);
   }, { passive: true });
+
+  window.StormMonolith = {
+    DESIGN_SYSTEM_NAME: "STORM MONOLITH",
+    DESIGN_SYSTEM_VERSION: "4.0.0",
+    preset: "STORM MONOLITH",
+    bindStylizedRange: syncRangeFill,
+    updateLevelMeter: updateSpeedLedMeter
+  };
 
 })();

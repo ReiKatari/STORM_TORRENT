@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#8B5CF6" />
+  <meta name="color-scheme" content="only light" />
+  <meta name="theme-color" content="#f8fafd" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>STORM TORRENT</title>
@@ -14,7 +15,7 @@
   <link rel="stylesheet" href="/fonts.css" />
   <link rel="stylesheet" href="/mobile.css" />
 </head>
-<body class="theme-day" data-icon-pack="studio_3d" data-layout-view="flagship">
+<body class="theme-day" data-icon-pack="studio_3d" data-layout-view="flagship" data-design-system="STORM MONOLITH">
   <canvas id="storm-canvas" aria-hidden="true"></canvas>
   <div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
 
@@ -24,7 +25,7 @@
       <div class="login-brand">
         <img src="/icon.png" alt="STORM TORRENT" class="login-icon" />
         <div>
-          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.0.9</span></div>
+          <div class="login-title">STORM TORRENT <span class="login-ver" id="login-version">3.1.0</span></div>
           <div class="login-subtitle" data-m="login_subtitle">Remote Control Access</div>
         </div>
       </div>
@@ -332,7 +333,28 @@
             <div id="mob-layout-view-grid" class="hyp-mob-grid hyp-mob-grid-2"></div>
           </div>
 
-          <label class="toggle-row hyp-switch-card" for="set-mob-reduced-motion">
+          <div class="st-slider-card" id="mobGlassBlurCard">
+            <div class="st-slider-head">
+              <label for="set-mob-glass-blur" data-i18n="setting_glass_blur">Frosted Glass Blur</label>
+              <span class="st-slider-val tabular" id="lbl-mob-glass-blur">18 px</span>
+            </div>
+            <div class="st-range-wrap">
+              <input id="set-mob-glass-blur" type="range" class="st-range" min="0" max="28" step="1" value="18" />
+              <div class="st-range-ticks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            </div>
+          </div>
+
+          <label class="toggle-row hyp-switch-card st-toggle-card" for="set-mob-glass-enabled">
+            <span data-i18n="setting_glass_enabled">Frosted Monolith Glass</span>
+            <input id="set-mob-glass-enabled" type="checkbox" class="storm-switch" checked />
+          </label>
+
+          <label class="toggle-row hyp-switch-card st-toggle-card" for="set-mob-dot-grid">
+            <span data-i18n="setting_dot_grid">Optical Dot Grid</span>
+            <input id="set-mob-dot-grid" type="checkbox" class="storm-switch" checked />
+          </label>
+
+          <label class="toggle-row hyp-switch-card st-toggle-card" for="set-mob-reduced-motion">
             <span data-i18n="setting_reduced_motion">Reduced Motion</span>
             <input id="set-mob-reduced-motion" type="checkbox" class="storm-switch" />
           </label>
@@ -383,7 +405,7 @@
             <img src="/icon.png" alt="STORM TORRENT" class="mobile-about-icon" width="48" height="48" />
             <div>
               <div class="mobile-about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="mobile-about-ver" id="settings-version">3.0.9</div>
+              <div class="mobile-about-ver" id="settings-version">3.1.0</div>
             </div>
           </div>
           <p class="mobile-about-desc" data-i18n="about_desc">Ultra-light, fast BitTorrent client for Windows and Android powered by Rust and librqbit.</p>

@@ -464,6 +464,24 @@
     return ["day", "dream", "elements", "city"].includes(normalizeMobileTheme(raw));
   }
 
+  function syncMobRangeFill(el) {
+    if (!el || el.type !== "range") return;
+    const min = el.min !== "" ? Number(el.min) : 0;
+    const max = el.max !== "" ? Number(el.max) : 100;
+    const val = el.value !== "" ? Number(el.value) : min;
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    const pctStr = `${pct.toFixed(2)}%`;
+    el.style.setProperty("--range-pct", pctStr);
+    el.style.setProperty("--st-pct", pctStr);
+  }
+
+  window.StormMonolith = {
+    DESIGN_SYSTEM_NAME: "STORM MONOLITH",
+    DESIGN_SYSTEM_VERSION: "4.0.0",
+    preset: "STORM MONOLITH",
+    bindStylizedRange: syncMobRangeFill
+  };
+
   function applyThemeAndAccent(theme, accent, fontId, extraSettings) {
     const body = document.body;
     const t = normalizeMobileTheme(theme || "day");
@@ -475,20 +493,36 @@
       ? s.layout_view
       : "flagship";
     const reducedMotion = Boolean(s.reduced_motion);
-    body.className = `${mobileThemeCssClass(t)}${reducedMotion ? " reduced-motion" : ""}`;
+    const rawGb = Number(s.glass_blur);
+    const glassBlur = Math.max(0, Math.min(28, Number.isFinite(rawGb) ? Math.round(rawGb) : 18));
+    const glassEnabled = s.glass_enabled !== false;
+    const dotGridEnabled = s.dot_grid_enabled !== false;
+    body.className = `${mobileThemeCssClass(t)}${reducedMotion ? " reduced-motion" : ""}${!glassEnabled ? " st-no-glass" : ""}${!dotGridEnabled ? " st-no-dots" : ""}`;
     body.setAttribute("data-theme-id", t);
     body.setAttribute("data-icon-pack", iconPack);
     body.setAttribute("data-layout-view", layoutView);
 
     const acc = accent || "#8B5CF6";
+    const accRgb = hexToRgb(acc);
+    const isLight = isLightMobileTheme(t);
     const btnGrad = resolveAccentButtonGradient(acc);
     document.documentElement.style.setProperty("--accent", acc);
-    document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
+    document.documentElement.style.setProperty("--accent-rgb", accRgb);
+    document.documentElement.style.setProperty("--t-accent", acc);
+    document.documentElement.style.setProperty("--t-accent-rgb", accRgb);
     document.documentElement.style.setProperty("--accent-fg", "#ffffff");
     document.documentElement.style.setProperty("--s-btn-top", btnGrad.top);
     document.documentElement.style.setProperty("--s-btn-bot", btnGrad.bot);
+    document.documentElement.style.setProperty("--st-glass-blur", `${glassBlur}px`);
+    let metaScheme = document.querySelector('meta[name="color-scheme"]');
+    if (!metaScheme) {
+      metaScheme = document.createElement("meta");
+      metaScheme.name = "color-scheme";
+      document.head.appendChild(metaScheme);
+    }
+    metaScheme.setAttribute("content", isLight ? "only light" : "only dark");
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", acc);
+    if (metaTheme) metaTheme.setAttribute("content", isLight ? "#f8fafd" : "#0b0e14");
 
     if (fontId) applyFont(fontId);
 
@@ -1557,8 +1591,15 @@
       const accentChanged = !prevSettings || prevSettings.accent !== data.settings.accent;
       const fontChanged = !prevSettings || prevSettings.font !== data.settings.font;
       const langChanged = !prevSettings || prevSettings.language !== data.settings.language;
+      const monolithChanged = !prevSettings
+        || prevSettings.icon_pack !== data.settings.icon_pack
+        || prevSettings.layout_view !== data.settings.layout_view
+        || prevSettings.reduced_motion !== data.settings.reduced_motion
+        || prevSettings.glass_blur !== data.settings.glass_blur
+        || prevSettings.glass_enabled !== data.settings.glass_enabled
+        || prevSettings.dot_grid_enabled !== data.settings.dot_grid_enabled;
 
-      if (themeChanged || accentChanged || fontChanged) {
+      if (themeChanged || accentChanged || fontChanged || monolithChanged) {
         applyThemeAndAccent(data.settings.theme, data.settings.accent, data.settings.font, data.settings);
       }
       if (langChanged) {
@@ -2560,6 +2601,20 @@
       ).join("");
     }
 
+    const rawGb = Number(state.appState?.settings?.glass_blur);
+    const gbVal = Math.max(0, Math.min(28, Number.isFinite(rawGb) ? Math.round(rawGb) : 18));
+    const gbRange = $("set-mob-glass-blur");
+    if (gbRange) {
+      gbRange.value = String(gbVal);
+      syncMobRangeFill(gbRange);
+    }
+    const gbLbl = $("lbl-mob-glass-blur");
+    if (gbLbl) gbLbl.textContent = `${gbVal} px`;
+    const gSw = $("set-mob-glass-enabled");
+    if (gSw) gSw.checked = state.appState?.settings?.glass_enabled !== false;
+    const dSw = $("set-mob-dot-grid");
+    if (dSw) dSw.checked = state.appState?.settings?.dot_grid_enabled !== false;
+
     const rmSw = $("set-mob-reduced-motion");
     if (rmSw) rmSw.checked = Boolean(state.appState?.settings?.reduced_motion || document.body.classList.contains("reduced-motion"));
 
@@ -2872,6 +2927,34 @@
       document.body.setAttribute("data-layout-view", layout_view);
       renderSettingsPickers();
       saveSettingsPatch({ layout_view });
+    });
+
+    $("set-mob-glass-blur")?.addEventListener("input", (e) => {
+      syncMobRangeFill(e.target);
+      const glass_blur = Math.max(0, Math.min(28, Number.isFinite(Number(e.target.value)) ? Math.round(Number(e.target.value)) : 18));
+      document.documentElement.style.setProperty("--st-glass-blur", `${glass_blur}px`);
+      const lbl = $("lbl-mob-glass-blur");
+      if (lbl) lbl.textContent = `${glass_blur} px`;
+    });
+    $("set-mob-glass-blur")?.addEventListener("change", (e) => {
+      const glass_blur = Math.max(0, Math.min(28, Number.isFinite(Number(e.target.value)) ? Math.round(Number(e.target.value)) : 18));
+      if (state.appState?.settings) state.appState.settings.glass_blur = glass_blur;
+      document.documentElement.style.setProperty("--st-glass-blur", `${glass_blur}px`);
+      const lbl = $("lbl-mob-glass-blur");
+      if (lbl) lbl.textContent = `${glass_blur} px`;
+      saveSettingsPatch({ glass_blur });
+    });
+    $("set-mob-glass-enabled")?.addEventListener("change", (e) => {
+      const glass_enabled = Boolean(e.target.checked);
+      if (state.appState?.settings) state.appState.settings.glass_enabled = glass_enabled;
+      document.body.classList.toggle("st-no-glass", !glass_enabled);
+      saveSettingsPatch({ glass_enabled });
+    });
+    $("set-mob-dot-grid")?.addEventListener("change", (e) => {
+      const dot_grid_enabled = Boolean(e.target.checked);
+      if (state.appState?.settings) state.appState.settings.dot_grid_enabled = dot_grid_enabled;
+      document.body.classList.toggle("st-no-dots", !dot_grid_enabled);
+      saveSettingsPatch({ dot_grid_enabled });
     });
 
     $("set-mob-reduced-motion")?.addEventListener("change", (e) => {

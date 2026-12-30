@@ -437,6 +437,26 @@ pub fn save_ecosystem_profile_to(path: &Path, settings: &AppSettings) -> Result<
         serde_json::json!(settings.icon_only_nav),
     );
     obj.insert(
+        "glass_blur".to_string(),
+        serde_json::json!(settings.glass_blur.min(28)),
+    );
+    obj.insert(
+        "glass_enabled".to_string(),
+        serde_json::json!(settings.glass_enabled),
+    );
+    obj.insert(
+        "dot_grid_enabled".to_string(),
+        serde_json::json!(settings.dot_grid_enabled),
+    );
+    obj.insert(
+        "design_system".to_string(),
+        serde_json::json!("STORM MONOLITH"),
+    );
+    obj.insert(
+        "design_system_version".to_string(),
+        serde_json::json!("4.0.0"),
+    );
+    obj.insert(
         "change_source".to_string(),
         serde_json::json!("user_appearance"),
     );
@@ -531,6 +551,25 @@ pub fn apply_ecosystem_profile_to_settings(settings: &mut AppSettings, prof: &Ec
     if let Some(io) = prof.icon_only_nav {
         if settings.icon_only_nav != io {
             settings.icon_only_nav = io;
+            changed = true;
+        }
+    }
+    if let Some(gb) = prof.glass_blur {
+        let clamped = gb.min(28);
+        if settings.glass_blur != clamped {
+            settings.glass_blur = clamped;
+            changed = true;
+        }
+    }
+    if let Some(ge) = prof.glass_enabled {
+        if settings.glass_enabled != ge {
+            settings.glass_enabled = ge;
+            changed = true;
+        }
+    }
+    if let Some(dg) = prof.dot_grid_enabled {
+        if settings.dot_grid_enabled != dg {
+            settings.dot_grid_enabled = dg;
             changed = true;
         }
     }
@@ -654,6 +693,10 @@ fn migrate_loaded_settings(parsed: &mut AppSettings) -> bool {
     }
     if parsed.sidebar_width < 224 || parsed.sidebar_width > 560 {
         parsed.sidebar_width = 268;
+        changed = true;
+    }
+    if parsed.glass_blur > 28 {
+        parsed.glass_blur = 28;
         changed = true;
     }
     changed
@@ -2226,6 +2269,9 @@ mod tests {
         src.layout_view = "compact".to_string();
         src.icon_only_nav = true;
         src.reduced_motion = true;
+        src.glass_blur = 24;
+        src.glass_enabled = false;
+        src.dot_grid_enabled = false;
 
         save_ecosystem_profile_to(&prof_path, &src).expect("save ecosystem profile");
         let loaded = load_ecosystem_profile_from(&prof_path).expect("load ecosystem profile");
@@ -2245,6 +2291,14 @@ mod tests {
         assert_eq!(dst.layout_view, "compact");
         assert!(dst.icon_only_nav);
         assert!(dst.reduced_motion);
+        assert_eq!(dst.glass_blur, 24);
+        assert!(!dst.glass_enabled);
+        assert!(!dst.dot_grid_enabled);
+
+        let raw_mono: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&prof_path).unwrap()).unwrap();
+        assert_eq!(raw_mono["design_system"], "STORM MONOLITH");
+        assert_eq!(raw_mono["design_system_version"], "4.0.0");
 
         // DEF-013: Unstamped / background profile MUST be ignored
         let mut unstamped = loaded.clone();
@@ -2276,7 +2330,18 @@ mod tests {
     }
 
     #[test]
-    fn portable_marker_and_hyperion_theme_normalizer_work() {
+    fn monolith_material_settings_clamp_and_migrate() {
+        let mut s = AppSettings {
+            glass_blur: 99,
+            ..Default::default()
+        };
+        assert!(migrate_loaded_settings(&mut s));
+        assert_eq!(s.glass_blur, 28);
+        assert!(!migrate_loaded_settings(&mut s));
+    }
+
+    #[test]
+    fn portable_marker_and_monolith_theme_normalizer_work() {
         let dir = TempTestDir::new("portable_marker");
         let fake_exe = dir.path.join("STORM TORRENT.exe");
         fs::write(&fake_exe, b"stub").unwrap();

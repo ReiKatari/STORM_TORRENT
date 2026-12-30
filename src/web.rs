@@ -3342,6 +3342,7 @@ async fn storm_settings(
     new_settings.nav_structure = crate::models::normalize_nav_structure(&new_settings.nav_structure);
     new_settings.icon_pack = crate::models::normalize_icon_pack(&new_settings.icon_pack);
     new_settings.layout_view = crate::models::normalize_layout_view(&new_settings.layout_view);
+    new_settings.glass_blur = new_settings.glass_blur.min(28);
 
     let (cur_snapshot, prev_port, prev_lan, prev_enabled) = {
         let cur = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());

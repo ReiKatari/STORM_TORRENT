@@ -3855,6 +3855,7 @@ impl TorrentEngine {
         new_settings.nav_structure = crate::models::normalize_nav_structure(&new_settings.nav_structure);
         new_settings.icon_pack = crate::models::normalize_icon_pack(&new_settings.icon_pack);
         new_settings.layout_view = crate::models::normalize_layout_view(&new_settings.layout_view);
+        new_settings.glass_blur = new_settings.glass_blur.min(28);
         new_settings.sidebar_width = new_settings.sidebar_width.clamp(224, 560);
         if new_settings.listen_port == 0 {
             new_settings.listen_port = 51413;
