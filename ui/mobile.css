@@ -4176,15 +4176,27 @@ input[type="checkbox"].storm-switch,
 }
 input[type="checkbox"].storm-switch::after,
 .storm-switch::after {
+  box-sizing: border-box !important;
   width: 14px !important;
   height: 14px !important;
-  top: 2px !important;
+  top: 50% !important;
   left: 2px !important;
+  transform: translateY(-50%) !important;
   border-radius: 3px !important;
 }
 input[type="checkbox"].storm-switch:checked::after,
 .storm-switch:checked::after {
-  transform: translateX(20px) !important;
+  transform: translate(20px, -50%) !important;
+}
+html[dir="rtl"] input[type="checkbox"].storm-switch::after,
+html[dir="rtl"] .storm-switch::after {
+  left: auto !important;
+  right: 2px !important;
+  transform: translateY(-50%) !important;
+}
+html[dir="rtl"] input[type="checkbox"].storm-switch:checked::after,
+html[dir="rtl"] .storm-switch:checked::after {
+  transform: translate(-20px, -50%) !important;
 }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(input[type="checkbox"].storm-switch, .storm-switch):not(:checked) {
   background: rgba(203, 213, 225, 0.85) !important;

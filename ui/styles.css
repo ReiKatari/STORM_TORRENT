@@ -13565,10 +13565,12 @@ input[type="checkbox"].storm-switch {
 .storm-switch::after,
 input[type="checkbox"].hv-switch-input::after,
 input[type="checkbox"].storm-switch::after {
-  top: 2px !important;
+  box-sizing: border-box !important;
+  top: 50% !important;
   left: 2px !important;
   width: 14px !important;
   height: 14px !important;
+  transform: translateY(-50%) !important;
   border-radius: 3px !important;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: linear-gradient(180deg, #4b5563 0%, #1f2937 100%) !important;
@@ -13586,10 +13588,24 @@ input[type="checkbox"].storm-switch:checked {
 .storm-switch:checked::after,
 input[type="checkbox"].hv-switch-input:checked::after,
 input[type="checkbox"].storm-switch:checked::after {
-  transform: translateX(20px) !important;
+  transform: translate(20px, -50%) !important;
   border-color: rgba(255, 255, 255, 0.65);
   background: linear-gradient(180deg, #ffffff 0%, #dbeafe 100%) !important;
   box-shadow: 0 0 10px rgba(255, 255, 255, 0.72), 0 2px 4px rgba(0, 0, 0, 0.35) !important;
+}
+html[dir="rtl"] .hv-switch::after,
+html[dir="rtl"] .storm-switch::after,
+html[dir="rtl"] input[type="checkbox"].hv-switch-input::after,
+html[dir="rtl"] input[type="checkbox"].storm-switch::after {
+  left: auto !important;
+  right: 2px !important;
+  transform: translateY(-50%) !important;
+}
+html[dir="rtl"] .hv-switch.on::after,
+html[dir="rtl"] .storm-switch:checked::after,
+html[dir="rtl"] input[type="checkbox"].hv-switch-input:checked::after,
+html[dir="rtl"] input[type="checkbox"].storm-switch:checked::after {
+  transform: translate(-20px, -50%) !important;
 }
 
 /* Isolated Toggle Card (DEF-012 + MONOLITH sheen) */
@@ -13598,6 +13614,11 @@ input[type="checkbox"].storm-switch:checked::after {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.10) 100%), var(--st-control-bg);
   border: 1px solid var(--st-line-hi);
   box-shadow: inset 0 1px 0 var(--st-rim-top);
+}
+.st-toggle-card > .storm-switch,
+.hyp-switch-card > .storm-switch {
+  align-self: center;
+  margin: 0 !important;
 }
 .st-toggle-card:hover,
 .hyp-switch-card:hover {
