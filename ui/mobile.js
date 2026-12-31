@@ -38,10 +38,10 @@
       if (!k) return;
       const oldSvg = btn.querySelector("svg");
       const wrap = document.createElement("span");
-      setSafeHtml(wrap, renderPrismIcon(k, 20, pk));
+      setSafeHtml(wrap, renderPrismIcon(k, 22, pk));
       if (oldSvg && wrap.firstChild) oldSvg.replaceWith(wrap.firstChild);
     });
-    const pairMap = [["btn-mode-phone", "remote", 16], ["btn-mode-pc", "cpu", 16], ["btn-alt-speed", "sparkles", 18]];
+    const pairMap = [["btn-mode-phone", "remote", 18], ["btn-mode-pc", "cpu", 18], ["btn-alt-speed", "sparkles", 20]];
     pairMap.forEach(([id, key, sz]) => {
       const btn = $(id);
       if (!btn) return;
@@ -2817,7 +2817,7 @@
     if (pGrid) {
       const packs = APPROVED_ICON_PACKS;
       setSafeHtml(pGrid, packs.map((pk) =>
-        `<button type="button" class="hyp-opt-btn storm-ico-tile${pk.id === activePack ? " active" : ""}" data-mob-pack="${escapeHtml(pk.id)}">${renderPrismIcon("torrent", 18, pk.id)}<span>${escapeHtml(tr(pk.key, pk.id))}</span></button>`
+        `<button type="button" class="hyp-opt-btn storm-ico-tile${pk.id === activePack ? " active" : ""}" data-mob-pack="${escapeHtml(pk.id)}">${renderPrismIcon("torrent", 22, pk.id)}<span>${escapeHtml(tr(pk.key, pk.id))}</span></button>`
       ).join(""));
       if (window.StormUniformIconGrid && typeof window.StormUniformIconGrid.sync === "function") {
         window.StormUniformIconGrid.sync(pGrid, { tileSelector: ".storm-ico-tile", labelSelector: "span" });

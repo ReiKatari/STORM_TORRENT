@@ -1627,7 +1627,7 @@ const StormPrismIcons = (function () {
     const pk = normalizePackId(packId);
     const k = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === key; }) ? key : "home";
     const uid = nextUid(pk);
-    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:inline-block" aria-hidden="true">${buildVolumetric(k, uid, pk)}</svg>`;
+    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" shape-rendering="geometricPrecision" style="flex-shrink:0;display:inline-block" aria-hidden="true">${buildVolumetric(k, uid, pk)}</svg>`;
   }
 
   function getProgramIconKey(appName) {

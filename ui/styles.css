@@ -538,7 +538,7 @@ body.theme-day .titlebar {
 
 .tb-icon-btn {
   width: 32px;
-  height: 28px;
+  height: 30px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -550,9 +550,14 @@ body.theme-day .titlebar {
   transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease;
 }
 
-.tb-icon-btn svg {
+.tb-icon-btn svg:not([data-storm-icon]) {
   width: 15px;
   height: 15px;
+}
+
+.tb-icon-btn svg[data-storm-icon] {
+  width: 20px;
+  height: 20px;
 }
 
 .tb-icon-btn:hover {
@@ -669,18 +674,20 @@ body.theme-day .sidebar {
 }
 
 .brand-logo-wrap {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  overflow: hidden;
-  box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.25);
+  width: 46px;
+  height: 46px;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
   flex-shrink: 0;
 }
 
 .brand-logo {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  display: block;
 }
 
 .brand-title {
@@ -726,9 +733,15 @@ body.theme-day .sidebar {
   text-align: left;
 }
 
-.nav-pill svg {
+.nav-pill svg:not([data-storm-icon]) {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
+}
+
+.nav-pill svg[data-storm-icon] {
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 
@@ -10768,12 +10781,35 @@ html[dir="rtl"] .guide-card-num {
    (Laws 27, 51, 59, 60, 61, 65)
    ========================================================================== */
 
-.storm-ico {
+.storm-ico:not([data-storm-icon]) {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
   display: inline-block;
   vertical-align: middle;
+}
+
+.storm-ico[data-storm-icon] {
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+  shape-rendering: geometricPrecision;
+}
+
+#btnCmdPalette svg[data-storm-icon] {
+  width: 18px;
+  height: 18px;
+}
+
+#iconPackGrid .storm-ico-tile {
+  min-height: 40px;
+  padding: 6px 10px;
+  gap: 9px;
+}
+
+#iconPackGrid .storm-ico-tile svg[data-storm-icon] {
+  width: 24px;
+  height: 24px;
 }
 
 .modal-title-ico {
@@ -12777,14 +12813,8 @@ body[data-icon-only="1"] .hyp-horiz-nav .nav-pill {
 /* =========================================================================
    5 ICON PACKS + 4 LAYOUT VIEWS + REDUCED MOTION
    ========================================================================= */
-body[data-icon-pack="prism_crystal_3d"] .storm-ico { filter: drop-shadow(0 1px 1.5px rgba(56, 189, 248, 0.28)); }
-body[data-icon-pack="isometric_diorama_3d"] .storm-ico { filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.32)); }
-body[data-icon-pack="candy_lacquer_studio"] .storm-ico { filter: saturate(1.22) contrast(1.06); }
-body[data-icon-pack="stained_glass_facets"] .storm-ico { filter: contrast(1.12) saturate(1.18); }
-body[data-icon-pack="cyber_hologram_tube"] .storm-ico { filter: saturate(1.38) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.50)); }
-body[data-icon-pack="tactile_clay_soft3d"] .storm-ico { filter: brightness(1.04) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.22)); }
-body[data-icon-pack="horology_microgear"] .storm-ico { filter: contrast(1.10) drop-shadow(0 1px 1.5px rgba(251, 191, 36, 0.26)); }
-body[data-icon-pack="obsidian_plasma_core"] .storm-ico { filter: contrast(1.14) saturate(1.25) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.42)); }
+/* Volumetric SVG packs render crisp native vector geometry without rasterizing filter halos */
+body[data-icon-pack] .storm-ico[data-storm-icon] { filter: none; }
 
 body[data-layout-view="compact"] .main-scroll {
   padding: 10px 12px 12px;

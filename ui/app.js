@@ -29,14 +29,14 @@
   function applyDesktopPrismIcons(packId) {
     const pk = normalizeIconPack(packId || document.body.getAttribute("data-icon-pack"));
     const btnMap = [
-      ["btnToggleSidebar", "layers", 18],
-      ["btnCmdPalette", "search", 16],
-      ["btnTitleAltSpeed", "sparkles", 18],
-      ["btnCompact", "launcher", 18],
-      ["btnToggleMiniWidget", "remote", 18],
-      ["btnOpenGuide", "reader", 18],
-      ["btnSettings", "settings", 18],
-      ["btnUpdatePill", "cloud", 14]
+      ["btnToggleSidebar", "layers", 20],
+      ["btnCmdPalette", "search", 18],
+      ["btnTitleAltSpeed", "sparkles", 20],
+      ["btnCompact", "launcher", 20],
+      ["btnToggleMiniWidget", "remote", 20],
+      ["btnOpenGuide", "reader", 20],
+      ["btnSettings", "settings", 20],
+      ["btnUpdatePill", "cloud", 16]
     ];
     btnMap.forEach(([id, key, sz]) => {
       const btn = document.getElementById(id);
@@ -59,7 +59,7 @@
       const key = filterMap[btn.getAttribute("data-filter")] || "folder";
       const oldSvg = btn.querySelector("svg");
       const w = document.createElement("span");
-      setSafeHtml(w, renderPrismIcon(key, 17, pk));
+      setSafeHtml(w, renderPrismIcon(key, 20, pk));
       if (oldSvg && w.firstChild) oldSvg.replaceWith(w.firstChild);
     });
   }
@@ -169,7 +169,7 @@
       { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
       { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
       { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
-      { label: "About STORM TORRENT 3.2.0", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "About STORM TORRENT 3.2.1", cat: "Nav", run: () => openSettingsModal("about") },
       { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
     ];
     THEMES.forEach((th) => {
@@ -4022,7 +4022,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
@@ -6239,7 +6239,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6470,7 +6470,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6500,7 +6500,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
@@ -6663,7 +6663,7 @@
     if (ipEl) {
       setSafeHtml(ipEl, ICON_PACKS.map((pk) => {
         const act = curPack === pk.id;
-        return `<button class="hyp-opt-btn storm-ico-tile ${act ? "active" : ""}" data-set-icon-pack="${escapeHtml(pk.id)}" type="button">${renderPrismIcon("torrent", 20, pk.id)}<span>${escapeHtml(trEx(pk.key, pk.id))}</span></button>`;
+        return `<button class="hyp-opt-btn storm-ico-tile ${act ? "active" : ""}" data-set-icon-pack="${escapeHtml(pk.id)}" type="button">${renderPrismIcon("torrent", 24, pk.id)}<span>${escapeHtml(trEx(pk.key, pk.id))}</span></button>`;
       }).join(""));
       if (window.StormUniformIconGrid && typeof window.StormUniformIconGrid.sync === "function") {
         window.StormUniformIconGrid.sync(ipEl, { tileSelector: ".storm-ico-tile", labelSelector: "span" });
@@ -9276,7 +9276,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.2.0").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.1").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -13417,7 +13417,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.0").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.1").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -14796,6 +14796,6 @@
   applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
   syncDesktopLangFlag();
   syncLiveDualStatus(true);
-  renderAboutPrismExtras("3.2.0");
+  renderAboutPrismExtras("3.2.1");
 
 })();
