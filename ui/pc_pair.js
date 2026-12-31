@@ -52,9 +52,16 @@
     return false;
   }
 
-  async function copyText(text) {
+  async function copyText(text, isSecret) {
     const val = String(text || "").trim();
     if (!val || val === "------") return;
+    if (isSecret && window.STORM_PRISM && window.STORM_PRISM.ClipboardGuard && typeof window.STORM_PRISM.ClipboardGuard.copySecret === "function") {
+      try {
+        await window.STORM_PRISM.ClipboardGuard.copySecret(val, 30000);
+        showToast("success", tr("toast_saved", "Copied"));
+        return;
+      } catch (err) { console.debug("[STORM:clipGuard]", err); }
+    }
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
         await navigator.clipboard.writeText(val);
@@ -132,7 +139,11 @@
   function renderTailscaleUrls(urls) {
     const box = document.getElementById("pcTailscaleUrls");
     if (!box) return;
-    box.innerHTML = "";
+    if (window.STORM_PRISM && window.STORM_PRISM.SafeHtml && typeof window.STORM_PRISM.SafeHtml.setSafeHtml === "function") {
+      window.STORM_PRISM.SafeHtml.setSafeHtml(box, "");
+    } else {
+      box.replaceChildren();
+    }
     const list = Array.isArray(urls) ? urls.filter(Boolean) : [];
     if (list.length === 0) {
       const span = document.createElement("span");
@@ -151,8 +162,8 @@
       btn.style.cursor = "pointer";
       btn.style.fontFamily = "var(--mono-family)";
       btn.textContent = fullUrl;
-      btn.title = tr("qr_copy_url", "Copy");
-      btn.addEventListener("click", () => copyText(fullUrl));
+      btn.setAttribute("data-storm-tip", tr("qr_copy_url", "Copy"));
+      btn.addEventListener("click", () => copyText(fullUrl, false));
       box.appendChild(btn);
     }
   }
@@ -295,26 +306,69 @@
     document.getElementById("btnGeneratePairCode")?.addEventListener("click", generatePairCode);
     document.getElementById("btnCopyPairCode")?.addEventListener("click", () => {
       const code = document.getElementById("pcPairCodeValue")?.value || state.pairCode;
-      copyText(code);
+      copyText(code, true);
     });
     document.getElementById("btnRevokePairDevices")?.addEventListener("click", revokePairDevices);
 
-    document.getElementById("btnSettings")?.addEventListener("click", () => {
-      setTimeout(refreshPairInfo, 120);
-    });
-    document.querySelector('[data-stab="stabMobile"]')?.addEventListener("click", () => {
-      setTimeout(refreshPairInfo, 80);
-    });
-
-    state.pollTimer = setInterval(() => {
+    function isPairPanelActive() {
+      if (document.hidden) return false;
       const stab = document.getElementById("stabMobile");
       const modal = document.getElementById("settingsModal");
-      if (stab && stab.classList.contains("active") && modal && !modal.classList.contains("hidden")) {
-        refreshPairInfo();
-      }
-    }, 15000);
+      return Boolean(stab && stab.classList.contains("active") && modal && !modal.classList.contains("hidden"));
+    }
 
-    setTimeout(refreshPairInfo, 400);
+    function stopPoll() {
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+      }
+    }
+
+    function syncPoll() {
+      if (isPairPanelActive()) {
+        if (!state.pollTimer) {
+          state.pollTimer = setInterval(() => {
+            if (!isPairPanelActive()) {
+              stopPoll();
+              return;
+            }
+            refreshPairInfo();
+          }, 15000);
+        }
+      } else {
+        stopPoll();
+      }
+    }
+
+    document.getElementById("btnSettings")?.addEventListener("click", () => {
+      setTimeout(() => { refreshPairInfo(); syncPoll(); }, 120);
+    });
+    document.querySelector('[data-stab="stabMobile"]')?.addEventListener("click", () => {
+      setTimeout(() => { refreshPairInfo(); syncPoll(); }, 80);
+    });
+    document.querySelectorAll('[data-close-modal="settingsModal"]').forEach((btn) => {
+      btn.addEventListener("click", () => setTimeout(syncPoll, 80));
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopPoll();
+      } else if (isPairPanelActive()) {
+        refreshPairInfo();
+        syncPoll();
+      }
+    });
+    const settingsModalEl = document.getElementById("settingsModal");
+    if (settingsModalEl && typeof MutationObserver !== "undefined") {
+      const mo = new MutationObserver(() => syncPoll());
+      mo.observe(settingsModalEl, { attributes: true, attributeFilter: ["class"] });
+    }
+    const stabMobileEl = document.getElementById("stabMobile");
+    if (stabMobileEl && typeof MutationObserver !== "undefined") {
+      const mo2 = new MutationObserver(() => syncPoll());
+      mo2.observe(stabMobileEl, { attributes: true, attributeFilter: ["class"] });
+    }
+
+    setTimeout(() => { refreshPairInfo(); syncPoll(); }, 400);
   }
 
   if (document.readyState === "loading") {

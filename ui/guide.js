@@ -113,7 +113,7 @@
         {
           n: 1, x: 50, y: 34, bx: 12, by: 20, bw: 76, bh: 30,
           tKey: "guide_s1_t", tFallback: "Themes, Accents, Fonts and 16 Languages",
-          dKey: "guide_s1_d", dFallback: "Personalize 9 themes, 13 accent colors, 11 UI fonts, scaling, and full RTL/LTR localization."
+          dKey: "guide_s1_d", dFallback: "Personalize 13 themes, 13 accent colors, 11 UI fonts, scaling, and full RTL/LTR localization."
         },
         {
           n: 2, x: 36, y: 16, bx: 24, by: 12, bw: 26, bh: 7,
@@ -150,7 +150,7 @@
       const activePin = ch.pins[this.pinIdx] || ch.pins[0];
       const isRtl = document.documentElement.dir === "rtl";
 
-      root.innerHTML = `<div class="guide-shell">
+      const html = `<div class="guide-shell">
         <div class="page-head">
           <div>
             <p class="page-sub">${esc(t("guide_sub", "Interactive visual overview of every STORM TORRENT workspace, filter, and tool."))}</p>
@@ -196,6 +196,11 @@
           </div>
         </div>
       </div>`;
+      if (window.STORM_PRISM && window.STORM_PRISM.SafeHtml && typeof window.STORM_PRISM.SafeHtml.setSafeHtml === "function") {
+        window.STORM_PRISM.SafeHtml.setSafeHtml(root, html);
+      } else {
+        root.textContent = t("guide_sub", "Guide");
+      }
 
       const imgEl = root.querySelector("#guideShotImg");
       const fbEl = root.querySelector("#guideShotFallback");

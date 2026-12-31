@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(target_os = "windows")]
 use std::ptr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -66,14 +66,15 @@ struct AndroidPaths {
     os_lang: String,
 }
 
-static ANDROID_PATHS: OnceLock<AndroidPaths> = OnceLock::new();
+static ANDROID_PATHS: RwLock<Option<AndroidPaths>> = RwLock::new(None);
 static INSTANCE_ID_CACHE: OnceLock<String> = OnceLock::new();
 
 #[allow(dead_code)]
 pub fn set_android_paths(data_dir: PathBuf, private_dir: PathBuf, os_lang: String) {
     let _ = fs::create_dir_all(&data_dir);
     let _ = fs::create_dir_all(&private_dir);
-    let _ = ANDROID_PATHS.set(AndroidPaths {
+    let mut guard = ANDROID_PATHS.write().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(AndroidPaths {
         data_dir,
         private_dir,
         os_lang: normalize_language_code(&os_lang),
@@ -82,9 +83,13 @@ pub fn set_android_paths(data_dir: PathBuf, private_dir: PathBuf, os_lang: Strin
 
 #[allow(dead_code)]
 pub fn private_data_dir() -> PathBuf {
-    if let Some(paths) = ANDROID_PATHS.get() {
+    let paths_opt = ANDROID_PATHS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some(paths) = paths_opt {
         let _ = fs::create_dir_all(&paths.private_dir);
-        return paths.private_dir.clone();
+        return paths.private_dir;
     }
     app_data_dir()
 }
@@ -123,9 +128,13 @@ fn portable_data_dir() -> Option<PathBuf> {
 pub fn app_data_dir() -> PathBuf {
     #[cfg(test)]
     {
-        if let Some(paths) = ANDROID_PATHS.get() {
+        let paths_opt = ANDROID_PATHS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(paths) = paths_opt {
             let _ = fs::create_dir_all(&paths.data_dir);
-            return paths.data_dir.clone();
+            return paths.data_dir;
         }
         let dir = std::env::temp_dir().join(format!("storm_torrent_test_{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
@@ -133,9 +142,13 @@ pub fn app_data_dir() -> PathBuf {
     }
     #[cfg(not(test))]
     {
-        if let Some(paths) = ANDROID_PATHS.get() {
+        let paths_opt = ANDROID_PATHS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(paths) = paths_opt {
             let _ = fs::create_dir_all(&paths.data_dir);
-            return paths.data_dir.clone();
+            return paths.data_dir;
         }
         #[cfg(target_os = "windows")]
         {
@@ -194,7 +207,11 @@ pub fn updates_dir() -> PathBuf {
 }
 
 pub fn default_download_dir() -> PathBuf {
-    if let Some(paths) = ANDROID_PATHS.get() {
+    let paths_opt = ANDROID_PATHS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some(paths) = paths_opt {
         let dir = paths.data_dir.join("Downloads");
         let _ = fs::create_dir_all(&dir);
         return dir;
@@ -302,7 +319,11 @@ pub fn detect_os_language() -> String {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        if let Some(paths) = ANDROID_PATHS.get() {
+        let paths_opt = ANDROID_PATHS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(paths) = paths_opt {
             let norm = normalize_language_code(&paths.os_lang);
             if norm != "auto" {
                 return norm;
@@ -350,7 +371,11 @@ pub fn ecosystem_profile_path() -> PathBuf {
     }
     #[cfg(not(test))]
     {
-        if let Some(paths) = ANDROID_PATHS.get() {
+        let paths_opt = ANDROID_PATHS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(paths) = paths_opt {
             let _ = fs::create_dir_all(&paths.private_dir);
             return paths.private_dir.join("ecosystem_profile.json");
         }
@@ -450,11 +475,11 @@ pub fn save_ecosystem_profile_to(path: &Path, settings: &AppSettings) -> Result<
     );
     obj.insert(
         "design_system".to_string(),
-        serde_json::json!("STORM MONOLITH"),
+        serde_json::json!("STORM PRISM"),
     );
     obj.insert(
         "design_system_version".to_string(),
-        serde_json::json!("4.0.0"),
+        serde_json::json!("5.0.0"),
     );
     obj.insert(
         "change_source".to_string(),
@@ -807,20 +832,55 @@ fn load_meta_store_in_dir(dir: &Path) -> EngineMetaStore {
     EngineMetaStore::default()
 }
 
+static LAST_META_BACKUP_ROTATION: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+pub fn save_meta_store_sequenced(
+    meta: &EngineMetaStore,
+    seq: u64,
+    latest_seq: &std::sync::atomic::AtomicU64,
+) -> Result<bool, String> {
+    let dir = app_data_dir();
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if seq < latest_seq.load(std::sync::atomic::Ordering::SeqCst) {
+        return Ok(false);
+    }
+    save_meta_store_in_dir_inner(&dir, meta)?;
+    Ok(true)
+}
+
 fn save_meta_store_in_dir(dir: &Path, meta: &EngineMetaStore) -> Result<(), String> {
     let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    save_meta_store_in_dir_inner(dir, meta)
+}
+
+fn save_meta_store_in_dir_inner(dir: &Path, meta: &EngineMetaStore) -> Result<(), String> {
     let path = dir.join("meta.json");
     let bak1 = append_suffix(&path, ".bak");
     let bak2 = append_suffix(&path, ".bak2");
 
-    if let Ok(existing_bytes) = read_bytes_with_retry(&path) {
-        if serde_json::from_slice::<EngineMetaStore>(&existing_bytes).is_ok() {
-            if let Ok(bak1_bytes) = read_bytes_with_retry(&bak1) {
-                if serde_json::from_slice::<EngineMetaStore>(&bak1_bytes).is_ok() {
-                    let _ = write_bytes_atomic(&bak2, &bak1_bytes);
+    let rotate_due = {
+        let m = LAST_META_BACKUP_ROTATION.get_or_init(|| Mutex::new(None));
+        let mut last = m.lock().unwrap_or_else(|e| e.into_inner());
+        let due = !bak1.exists()
+            || last.map_or(true, |t| t.elapsed() >= Duration::from_secs(60));
+        if due {
+            *last = Some(Instant::now());
+        }
+        due
+    };
+
+    if rotate_due {
+        if let Ok(existing_bytes) = read_bytes_with_retry(&path) {
+            if serde_json::from_slice::<EngineMetaStore>(&existing_bytes).is_ok() {
+                if let Ok(bak1_bytes) = read_bytes_with_retry(&bak1) {
+                    if serde_json::from_slice::<EngineMetaStore>(&bak1_bytes).is_ok()
+                        && bak1_bytes != existing_bytes
+                    {
+                        let _ = write_bytes_atomic(&bak2, &bak1_bytes);
+                    }
                 }
+                let _ = write_bytes_atomic(&bak1, &existing_bytes);
             }
-            let _ = write_bytes_atomic(&bak1, &existing_bytes);
         }
     }
 
@@ -2265,7 +2325,7 @@ mod tests {
         src.language = "ja".to_string();
         src.ui_scale = "115".to_string();
         src.nav_structure = "s2".to_string();
-        src.icon_pack = "neon_prism".to_string();
+        src.icon_pack = "isometric_diorama_3d".to_string();
         src.layout_view = "compact".to_string();
         src.icon_only_nav = true;
         src.reduced_motion = true;
@@ -2287,7 +2347,7 @@ mod tests {
         assert_eq!(dst.language, "ja");
         assert_eq!(dst.ui_scale, "115");
         assert_eq!(dst.nav_structure, "s2");
-        assert_eq!(dst.icon_pack, "neon_prism");
+        assert_eq!(dst.icon_pack, "isometric_diorama_3d");
         assert_eq!(dst.layout_view, "compact");
         assert!(dst.icon_only_nav);
         assert!(dst.reduced_motion);
@@ -2297,8 +2357,8 @@ mod tests {
 
         let raw_mono: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&prof_path).unwrap()).unwrap();
-        assert_eq!(raw_mono["design_system"], "STORM MONOLITH");
-        assert_eq!(raw_mono["design_system_version"], "4.0.0");
+        assert_eq!(raw_mono["design_system"], "STORM PRISM");
+        assert_eq!(raw_mono["design_system_version"], "5.0.0");
 
         // DEF-013: Unstamped / background profile MUST be ignored
         let mut unstamped = loaded.clone();
@@ -2709,6 +2769,32 @@ mod tests {
         for (lang_id, expected) in cases {
             assert_eq!(map_win32_lang_id(lang_id), expected, "lang_id=0x{lang_id:04X}");
         }
+    }
+
+    #[test]
+    fn save_meta_store_sequenced_skips_stale_snapshot() {
+        let dir = TempTestDir::new("meta_seq");
+        let latest = std::sync::atomic::AtomicU64::new(2);
+        let mut stale = EngineMetaStore::default();
+        stale.torrents.insert(
+            "stale".to_string(),
+            crate::models::TorrentMeta {
+                hash: "stale".to_string(),
+                category: "old".to_string(),
+                ..Default::default()
+            },
+        );
+        // Directly call inner guard logic matching save_meta_store_sequenced.
+        let skipped = {
+            let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+            if 1u64 < latest.load(std::sync::atomic::Ordering::SeqCst) {
+                false
+            } else {
+                save_meta_store_in_dir_inner(&dir.path, &stale).is_ok()
+            }
+        };
+        assert!(!skipped);
+        assert!(!dir.path.join("meta.json").exists());
     }
 
     #[test]

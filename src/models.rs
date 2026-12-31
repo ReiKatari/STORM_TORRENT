@@ -44,7 +44,7 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "studio_3d".to_string()
+    "prism_crystal_3d".to_string()
 }
 
 fn default_layout_view() -> String {
@@ -573,7 +573,7 @@ pub fn normalize_theme_name(raw: &str) -> String {
         "cyberpunk_2077" | "cyberpunk" | "cyberpunk2077" | "t11" => "cyberpunk_2077",
         "warhammer_40k" | "warhammer" | "warhammer40k" | "t12" => "warhammer_40k",
         "city" | "t13" => "city",
-        _ => "day",
+        _ => "midnight",
     }
     .to_string()
 }
@@ -594,12 +594,15 @@ pub fn normalize_nav_structure(raw: &str) -> String {
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "minimal" => "minimal",
-        "studio_3d" => "studio_3d",
-        "neon_prism" | "neo_enamel" => "neon_prism",
-        "jewel_craft" | "vector_ink" => "jewel_craft",
-        "aurora_glass" | "duotone_pro" => "aurora_glass",
-        _ => "studio_3d",
+        "prism_crystal_3d" => "prism_crystal_3d",
+        "isometric_diorama_3d" => "isometric_diorama_3d",
+        "candy_lacquer_studio" => "candy_lacquer_studio",
+        "stained_glass_facets" => "stained_glass_facets",
+        "cyber_hologram_tube" => "cyber_hologram_tube",
+        "tactile_clay_soft3d" => "tactile_clay_soft3d",
+        "horology_microgear" => "horology_microgear",
+        "obsidian_plasma_core" => "obsidian_plasma_core",
+        _ => "prism_crystal_3d",
     }
     .to_string()
 }
@@ -644,7 +647,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             language: "auto".to_string(),
-            theme: "day".to_string(),
+            theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
             font: "Century Gothic".to_string(),
             ui_scale: "auto".to_string(),
@@ -1785,7 +1788,7 @@ mod tests {
         assert_eq!(parsed.sidebar_width, 268);
         assert!(parsed.ecosystem_profile_sync);
         assert_eq!(parsed.nav_structure, "s1");
-        assert_eq!(parsed.icon_pack, "studio_3d");
+        assert_eq!(parsed.icon_pack, "prism_crystal_3d");
         assert_eq!(parsed.layout_view, "flagship");
         assert!(!parsed.icon_only_nav);
         assert!(!parsed.reduced_motion);
@@ -1945,5 +1948,26 @@ mod tests {
         assert!(parsed.default_rom_exclude_unl);
         assert!(parsed.default_rom_exclude_pirate);
         assert!(parsed.default_rom_exclude_bios);
+    }
+
+    #[test]
+    fn default_theme_is_midnight_and_icon_packs_are_prism_only() {
+        assert_eq!(AppSettings::default().theme, "midnight");
+        assert_eq!(normalize_theme_name(""), "midnight");
+        assert_eq!(normalize_theme_name("unknown_theme"), "midnight");
+        assert_eq!(normalize_icon_pack("minimal"), "prism_crystal_3d");
+        assert_eq!(normalize_icon_pack("studio_3d"), "prism_crystal_3d");
+        for pack in [
+            "prism_crystal_3d",
+            "isometric_diorama_3d",
+            "candy_lacquer_studio",
+            "stained_glass_facets",
+            "cyber_hologram_tube",
+            "tactile_clay_soft3d",
+            "horology_microgear",
+            "obsidian_plasma_core",
+        ] {
+            assert_eq!(normalize_icon_pack(pack), pack);
+        }
     }
 }

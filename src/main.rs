@@ -22,7 +22,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
@@ -39,6 +39,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+    COPYDATASTRUCT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{
@@ -53,18 +54,20 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, EnumChildWindows, EnumWindows,
-    GetClassNameW, GetClientRect, GetWindowLongPtrW, GetWindowLongW, GetWindowPlacement,
-    GetWindowRect, GetWindowTextW, IsIconic, IsWindow, IsZoomed, LoadCursorW, MessageBoxW,
-    RegisterClassExW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowLongW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, GWL_STYLE, GWLP_WNDPROC,
+    CallWindowProcW, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetClientRect, GetWindowLongPtrW,
+    GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, IsIconic, IsWindow,
+    IsZoomed, LoadCursorW, MessageBoxW, RegisterClassExW, RegisterWindowMessageW,
+    SendMessageTimeoutW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW,
+    SetWindowPlacement, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, GWL_STYLE, GWLP_WNDPROC,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, HWND_TOP, IDC_HAND, MB_ICONERROR, MB_OK, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPLACEMENT, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WS_VISIBLE,
+    HTTOPRIGHT, HWND_TOP, IDC_HAND, MB_ICONERROR, MB_OK, MSGFLT_ALLOW, SMTO_ABORTIFHUNG, SW_HIDE,
+    SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPLACEMENT, WM_COPYDATA,
+    WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SIZE,
+    WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_THICKFRAME, WS_VISIBLE,
 };
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{DragDropEvent, WebContext, WebView, WebViewBuilder};
@@ -87,7 +90,12 @@ const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_ONE_G_ONE_R_JS: &str = include_str!("../ui/one-g-one-r.js");
 const UI_UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
+const UI_STORM_PRISM_CSS: &str = include_str!("../ui/storm_prism.css");
+const UI_STORM_PRISM_RUNTIME_JS: &str = include_str!("../ui/storm_prism_runtime.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
+
+const STORM_COPYDATA_OPEN_ARG: usize = 0x5354_524D;
+const STORM_COPYDATA_MAX_BYTES: usize = 16 * 1024;
 
 mod embedded_guide {
     include!(concat!(env!("OUT_DIR"), "/embedded_guide.rs"));
@@ -133,6 +141,8 @@ struct SnapSubclassState {
     snap_overlay_hwnd: AtomicIsize,
     snap_hovered: AtomicBool,
     snap_pressed: AtomicBool,
+    is_fullscreen: AtomicBool,
+    taskbar_created_msg: u32,
 }
 
 static SNAP_SUBCLASS_STATE: OnceLock<SnapSubclassState> = OnceLock::new();
@@ -310,7 +320,7 @@ fn sync_snap_overlay_hwnd(root_hwnd: isize, rect: SnapMaxRect) {
             overlay = ptr::null_mut();
         }
 
-        if !rect.visible || rect.w <= 0 || rect.h <= 0 {
+        if sc.is_fullscreen.load(Ordering::Relaxed) || !rect.visible || rect.w <= 0 || rect.h <= 0 {
             if !overlay.is_null() {
                 ShowWindow(overlay, SW_HIDE);
             }
@@ -363,6 +373,9 @@ fn raise_snap_overlay_top() {
     let Some(sc) = SNAP_SUBCLASS_STATE.get() else {
         return;
     };
+    if sc.is_fullscreen.load(Ordering::Relaxed) {
+        return;
+    }
     let visible = sc
         .snap_rect
         .lock()
@@ -411,7 +424,39 @@ unsafe extern "system" fn storm_snap_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if let Some(sc) = SNAP_SUBCLASS_STATE.get() {
+        if sc.taskbar_created_msg != 0 && msg == sc.taskbar_created_msg {
+            let _ = sc.proxy.send_event(UserEvent::TaskbarCreated);
+        }
         match msg {
+            WM_COPYDATA => {
+                if lparam != 0 {
+                    let cds = &*(lparam as *const COPYDATASTRUCT);
+                    if cds.dwData == STORM_COPYDATA_OPEN_ARG {
+                        if cds.cbData == 0 {
+                            let _ = sc.proxy.send_event(UserEvent::ShowWindow);
+                            return 1;
+                        }
+                        let cb = cds.cbData as usize;
+                        if cb <= STORM_COPYDATA_MAX_BYTES && !cds.lpData.is_null() {
+                            let slice = std::slice::from_raw_parts(cds.lpData as *const u8, cb);
+                            if let Ok(text) = std::str::from_utf8(slice) {
+                                let trimmed = text.trim();
+                                if !trimmed.contains('\0') {
+                                    if trimmed.is_empty() {
+                                        let _ = sc.proxy.send_event(UserEvent::ShowWindow);
+                                    } else {
+                                        let _ = sc
+                                            .proxy
+                                            .send_event(UserEvent::ExternalArg(trimmed.to_string()));
+                                    }
+                                    return 1;
+                                }
+                            }
+                        }
+                        return 0;
+                    }
+                }
+            }
             WM_NCHITTEST => {
                 let pt = decode_lparam_screen_pt(lparam);
                 let mut rc = RECT {
@@ -539,6 +584,16 @@ fn install_win11_snap_support(hwnd: isize, proxy: EventLoopProxy<UserEvent>) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
+        let taskbar_created_msg = RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr());
+        let _ = ChangeWindowMessageFilterEx(win_hwnd, WM_COPYDATA, MSGFLT_ALLOW, ptr::null_mut());
+        if taskbar_created_msg != 0 {
+            let _ = ChangeWindowMessageFilterEx(
+                win_hwnd,
+                taskbar_created_msg,
+                MSGFLT_ALLOW,
+                ptr::null_mut(),
+            );
+        }
         let prev = GetWindowLongPtrW(win_hwnd, GWLP_WNDPROC);
         if prev != 0 && prev != (storm_snap_wnd_proc as *const () as usize as isize) {
             let _ = SNAP_SUBCLASS_STATE.set(SnapSubclassState {
@@ -548,6 +603,8 @@ fn install_win11_snap_support(hwnd: isize, proxy: EventLoopProxy<UserEvent>) {
                 snap_overlay_hwnd: AtomicIsize::new(0),
                 snap_hovered: AtomicBool::new(false),
                 snap_pressed: AtomicBool::new(false),
+                is_fullscreen: AtomicBool::new(false),
+                taskbar_created_msg,
             });
             let _ = SetWindowLongPtrW(
                 win_hwnd,
@@ -582,8 +639,8 @@ fn clamp_rect_to_work_area(
     (cx, cy, cw, ch)
 }
 
-/// Law 70 / DEF-016: resize `WRY_WEBVIEW` child HWND strictly to `GetClientRect(root)` and fire
-/// `WM_SIZE` so frameless WebView2 windows never leave a bottom white strip on startup/maximize/DPI.
+/// Law 70 / DEF-016 / DEF-019: resize `WRY_WEBVIEW` child HWND strictly to `GetClientRect(root)`
+/// via `SetWindowPos` without synchronous `SendMessageW(WM_SIZE)` to avoid cross-thread stalls.
 fn sync_webview_to_client_rect(hwnd: isize) {
     let root = hwnd as HWND;
     if root.is_null() {
@@ -621,8 +678,6 @@ fn sync_webview_to_client_rect(hwnd: isize) {
                         h,
                         SWP_NOZORDER | SWP_NOACTIVATE,
                     );
-                    let size_lp = ((w as u32 & 0xFFFF) | (((h as u32) & 0xFFFF) << 16)) as isize;
-                    SendMessageW(child, WM_SIZE, 0, size_lp);
                 }
             }
             1
@@ -769,6 +824,7 @@ pub(crate) enum UserEvent {
         total: u64,
         state: u8,
     },
+    TaskbarCreated,
     Tray(TrayAction),
     Widget(FloatingWidgetAction),
     ExternalArg(String),
@@ -872,8 +928,8 @@ fn is_auxiliary_storm_window_class(class_name: &str) -> bool {
     )
 }
 
-fn activate_existing_main_window() -> bool {
-    let mut activated = false;
+fn find_existing_main_window() -> Option<HWND> {
+    let mut found: HWND = ptr::null_mut();
     unsafe extern "system" fn enum_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
         // Do not skip hidden windows so a tray-minimized STORM TORRENT main window wakes cleanly (Law 68)
         let mut class_buf = [0u16; 128];
@@ -889,14 +945,8 @@ fn activate_existing_main_window() -> bool {
         if len > 0 {
             let title = String::from_utf16_lossy(&buf[..len as usize]);
             if is_main_storm_window_title(&title) {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                } else {
-                    ShowWindow(hwnd, SW_SHOW);
-                }
-                SetForegroundWindow(hwnd);
                 if lp != 0 {
-                    *(lp as *mut bool) = true;
+                    *(lp as *mut HWND) = hwnd;
                 }
                 return 0;
             }
@@ -904,77 +954,140 @@ fn activate_existing_main_window() -> bool {
         1
     }
     unsafe {
-        EnumWindows(Some(enum_proc), &mut activated as *mut bool as LPARAM);
+        EnumWindows(Some(enum_proc), &mut found as *mut HWND as LPARAM);
     }
-    activated
+    if found.is_null() {
+        None
+    } else {
+        Some(found)
+    }
+}
+
+fn activate_existing_main_window() -> bool {
+    let Some(hwnd) = find_existing_main_window() else {
+        return false;
+    };
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        SetForegroundWindow(hwnd);
+    }
+    true
+}
+
+fn try_send_copydata_to_existing(arg: &str) -> bool {
+    let Some(hwnd) = find_existing_main_window() else {
+        return false;
+    };
+    let bytes = arg.as_bytes();
+    if bytes.len() > STORM_COPYDATA_MAX_BYTES {
+        return false;
+    }
+    let cds = COPYDATASTRUCT {
+        dwData: STORM_COPYDATA_OPEN_ARG,
+        cbData: bytes.len() as u32,
+        lpData: if bytes.is_empty() {
+            ptr::null_mut()
+        } else {
+            bytes.as_ptr() as *mut std::ffi::c_void
+        },
+    };
+    let mut result: usize = 0;
+    let ok = unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            WM_COPYDATA,
+            0,
+            &cds as *const COPYDATASTRUCT as LPARAM,
+            SMTO_ABORTIFHUNG,
+            1500,
+            &mut result,
+        )
+    };
+    ok != 0 && result != 0
 }
 
 fn acquire_single_instance_or_activate(cli_arg: Option<&str>) -> Option<SingleInstanceGuard> {
     unsafe {
         let name = to_wide("Local\\STORM_TORRENT_SINGLE_INSTANCE_V1");
-        let handle = CreateMutexW(ptr::null(), 1, name.as_ptr());
+        let handle = CreateMutexW(ptr::null(), 0, name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if !handle.is_null() {
                 CloseHandle(handle);
             }
-            let settings = storage::load_settings();
-            let port = if settings.web_port == 0 {
-                18090
-            } else {
-                settings.web_port
-            };
-            let url = format!("http://127.0.0.1:{port}/api/storm/open-arg");
-            let body = json!({
-                "arg": cli_arg.unwrap_or(""),
-                "show": true,
-            });
-            let should_try_http = settings.web_enabled || cli_arg.is_some();
-            let rt = if should_try_http {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .ok()
-            } else {
-                None
-            };
-            let client = if should_try_http {
-                reqwest::Client::builder()
-                    .no_proxy()
-                    .connect_timeout(Duration::from_millis(350))
-                    .timeout(Duration::from_millis(750))
-                    .build()
-                    .ok()
-            } else {
-                None
-            };
-
-            let mut http_delivered = !should_try_http;
+            let arg_str = cli_arg.unwrap_or("");
+            let mut arg_delivered = false;
             let mut win_activated = false;
-            for attempt in 0..5 {
+
+            // Prefer Win32 WM_COPYDATA so forwarding works instantly even when web_enabled == false.
+            for attempt in 0..4 {
                 if attempt > 0 {
-                    std::thread::sleep(Duration::from_millis(300));
+                    std::thread::sleep(Duration::from_millis(150));
                 }
-                if !http_delivered {
-                    if let (Some(rt), Some(client)) = (&rt, &client) {
-                        let instance_id = storage::get_or_create_instance_id();
-                        http_delivered = rt.block_on(async {
-                            client
-                                .post(&url)
-                                .header("x-storm-instance", instance_id)
-                                .json(&body)
-                                .send()
-                                .await
-                                .map(|r| r.status().is_success())
-                                .unwrap_or(false)
-                        });
-                    }
+                if !arg_delivered {
+                    arg_delivered = try_send_copydata_to_existing(arg_str);
                 }
                 if !win_activated {
                     win_activated = activate_existing_main_window();
                 }
-                if http_delivered && win_activated {
-                    break;
+                if arg_delivered && win_activated {
+                    return None;
                 }
+            }
+
+            // Fallback to authenticated local HTTP bridge only if WM_COPYDATA failed.
+            if !arg_delivered {
+                let settings = storage::load_settings();
+                if settings.web_enabled {
+                    let port = if settings.web_port == 0 {
+                        18090
+                    } else {
+                        settings.web_port
+                    };
+                    let url = format!("http://127.0.0.1:{port}/api/storm/open-arg");
+                    let body = json!({
+                        "arg": arg_str,
+                        "show": true,
+                    });
+                    if let (Ok(rt), Ok(client)) = (
+                        tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build(),
+                        reqwest::Client::builder()
+                            .no_proxy()
+                            .connect_timeout(Duration::from_millis(350))
+                            .timeout(Duration::from_millis(750))
+                            .build(),
+                    ) {
+                        for attempt in 0..3 {
+                            if attempt > 0 {
+                                std::thread::sleep(Duration::from_millis(200));
+                            }
+                            let Some(ipc_tok) = web::read_ipc_token() else {
+                                continue;
+                            };
+                            let ok = rt.block_on(async {
+                                client
+                                    .post(&url)
+                                    .header("x-storm-ipc-token", ipc_tok)
+                                    .json(&body)
+                                    .send()
+                                    .await
+                                    .map(|r| r.status().is_success())
+                                    .unwrap_or(false)
+                            });
+                            if ok {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if !win_activated {
+                let _ = activate_existing_main_window();
             }
             return None;
         }
@@ -1039,53 +1152,36 @@ fn dispatch_dropped_paths(ctrl: &AppController, raw_paths: Vec<std::path::PathBu
     });
 }
 
-fn compute_normal_geometry(
-    window: &Window,
-    desired_width: u32,
-    desired_height: u32,
-) -> (LogicalSize<f64>, Option<LogicalPosition<f64>>) {
-    let target_w = desired_width.clamp(420, 3840) as f64;
-    let target_h = desired_height.clamp(500, 2160) as f64;
-    let monitor = window
-        .current_monitor()
-        .or_else(|| window.primary_monitor());
-    if let Some(m) = monitor {
-        let scale = m.scale_factor();
-        let phys = m.size();
-        let lw = phys.width as f64 / scale;
-        let lh = phys.height as f64 / scale;
-        let w = target_w.min(lw.max(420.0)).max(420.0);
-        let h = target_h.min(lh.max(500.0)).max(500.0);
-        let pos = m.position();
-        let x = (pos.x as f64 / scale) + ((lw - w) / 2.0).max(0.0);
-        let y = (pos.y as f64 / scale) + ((lh - h) / 2.0).max(0.0);
-        return (
-            LogicalSize::new(w, h),
-            Some(LogicalPosition::new(x.max(0.0), y.max(0.0))),
-        );
-    }
-    (LogicalSize::new(target_w, target_h), None)
-}
-
 fn apply_window_mode(
     window: &Window,
     compact: bool,
     always_on_top: bool,
+    saved_x: Option<i32>,
+    saved_y: Option<i32>,
     saved_width: u32,
     saved_height: u32,
+    saved_maximized: bool,
 ) {
     window.set_always_on_top(always_on_top || compact);
+    let win_hwnd = window.hwnd();
     if compact {
         let _ = window.set_maximized(false);
         window.set_min_inner_size(Some(LogicalSize::new(380.0, 480.0)));
         window.set_inner_size(LogicalSize::new(430.0, 640.0));
+        sync_webview_to_client_rect(win_hwnd);
     } else {
         window.set_min_inner_size(Some(LogicalSize::new(420.0, 500.0)));
-        let (sz, pos) = compute_normal_geometry(window, saved_width, saved_height);
-        window.set_inner_size(sz);
-        if let Some(p) = pos {
-            window.set_outer_position(p);
+        let scale = window.scale_factor().max(1.0);
+        let phys_w = (saved_width.clamp(420, 3840) as f64 * scale).round() as i32;
+        let phys_h = (saved_height.clamp(500, 2160) as f64 * scale).round() as i32;
+        let (cx, cy, cw, ch) =
+            clamp_window_rect_to_work_area(win_hwnd, saved_x, saved_y, phys_w, phys_h);
+        window.set_inner_size(tao::dpi::PhysicalSize::new(cw as u32, ch as u32));
+        window.set_outer_position(tao::dpi::PhysicalPosition::new(cx, cy));
+        if saved_maximized {
+            window.set_maximized(true);
         }
+        sync_webview_to_client_rect(win_hwnd);
     }
 }
 
@@ -1470,6 +1566,126 @@ fn parse_add_request(payload: &Value) -> AddTorrentRequest {
     }
 }
 
+fn is_blocked_open_extension(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "exe"
+            | "bat"
+            | "cmd"
+            | "ps1"
+            | "psm1"
+            | "psd1"
+            | "vbs"
+            | "vbe"
+            | "js"
+            | "jse"
+            | "wsf"
+            | "wsh"
+            | "msi"
+            | "msp"
+            | "mst"
+            | "scr"
+            | "com"
+            | "pif"
+            | "hta"
+            | "cpl"
+            | "reg"
+            | "lnk"
+            | "scf"
+            | "url"
+            | "dll"
+            | "sys"
+            | "jar"
+    )
+}
+
+fn normalize_win_path_for_cmp(path: &Path) -> std::path::PathBuf {
+    let raw = path.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    std::path::PathBuf::from(stripped.replace('/', "\\").to_lowercase())
+}
+
+fn collect_allowed_open_roots(engine: &TorrentEngine) -> Vec<std::path::PathBuf> {
+    let mut candidates: Vec<std::path::PathBuf> = vec![storage::app_data_dir()];
+    {
+        let s = engine.settings.read().unwrap_or_else(|e| e.into_inner());
+        for raw in [
+            s.download_dir.as_str(),
+            s.temp_dir.as_str(),
+            s.watch_dir.as_str(),
+            s.last_save_path.as_str(),
+            s.auto_task_snapshot_dir.as_str(),
+        ] {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && dnd::is_safe_local_drop_path(trimmed) {
+                candidates.push(std::path::PathBuf::from(trimmed));
+            }
+        }
+    }
+    {
+        let meta = engine.meta.read().unwrap_or_else(|e| e.into_inner());
+        for cat in meta.categories.values() {
+            let trimmed = cat.save_path.trim();
+            if !trimmed.is_empty() && dnd::is_safe_local_drop_path(trimmed) {
+                candidates.push(std::path::PathBuf::from(trimmed));
+            }
+        }
+        for tm in meta.torrents.values() {
+            let trimmed = tm.save_path.trim();
+            if !trimmed.is_empty() && dnd::is_safe_local_drop_path(trimmed) {
+                candidates.push(std::path::PathBuf::from(trimmed));
+            }
+        }
+    }
+    let mut roots = Vec::new();
+    for cand in candidates {
+        if let Ok(canon) = std::fs::canonicalize(&cand) {
+            let canon_str = canon.to_string_lossy();
+            let lower = canon_str.to_ascii_lowercase();
+            let is_extended_local = lower.starts_with(r"\\?\") && !lower.starts_with(r"\\?\unc\");
+            if is_extended_local || !network_guard::is_unc_path(&canon_str) {
+                roots.push(normalize_win_path_for_cmp(&canon));
+            }
+        }
+    }
+    roots
+}
+
+fn validate_safe_open_target(
+    engine: &TorrentEngine,
+    raw_path: &str,
+) -> Result<std::path::PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err("Path is empty".to_string());
+    }
+    if network_guard::is_unc_path(trimmed) || !dnd::is_safe_local_drop_path(trimmed) {
+        return Err("Blocked unsafe or UNC path".to_string());
+    }
+    let raw = Path::new(trimmed);
+    if !raw.exists() {
+        return Err(format!("Path does not exist: {trimmed}"));
+    }
+    let canon = std::fs::canonicalize(raw)
+        .map_err(|err| format!("Failed to resolve path: {err}"))?;
+    let canon_str = canon.to_string_lossy();
+    if canon_str.to_ascii_lowercase().starts_with(r"\\?\unc\") {
+        return Err("Blocked resolved UNC path".to_string());
+    }
+    if !canon.is_dir() && is_blocked_open_extension(&canon) {
+        return Err("Blocked executable or script file".to_string());
+    }
+    let norm_target = normalize_win_path_for_cmp(&canon);
+    let roots = collect_allowed_open_roots(engine);
+    if !roots.iter().any(|root| norm_target.starts_with(root)) {
+        return Err("Blocked path outside allowed torrent and app directories".to_string());
+    }
+    Ok(canon)
+}
+
 fn open_torrent_folder(engine: &TorrentEngine, hash: &str) -> Result<(), String> {
     let detail = engine
         .get_torrent_detail(hash)
@@ -1478,6 +1694,9 @@ fn open_torrent_folder(engine: &TorrentEngine, hash: &str) -> Result<(), String>
     if save_path.is_empty() {
         return Err("Save path is empty".to_string());
     }
+    if network_guard::is_unc_path(&save_path) || !dnd::is_safe_local_drop_path(&save_path) {
+        return Err("Blocked unsafe torrent save path".to_string());
+    }
 
     let base = Path::new(&save_path);
     if detail.files.len() == 1 {
@@ -1485,7 +1704,8 @@ fn open_torrent_folder(engine: &TorrentEngine, hash: &str) -> Result<(), String>
             crate::flat_storage::sanitize_relative_file_path(&detail.files[0].relative_path)
         {
             let single_file = base.join(safe_rel);
-            if single_file.exists() {
+            let single_str = single_file.to_string_lossy();
+            if single_file.exists() && dnd::is_safe_local_drop_path(&single_str) {
                 let _ = std::process::Command::new("explorer.exe")
                     .arg(format!("/select,{}", single_file.display()))
                     .spawn();
@@ -1498,13 +1718,15 @@ fn open_torrent_folder(engine: &TorrentEngine, hash: &str) -> Result<(), String>
     {
         let named_subdir = base.join(safe_name);
         if named_subdir.is_dir() {
-            open::that(&named_subdir).map_err(|e| format!("{e}"))?;
+            let safe_dir = validate_safe_open_target(engine, &named_subdir.to_string_lossy())?;
+            open::that(&safe_dir).map_err(|e| format!("{e}"))?;
             return Ok(());
         }
     }
 
     if base.exists() {
-        open::that(base).map_err(|e| format!("{e}"))?;
+        let safe_base = validate_safe_open_target(engine, &save_path)?;
+        open::that(&safe_base).map_err(|e| format!("{e}"))?;
         return Ok(());
     }
 
@@ -1699,8 +1921,16 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             if let Some(path) = msg.payload.get("path").and_then(|v| v.as_str()) {
                 let trimmed = path.trim();
                 if !trimmed.is_empty() {
-                    if let Err(err) = open::that(trimmed) {
-                        ctrl.send_toast("error", format!("{err}"));
+                    match validate_safe_open_target(&ctrl.engine, trimmed) {
+                        Ok(safe_target) => {
+                            if let Err(err) = open::that(&safe_target) {
+                                ctrl.send_toast("error", format!("{err}"));
+                            }
+                        }
+                        Err(err) => {
+                            ctrl.engine.log("warn", format!("IPC open_path rejected: {err}"));
+                            ctrl.send_toast("error", err);
+                        }
                     }
                     return;
                 }
@@ -2138,12 +2368,23 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .get("location")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .trim();
+                .trim()
+                .to_string();
             if !hashes.is_empty() && !location.is_empty() {
-                if let Err(err) = ctrl.engine.set_location(&hashes, location) {
-                    ctrl.send_toast("error", format!("{err:#}"));
-                }
-                ctrl.push_state();
+                let c = ctrl.clone();
+                ctrl.rt.spawn(async move {
+                    let eng = Arc::clone(&c.engine);
+                    let res = tokio::task::spawn_blocking(move || {
+                        eng.set_location(&hashes, &location)
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok(())) => {}
+                        Ok(Err(err)) => c.send_toast("error", format!("{err:#}")),
+                        Err(err) => c.send_toast("error", format!("set_location failed: {err}")),
+                    }
+                    c.push_state();
+                });
             }
         }
         "rename_torrent" => {
@@ -2670,19 +2911,27 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             "window.__stormUpdateDownload && window.__stormUpdateDownload(0, 0, 100, \"launching\");"
                                 .to_string(),
                         );
+                        let install_dir = std::env::current_exe()
+                            .ok()
+                            .and_then(|p| p.parent().map(|d| d.to_string_lossy().to_string()))
+                            .unwrap_or_default();
+                        let installer_args =
+                            build_update_installer_args(&install_dir, storage::is_portable_mode());
                         let wide_op = to_wide("runas");
                         let wide_file = to_wide(&installer_path.to_string_lossy());
+                        let wide_params = to_wide(&installer_args);
                         let code = unsafe {
                             ShellExecuteW(
                                 ptr::null_mut(),
                                 wide_op.as_ptr(),
                                 wide_file.as_ptr(),
-                                ptr::null(),
+                                wide_params.as_ptr(),
                                 ptr::null(),
                                 SW_SHOWNORMAL,
                             ) as isize
                         };
                         if code > 32 {
+                            c.web.shutdown();
                             c.tray.destroy();
                             c.widget.close();
                             c.engine.graceful_shutdown();
@@ -3222,37 +3471,49 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .payload
                 .get("hash")
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_string();
             let new_path = msg
                 .payload
                 .get("new_path")
                 .or_else(|| msg.payload.get("name"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_string();
+            let idx_opt = msg
+                .payload
+                .get("file_idx")
+                .or_else(|| msg.payload.get("index"))
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize);
+            let old_path = msg
+                .payload
+                .get("old_path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if !hash.is_empty() && !new_path.trim().is_empty() {
-                let res = if let Some(idx) = msg
-                    .payload
-                    .get("file_idx")
-                    .or_else(|| msg.payload.get("index"))
-                    .and_then(|v| v.as_u64())
-                {
-                    ctrl.engine
-                        .rename_file_by_index(hash, idx as usize, new_path)
-                } else {
-                    let old_path = msg
-                        .payload
-                        .get("old_path")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    ctrl.engine.rename_file(hash, old_path, new_path)
-                };
-                match res {
-                    Ok(()) => {
-                        spawn_async_detail_push(ctrl, hash.to_string());
-                        ctrl.push_state();
+                let c = ctrl.clone();
+                ctrl.rt.spawn(async move {
+                    let eng = Arc::clone(&c.engine);
+                    let h = hash.clone();
+                    let res = tokio::task::spawn_blocking(move || {
+                        if let Some(idx) = idx_opt {
+                            eng.rename_file_by_index(&h, idx, &new_path)
+                        } else {
+                            eng.rename_file(&h, &old_path, &new_path)
+                        }
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok(())) => {
+                            spawn_async_detail_push(&c, hash);
+                            c.push_state();
+                        }
+                        Ok(Err(err)) => c.send_toast("error", format!("{err:#}")),
+                        Err(err) => c.send_toast("error", format!("rename_file failed: {err}")),
                     }
-                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
-                }
+                });
             }
         }
         "rename_folder" => {
@@ -3260,25 +3521,38 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .payload
                 .get("hash")
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_string();
             let old_path = msg
                 .payload
                 .get("old_path")
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_string();
             let new_path = msg
                 .payload
                 .get("new_path")
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_string();
             if !hash.is_empty() && !old_path.trim().is_empty() && !new_path.trim().is_empty() {
-                match ctrl.engine.rename_folder(hash, old_path, new_path) {
-                    Ok(()) => {
-                        spawn_async_detail_push(ctrl, hash.to_string());
-                        ctrl.push_state();
+                let c = ctrl.clone();
+                ctrl.rt.spawn(async move {
+                    let eng = Arc::clone(&c.engine);
+                    let h = hash.clone();
+                    let res = tokio::task::spawn_blocking(move || {
+                        eng.rename_folder(&h, &old_path, &new_path)
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok(())) => {
+                            spawn_async_detail_push(&c, hash);
+                            c.push_state();
+                        }
+                        Ok(Err(err)) => c.send_toast("error", format!("{err:#}")),
+                        Err(err) => c.send_toast("error", format!("rename_folder failed: {err}")),
                     }
-                    Err(err) => ctrl.send_toast("error", format!("{err:#}")),
-                }
+                });
             }
         }
         "create_torrent" => {
@@ -4146,6 +4420,36 @@ fn install_panic_hook() {
     }));
 }
 
+// Keep 'unsafe-inline' until existing inline event/style attributes in ui/app.js are refactored.
+const WEBVIEW_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; trusted-types storm-sovereign-safe default;";
+
+fn build_update_installer_args(install_dir: &str, portable: bool) -> String {
+    let clean_dir = install_dir.trim().trim_end_matches(['\\', '/']);
+    let mut args = String::from("--silent --auto --update");
+    if !clean_dir.is_empty() && !clean_dir.contains('"') {
+        args.push_str(&format!(" \"/D={clean_dir}\""));
+    }
+    if portable {
+        args.push_str(" --portable");
+    }
+    args
+}
+
+fn shutdown_all_subsystems(
+    web: &WebServerHandle,
+    widget: &FloatingWidgetHandle,
+    tray: &TrayHandle,
+    engine: &TorrentEngine,
+    shutdown_flushed: &AtomicBool,
+) {
+    web.shutdown();
+    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
+        engine.graceful_shutdown();
+    }
+    widget.close();
+    tray.destroy();
+}
+
 fn build_webview_with_retry(
     web_context: &mut WebContext,
     window: &Window,
@@ -4171,11 +4475,19 @@ fn build_webview_with_retry(
                         } else {
                             return Response::builder()
                                 .status(404)
+                                .header("X-Content-Type-Options", "nosniff")
+                                .header("Referrer-Policy", "no-referrer")
+                                .header("X-Frame-Options", "SAMEORIGIN")
+                                .header("Content-Security-Policy", WEBVIEW_CSP)
                                 .body(Vec::new().into())
                                 .unwrap_or_else(|_| Response::new(Vec::new().into()));
                         }
                     }
                     "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
+                    "/storm_prism.css" => (
+                        "text/css; charset=utf-8",
+                        UI_STORM_PRISM_CSS.as_bytes().to_vec(),
+                    ),
                     "/i18n.js" => (
                         "application/javascript; charset=utf-8",
                         UI_I18N_JS.as_bytes().to_vec(),
@@ -4192,6 +4504,10 @@ fn build_webview_with_retry(
                         "application/javascript; charset=utf-8",
                         UI_UNIFORM_ICON_GRID_JS.as_bytes().to_vec(),
                     ),
+                    "/storm_prism_runtime.js" => (
+                        "application/javascript; charset=utf-8",
+                        UI_STORM_PRISM_RUNTIME_JS.as_bytes().to_vec(),
+                    ),
                     "/app.js" => (
                         "application/javascript; charset=utf-8",
                         UI_APP_JS.as_bytes().to_vec(),
@@ -4206,6 +4522,10 @@ fn build_webview_with_retry(
                 Response::builder()
                     .status(200)
                     .header(CONTENT_TYPE, mime)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Referrer-Policy", "no-referrer")
+                    .header("X-Frame-Options", "SAMEORIGIN")
+                    .header("Content-Security-Policy", WEBVIEW_CSP)
                     .body(body.into())
                     .unwrap_or_else(|_| Response::new(Vec::new().into()))
             })
@@ -4268,6 +4588,7 @@ fn main() {
         Some(guard) => guard,
         None => return,
     };
+    let _ = web::init_ipc_token();
 
     let settings = storage::load_settings();
     let meta = storage::load_meta_store();
@@ -4341,8 +4662,19 @@ fn main() {
             if action == TrayAction::SystemShutdown
                 && !tray_shutdown_flushed.swap(true, Ordering::SeqCst)
             {
-                // Flush synchronously inside WM_ENDSESSION before returning 0 to Windows.
-                tray_shutdown_engine.graceful_shutdown();
+                // Cap synchronous WM_ENDSESSION flush at 2.5s so Windows does not force-kill the process.
+                let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+                let eng = Arc::clone(&tray_shutdown_engine);
+                if std::thread::Builder::new()
+                    .name("storm-endsession-flush".to_string())
+                    .spawn(move || {
+                        eng.graceful_shutdown();
+                        let _ = tx.send(());
+                    })
+                    .is_ok()
+                {
+                    let _ = rx.recv_timeout(Duration::from_millis(2500));
+                }
             }
             let _ = tray_proxy.send_event(UserEvent::Tray(action));
         },
@@ -4396,9 +4728,7 @@ fn main() {
     let window = match wb.build(&event_loop) {
         Ok(w) => w,
         Err(err) => {
-            engine.graceful_shutdown();
-            widget.close();
-            tray.destroy();
+            shutdown_all_subsystems(&web, &widget, &tray, &engine, &shutdown_flushed);
             log_fatal_and_show_dialog(
                 "STORM TORRENT - Startup Error",
                 &format!("Failed to create main window: {err}"),
@@ -4428,10 +4758,10 @@ fn main() {
     // DEF-016: defer set_maximized(true) strictly until after WebViewBuilder::build & set_visible(true)
     let mut pending_startup_maximize = !settings.compact_mode && settings.window_maximized;
     let mut pre_fullscreen_was_maximized = false;
-    let mut pre_fullscreen_bounds: Option<(i32, i32, u32, u32)> = None;
+    let mut pre_fullscreen_placement: Option<WINDOWPLACEMENT> = None;
     let startup_placement_at = Instant::now();
 
-    let taskbar = taskbar::TaskbarProgress::new(win_hwnd);
+    let mut taskbar = taskbar::TaskbarProgress::new(win_hwnd);
     let ui_ready = Arc::new(AtomicBool::new(false));
     let resize_save_gen = Arc::new(AtomicU64::new(0));
     let detail_req_gen = Arc::new(AtomicU64::new(0));
@@ -4460,9 +4790,7 @@ fn main() {
     {
         Ok(wv) => wv,
         Err(err) => {
-            engine.graceful_shutdown();
-            widget.close();
-            tray.destroy();
+            shutdown_all_subsystems(&web, &widget, &tray, &engine, &shutdown_flushed);
             log_fatal_and_show_dialog(
                 "STORM TORRENT - WebView2 Error",
                 &format!(
@@ -4775,11 +5103,13 @@ fn main() {
                     .unwrap_or_else(|e| e.into_inner())
                     .close_to_tray;
                 if is_quitting_from_tray {
-                    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
-                        ctrl.engine.graceful_shutdown();
-                    }
-                    ctrl.widget.close();
-                    ctrl.tray.destroy();
+                    shutdown_all_subsystems(
+                        &ctrl.web,
+                        &ctrl.widget,
+                        &ctrl.tray,
+                        &ctrl.engine,
+                        &shutdown_flushed,
+                    );
                     *control_flow = ControlFlow::Exit;
                 } else if close_to_tray {
                     window.set_visible(false);
@@ -4794,11 +5124,13 @@ fn main() {
                         )
                         .is_err()
                 {
-                    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
-                        ctrl.engine.graceful_shutdown();
-                    }
-                    ctrl.widget.close();
-                    ctrl.tray.destroy();
+                    shutdown_all_subsystems(
+                        &ctrl.web,
+                        &ctrl.widget,
+                        &ctrl.tray,
+                        &ctrl.engine,
+                        &shutdown_flushed,
+                    );
                     *control_flow = ControlFlow::Exit;
                 }
             }
@@ -4917,22 +5249,20 @@ fn main() {
                     let is_fs = window.fullscreen().is_some();
                     let next_fs = req.unwrap_or(!is_fs);
                     if next_fs && !is_fs {
-                        pre_fullscreen_was_maximized = window.is_maximized();
-                        if !pre_fullscreen_was_maximized {
-                            if let Ok(pos) = window.outer_position() {
-                                let size = window.inner_size();
-                                pre_fullscreen_bounds =
-                                    Some((pos.x, pos.y, size.width, size.height));
-                            } else if let Some((nx, ny, lw, lh, _)) =
-                                capture_window_placement(win_hwnd)
-                            {
-                                let sf = window.scale_factor();
-                                let pw = (lw as f64 * sf).round().clamp(420.0, 7680.0) as u32;
-                                let ph = (lh as f64 * sf).round().clamp(500.0, 4320.0) as u32;
-                                pre_fullscreen_bounds = Some((nx, ny, pw, ph));
-                            }
+                        let mut wp: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+                        wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+                        let got_wp =
+                            unsafe { GetWindowPlacement(win_hwnd as HWND, &mut wp) != 0 };
+                        if got_wp {
+                            pre_fullscreen_was_maximized =
+                                wp.showCmd == SW_SHOWMAXIMIZED as u32 || window.is_maximized();
+                            pre_fullscreen_placement = Some(wp);
+                        } else {
+                            pre_fullscreen_was_maximized = window.is_maximized();
+                            pre_fullscreen_placement = None;
                         }
                         if let Some(sc) = SNAP_SUBCLASS_STATE.get() {
+                            sc.is_fullscreen.store(true, Ordering::SeqCst);
                             let overlay_raw = sc.snap_overlay_hwnd.load(Ordering::Relaxed);
                             if overlay_raw != 0 {
                                 unsafe {
@@ -4947,18 +5277,51 @@ fn main() {
                         );
                     } else if !next_fs && is_fs {
                         window.set_fullscreen(None);
-                        if pre_fullscreen_was_maximized {
+                        if let Some(mut wp) = pre_fullscreen_placement.take() {
+                            if pre_fullscreen_was_maximized {
+                                wp.showCmd = SW_SHOWMAXIMIZED as u32;
+                                unsafe {
+                                    SetWindowPlacement(win_hwnd as HWND, &wp);
+                                }
+                                if !window.is_maximized() {
+                                    window.set_maximized(true);
+                                }
+                            } else {
+                                wp.showCmd = SW_SHOWNORMAL as u32;
+                                unsafe {
+                                    SetWindowPlacement(win_hwnd as HWND, &wp);
+                                }
+                                let mut rc = RECT {
+                                    left: 0,
+                                    top: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                };
+                                if unsafe { GetWindowRect(win_hwnd as HWND, &mut rc) != 0 } {
+                                    let rw = (rc.right - rc.left).max(420);
+                                    let rh = (rc.bottom - rc.top).max(500);
+                                    let (cx, cy, cw, ch) = clamp_window_rect_to_work_area(
+                                        win_hwnd,
+                                        Some(rc.left),
+                                        Some(rc.top),
+                                        rw,
+                                        rh,
+                                    );
+                                    if cx != rc.left || cy != rc.top || cw != rw || ch != rh {
+                                        window.set_inner_size(tao::dpi::PhysicalSize::new(
+                                            cw as u32, ch as u32,
+                                        ));
+                                        window.set_outer_position(tao::dpi::PhysicalPosition::new(
+                                            cx, cy,
+                                        ));
+                                    }
+                                }
+                            }
+                        } else if pre_fullscreen_was_maximized {
                             window.set_maximized(true);
-                        } else if let Some((px, py, pw, ph)) = pre_fullscreen_bounds.take() {
-                            let (cx, cy, cw, ch) = clamp_window_rect_to_work_area(
-                                win_hwnd,
-                                Some(px),
-                                Some(py),
-                                pw as i32,
-                                ph as i32,
-                            );
-                            window.set_inner_size(tao::dpi::PhysicalSize::new(cw as u32, ch as u32));
-                            window.set_outer_position(tao::dpi::PhysicalPosition::new(cx, cy));
+                        }
+                        if let Some(sc) = SNAP_SUBCLASS_STATE.get() {
+                            sc.is_fullscreen.store(false, Ordering::SeqCst);
                         }
                         sync_webview_to_client_rect(win_hwnd);
                         let is_max = window.is_maximized();
@@ -4991,11 +5354,26 @@ fn main() {
                     compact,
                     always_on_top,
                 } => {
-                    let (saved_w, saved_h) = {
+                    let (saved_x, saved_y, saved_w, saved_h, saved_max) = {
                         let s = ctrl.engine.settings.read().unwrap_or_else(|e| e.into_inner());
-                        (s.window_width, s.window_height)
+                        (
+                            s.window_x,
+                            s.window_y,
+                            s.window_width,
+                            s.window_height,
+                            s.window_maximized,
+                        )
                     };
-                    apply_window_mode(&window, compact, always_on_top, saved_w, saved_h);
+                    apply_window_mode(
+                        &window,
+                        compact,
+                        always_on_top,
+                        saved_x,
+                        saved_y,
+                        saved_w,
+                        saved_h,
+                        saved_max,
+                    );
                 }
                 UserEvent::ApplyAppearance { theme } => {
                     apply_dwm_attributes(win_hwnd, &theme);
@@ -5092,6 +5470,9 @@ fn main() {
                     taskbar.set_tooltip("STORM TORRENT");
                     ctrl.tray.update_tooltip("STORM TORRENT");
                 }
+                UserEvent::TaskbarCreated => {
+                    taskbar.rebind();
+                }
                 UserEvent::ExternalArg(arg) => {
                     ctrl.handle_external_arg(&arg);
                 }
@@ -5136,11 +5517,13 @@ fn main() {
                     }
                     TrayAction::SystemShutdown => {
                         is_quitting_from_tray = true;
-                        if !shutdown_flushed.swap(true, Ordering::SeqCst) {
-                            ctrl.engine.graceful_shutdown();
-                        }
-                        ctrl.widget.close();
-                        ctrl.tray.destroy();
+                        shutdown_all_subsystems(
+                            &ctrl.web,
+                            &ctrl.widget,
+                            &ctrl.tray,
+                            &ctrl.engine,
+                            &shutdown_flushed,
+                        );
                         *control_flow = ControlFlow::Exit;
                     }
                     TrayAction::Exit => {
@@ -5360,11 +5743,13 @@ fn main() {
                 UserEvent::ExitApp => {
                     destroy_snap_overlay();
                     is_quitting_from_tray = true;
-                    if !shutdown_flushed.swap(true, Ordering::SeqCst) {
-                        ctrl.engine.graceful_shutdown();
-                    }
-                    ctrl.widget.close();
-                    ctrl.tray.destroy();
+                    shutdown_all_subsystems(
+                        &ctrl.web,
+                        &ctrl.widget,
+                        &ctrl.tray,
+                        &ctrl.engine,
+                        &shutdown_flushed,
+                    );
                     *control_flow = ControlFlow::Exit;
                 }
             },
@@ -5376,7 +5761,28 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, GWL_EXSTYLE};
+
+    #[test]
+    fn update_installer_args_and_open_extension_guard_work() {
+        assert_eq!(
+            build_update_installer_args(r"C:\Program Files\STORM TORRENT\", false),
+            r#"--silent --auto --update "/D=C:\Program Files\STORM TORRENT""#
+        );
+        assert_eq!(
+            build_update_installer_args(r"D:\Portable\STORM", true),
+            r#"--silent --auto --update "/D=D:\Portable\STORM" --portable"#
+        );
+        assert!(is_blocked_open_extension(Path::new("setup.exe")));
+        assert!(is_blocked_open_extension(Path::new("run.BAT")));
+        assert!(is_blocked_open_extension(Path::new("x.ps1")));
+        assert!(is_blocked_open_extension(Path::new("a.vbs")));
+        assert!(is_blocked_open_extension(Path::new("pkg.msi")));
+        assert!(is_blocked_open_extension(Path::new("bad.scr")));
+        assert!(is_blocked_open_extension(Path::new("old.com")));
+        assert!(!is_blocked_open_extension(Path::new("movie.mkv")));
+        assert!(!is_blocked_open_extension(Path::new("archive.zip")));
+    }
 
     #[test]
     fn def016_work_area_clamp_and_persistence_grace_guard_work() {

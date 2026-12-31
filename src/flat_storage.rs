@@ -536,11 +536,21 @@ impl FlatFileSlot {
         let mut wguard = self.fd.write().unwrap_or_else(|e| e.into_inner());
         if wguard.is_none() {
             let lp = storage::to_long_path(&self.full_path);
-            let f = OpenOptions::new()
-                .read(true)
-                .write(true)
+            let mut rw_opts = OpenOptions::new();
+            rw_opts.read(true).write(true);
+            let mut ro_opts = OpenOptions::new();
+            ro_opts.read(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE (0x7)
+                // prevents rename/move sharing violations on Windows.
+                rw_opts.share_mode(0x7);
+                ro_opts.share_mode(0x7);
+            }
+            let f = rw_opts
                 .open(&lp)
-                .or_else(|_| OpenOptions::new().read(true).open(&lp))
+                .or_else(|_| ro_opts.open(&lp))
                 .with_context(|| format!("file not found for read: {:?}", self.full_path))?;
             *wguard = Some(f);
             was_closed = true;
@@ -566,11 +576,14 @@ impl FlatFileSlot {
                 storage::ensure_dir_long_path(parent)?;
             }
             let lp = storage::to_long_path(&self.full_path);
-            let f = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
+            let mut wr_opts = OpenOptions::new();
+            wr_opts.create(true).truncate(false).read(true).write(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                wr_opts.share_mode(0x7);
+            }
+            let f = wr_opts
                 .open(&lp)
                 .with_context(|| format!("error opening {:?} for write", self.full_path))?;
             if !preallocate {
@@ -879,6 +892,17 @@ impl TorrentStorage for FlatFilesystemStorage {
         if path.as_os_str().is_empty() {
             return Ok(());
         }
+        // When flatten_files or custom_paths are active, the torrent's logical
+        // directory structure does not map 1:1 to disk folders.
+        if self.flatten_files || !self.custom_paths.is_empty() {
+            let candidate = self.output_folder.join(path);
+            let still_used = self.slots.iter().any(|slot| {
+                !slot.is_padding && slot.full_path.starts_with(&candidate)
+            });
+            if still_used {
+                return Ok(());
+            }
+        }
         let raw = path.to_string_lossy();
         let Some(safe_rel) = sanitize_relative_file_path(&raw) else {
             return Ok(());
@@ -886,8 +910,13 @@ impl TorrentStorage for FlatFilesystemStorage {
         if safe_rel.as_os_str().is_empty() {
             return Ok(());
         }
-        let full = storage::to_long_path(&self.output_folder.join(safe_rel));
+        let logical_full = self.output_folder.join(&safe_rel);
+        let full = storage::to_long_path(&logical_full);
         if !full.is_dir() {
+            return Ok(());
+        }
+        // Avoid removing directories still referenced by any slot's custom path.
+        if self.slots.iter().any(|s| !s.is_padding && s.full_path.starts_with(&logical_full)) {
             return Ok(());
         }
         if std::fs::read_dir(&full)?.count() == 0 {

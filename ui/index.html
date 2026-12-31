@@ -1,13 +1,14 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="midnight">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-  <meta name="color-scheme" content="only light"/>
-  <meta name="theme-color" content="#f8fafd"/>
+  <meta name="color-scheme" content="only dark"/>
+  <meta name="theme-color" content="#0a091c"/>
   <title>STORM TORRENT</title>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
+  <link rel="stylesheet" href="/storm_prism.css"/>
   <!--STORM_CSS-->
   <style>
     .sidebar-section-row {
@@ -58,7 +59,7 @@
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .tag-chip:hover {
       background: var(--hover);
@@ -77,7 +78,7 @@
       width: 100%;
       margin-top: 4px;
       padding: 7px 10px;
-      border-radius: 9px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--bg-2);
       color: var(--text);
@@ -192,7 +193,7 @@
       font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
-      transition: all 0.14s ease;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .day-pill.active {
       background: rgba(var(--accent-rgb), 0.24);
@@ -291,7 +292,7 @@
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .sidebar-tag-chip:hover {
       background: var(--hover);
@@ -657,7 +658,7 @@
         justify-content: space-between;
         gap: 10px;
         padding: 7px 10px;
-        border-radius: 9px;
+        border-radius: 8px;
         border: 1px solid var(--border);
         background: var(--surface-2);
         font-size: 12px;
@@ -1037,7 +1038,8 @@
     }
   </style>
 </head>
-<body class="theme-day" data-struct="s1" data-icon-pack="studio_3d" data-layout-view="flagship" data-design-system="STORM MONOLITH">
+<body class="theme-midnight" data-struct="s1" data-icon-pack="prism_crystal_3d" data-layout-view="flagship">
+  <a class="storm-skip-link" href="#mainContent">Skip to content</a>
   <canvas id="storm-canvas" aria-hidden="true"></canvas>
 
   <div class="app-shell" id="appShell">
@@ -1052,11 +1054,12 @@
     <!-- Custom 40px Frameless Titlebar -->
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
-        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Свернуть или развернуть боковую панель" aria-label="Toggle sidebar">
+        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" data-storm-tip="Свернуть или развернуть боковую панель" aria-label="Toggle sidebar">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><path d="M9 4v16" stroke="var(--ico-indigo)"/><rect x="4" y="5" width="4.5" height="14" rx="1" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="none"/></svg>
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
-        <span class="title-text" id="titleText">STORM TORRENT 3.1.3</span>
+        <span class="title-text" id="titleText">STORM TORRENT</span>
+        <span class="prism-badge-pair"><span class="storm-version-badge" data-app-version="3.2.0">3.2.0</span></span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1071,32 +1074,32 @@
 
         <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 16V8" stroke="var(--ico-lime)"/><path d="M8.5 11.5L12 8l3.5 3.5" stroke="var(--ico-lime)"/></svg>
-          <span id="updatePillText">3.1.3</span>
+          <span id="updatePillText">3.2.0</span>
         </button>
 
-        <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="cmd_palette_tip" title="Умный поиск и команды (Ctrl+K)" aria-label="Smart Search">
+        <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="cmd_palette_tip" data-storm-tip="Умный поиск и команды (Ctrl+K)" aria-label="Smart Search">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.20"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4" stroke="var(--ico-violet)" stroke-width="2.3"/></svg>
           <span class="tb-search-lbl" data-i18n="cmd_palette_btn">Поиск</span>
           <span class="tb-kbd">Ctrl+K</span>
         </button>
 
-        <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" data-i18n-title="speed_limit_toggle" data-i18n-aria="speed_limit_toggle" title="Alternative Speed Limits" aria-label="Alternative Speed Limits">
+        <button class="tb-icon-btn" id="btnTitleAltSpeed" type="button" data-i18n-title="speed_limit_toggle" data-i18n-aria="speed_limit_toggle" data-storm-tip="Alternative Speed Limits" aria-label="Alternative Speed Limits">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.34 19a10 10 0 1 1 17.32 0Z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M12 14l4.2-4.2" stroke="var(--ico-orange)"/><circle cx="12" cy="14" r="1.6" fill="var(--ico-orange)" stroke="var(--ico-orange)"/></svg>
         </button>
 
-        <button class="tb-icon-btn" id="btnCompact" type="button" data-i18n-title="compact_mode" data-i18n-aria="compact_mode" title="Compact Mode" aria-label="Compact Mode">
+        <button class="tb-icon-btn" id="btnCompact" type="button" data-i18n-title="compact_mode" data-i18n-aria="compact_mode" data-storm-tip="Compact Mode" aria-label="Compact Mode">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.20"/><rect x="6.5" y="7" width="11" height="4" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.26"/><rect x="6.5" y="13.5" width="11" height="3.5" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/></svg>
         </button>
 
-        <button class="tb-icon-btn" id="btnToggleMiniWidget" type="button" data-i18n-title="mini_widget" data-i18n-aria="mini_widget" title="Mini Widget" aria-label="Mini Widget">
+        <button class="tb-icon-btn" id="btnToggleMiniWidget" type="button" data-i18n-title="mini_widget" data-i18n-aria="mini_widget" data-storm-tip="Mini Widget" aria-label="Mini Widget">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.20"/><rect x="11" y="10.5" width="7.5" height="6.5" rx="1.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.28"/></svg>
         </button>
 
-        <button class="tb-icon-btn" id="btnOpenGuide" type="button" data-i18n-title="tip_guide" title="User Guide" aria-label="User Guide">
+        <button class="tb-icon-btn" id="btnOpenGuide" type="button" data-i18n-title="tip_guide" data-storm-tip="User Guide" aria-label="User Guide">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.22"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="var(--ico-emerald)"/><line x1="9" y1="7.5" x2="16" y2="7.5" stroke="var(--ico-emerald)"/><line x1="9" y1="11.5" x2="14.5" y2="11.5" stroke="var(--ico-cyan)"/></svg>
         </button>
 
-        <button class="tb-icon-btn" id="btnSettings" type="button" data-i18n-title="tip_settings" data-i18n-aria="tip_settings" title="Settings" aria-label="Settings">
+        <button class="tb-icon-btn" id="btnSettings" type="button" data-i18n-title="tip_settings" data-i18n-aria="tip_settings" data-storm-tip="Settings" aria-label="Settings">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/></svg>
         </button>
 
@@ -1120,7 +1123,7 @@
       </div>
     </header>
 
-    <!-- Horizontal Navigation Bar for STORM MONOLITH Structures S2..S5 -->
+    <!-- Horizontal Navigation Bar for STORM PRISM Structures S2..S5 -->
     <nav class="hyp-horiz-nav" id="hypHorizNav" aria-label="Primary navigation">
       <div class="hyp-horiz-list" id="hypHorizList">
         <button class="nav-pill active" data-filter="all" data-tip="Все торренты" type="button">
@@ -1219,10 +1222,10 @@
         <div class="sidebar-section-row">
           <span class="sidebar-section-head" data-i18n="sidebar_categories">КАТЕГОРИИ</span>
           <div class="toolbar-group" style="gap:4px;">
-            <button class="btn-icon-sm" id="btnPresetCategories" type="button" title="Создать домашние категории">
+            <button class="btn-icon-sm" id="btnPresetCategories" type="button" data-storm-tip="Создать домашние категории">
               <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5V20h14v-9.5L12 4.5 5 10.5z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M3 11L12 3.5 21 11" stroke="var(--ico-orange)"/><path d="M9.5 20v-5.5h5V20" stroke="var(--ico-orange)"/></svg>
             </button>
-            <button class="btn-icon-sm" id="btnCreateCategory" type="button" title="Create Category">
+            <button class="btn-icon-sm" id="btnCreateCategory" type="button" data-storm-tip="Create Category">
               <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>
             </button>
           </div>
@@ -1232,7 +1235,7 @@
         <!-- Tags -->
         <div class="sidebar-section-row">
           <span class="sidebar-section-head" id="lblSidebarTags">ТЕГИ</span>
-          <button class="btn-icon-sm" id="btnCreateTag" type="button" title="Add Tag">
+          <button class="btn-icon-sm" id="btnCreateTag" type="button" data-storm-tip="Add Tag">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" stroke="var(--ico-pink)" fill="var(--ico-pink)" fill-opacity="0.22"/><path d="M7.5 5.5v4M5.5 7.5h4" stroke="var(--ico-violet)"/></svg>
           </button>
         </div>
@@ -1243,7 +1246,7 @@
         <div class="tag-chips" id="sidebarTags"></div>
 
         <!-- Sidebar Footer Height Resizer -->
-        <div class="block-resizer-h sidebar-footer-resizer" id="sidebarFooterResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" title="Перетащите для изменения высоты (двойной клик - сброс)"></div>
+        <div class="block-resizer-h sidebar-footer-resizer" id="sidebarFooterResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" data-storm-tip="Перетащите для изменения высоты (двойной клик - сброс)"></div>
 
         <!-- Engine Health & MINERVA Footer -->
         <div class="sidebar-footer" id="sidebarFooter">
@@ -1283,6 +1286,7 @@
 
       <!-- Main Area -->
       <div class="main-area">
+        <span id="mainContent" tabindex="-1" style="position:absolute;top:0;left:0;width:1px;height:1px;outline:none;"></span>
         <main class="main-scroll" id="mainScroll">
           <!-- Action Toolbar (Single Icon Mandate) -->
           <div class="toolbar">
@@ -1351,7 +1355,7 @@
               <div class="search-box">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4" stroke="var(--ico-cyan)"/></svg>
                 <input class="search-input" id="searchInput" type="text" placeholder="Поиск торрентов по имени или тегу..."/>
-                <button class="search-clear hidden" id="btnClearSearch" type="button" title="Clear">
+                <button class="search-clear hidden" id="btnClearSearch" type="button" data-storm-tip="Clear">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
                 </button>
               </div>
@@ -1366,7 +1370,7 @@
                 <option value="ratio" data-i18n="sort_ratio">По коэффициенту</option>
               </select>
 
-              <button class="btn-icon-sm" id="btnSortDir" type="button" data-i18n-title="sort_label" title="Sort">
+              <button class="btn-icon-sm" id="btnSortDir" type="button" data-i18n-title="sort_label" data-storm-tip="Sort">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" id="sortDirIcon"><path d="M5 7h7M5 12h5M5 17h3" stroke="var(--ico-indigo)"/><path d="M16 5v14M12.5 15.5L16 19l3.5-3.5" stroke="var(--ico-sky)"/></svg>
               </button>
 
@@ -1391,7 +1395,7 @@
                     <span class="col-picker-title" id="lblColPickerTitle" data-i18n="colPickerTitle">Настройка столбцов таблицы</span>
                     <div class="col-picker-head-actions">
                       <button class="btn-3d btn-ghost btn-sm" id="btnResetTableColumns" type="button" data-i18n="colResetDefaults">Сбросить столбцы по умолчанию</button>
-                      <button class="modal-close" id="btnCloseColPicker" type="button" data-i18n-title="close_btn" title="Закрыть" aria-label="Close">
+                      <button class="modal-close" id="btnCloseColPicker" type="button" data-i18n-title="close_btn" data-storm-tip="Закрыть" aria-label="Close">
                         <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12" stroke="var(--ico-rose)"/></svg>
                       </button>
                     </div>
@@ -1419,7 +1423,7 @@
                 <div class="stat-value" id="kpiDlSpeed">0 Б/с</div>
                 <div class="stat-sub" id="kpiDlSub">Без ограничений</div>
               </div>
-              <div class="kpi-col-resizer" data-kpi-split="0" data-i18n-title="tip_resize_col" title="Перетащите для изменения ширины (двойной клик - сброс)"></div>
+              <div class="kpi-col-resizer" data-kpi-split="0" data-i18n-title="tip_resize_col" data-storm-tip="Перетащите для изменения ширины (двойной клик - сброс)"></div>
             </div>
 
             <div class="stat-card kpi-card" id="kpiCardUl">
@@ -1431,7 +1435,7 @@
                 <div class="stat-value" id="kpiUlSpeed">0 Б/с</div>
                 <div class="stat-sub" id="kpiUlSub">Без ограничений</div>
               </div>
-              <div class="kpi-col-resizer" data-kpi-split="1" data-i18n-title="tip_resize_col" title="Перетащите для изменения ширины (двойной клик - сброс)"></div>
+              <div class="kpi-col-resizer" data-kpi-split="1" data-i18n-title="tip_resize_col" data-storm-tip="Перетащите для изменения ширины (двойной клик - сброс)"></div>
             </div>
 
             <div class="stat-card kpi-card" id="kpiCardActive">
@@ -1443,7 +1447,7 @@
                 <div class="stat-value" id="kpiActiveTorrents">0 / 0</div>
                 <div class="stat-sub" id="kpiPeersSub">Подключено пиров: 0</div>
               </div>
-              <div class="kpi-col-resizer" data-kpi-split="2" data-i18n-title="tip_resize_col" title="Перетащите для изменения ширины (двойной клик - сброс)"></div>
+              <div class="kpi-col-resizer" data-kpi-split="2" data-i18n-title="tip_resize_col" data-storm-tip="Перетащите для изменения ширины (двойной клик - сброс)"></div>
             </div>
 
             <div class="stat-card kpi-card" id="kpiCardTraffic">
@@ -1457,7 +1461,7 @@
               </div>
             </div>
           </section>
-          <div class="block-resizer-h stats-grid-resizer" id="statsGridResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" title="Перетащите для изменения высоты (двойной клик - сброс)"></div>
+          <div class="block-resizer-h stats-grid-resizer" id="statsGridResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" data-storm-tip="Перетащите для изменения высоты (двойной клик - сброс)"></div>
           </div>
 
           <!-- Collapsible Speed Chart Card -->
@@ -1486,7 +1490,7 @@
                   <div class="st-meter" id="speedLedMeter" role="meter" aria-label="Bandwidth activity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <span class="st-meter-seg"></span><span class="st-meter-seg"></span><span class="st-meter-seg"></span><span class="st-meter-seg"></span><span class="st-meter-seg"></span><span class="st-meter-seg"></span><span class="st-meter-seg"></span><span class="st-meter-seg is-mid"></span><span class="st-meter-seg is-mid"></span><span class="st-meter-seg is-mid"></span><span class="st-meter-seg is-peak"></span><span class="st-meter-seg is-peak"></span>
                   </div>
-                  <button class="btn-icon-sm" id="btnCollapseChart" type="button" data-i18n-title="toggleGraphBtn" title="Graph">
+                  <button class="btn-icon-sm" id="btnCollapseChart" type="button" data-i18n-title="toggleGraphBtn" data-storm-tip="Graph">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" stroke="var(--ico-indigo)"/></svg>
                   </button>
                 </div>
@@ -1495,7 +1499,7 @@
             <div class="speed-chart-body" id="speedChartBody">
               <canvas id="speedChart"></canvas>
             </div>
-            <div class="block-resizer-h speed-chart-resizer" id="speedChartResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" title="Перетащите для изменения высоты (двойной клик - сброс)"></div>
+            <div class="block-resizer-h speed-chart-resizer" id="speedChartResizer" role="separator" aria-orientation="horizontal" data-i18n-title="tip_resize_block" data-storm-tip="Перетащите для изменения высоты (двойной клик - сброс)"></div>
           </section>
 
           <!-- Compact Mode 3-Stat Ribbon -->
@@ -1581,7 +1585,7 @@
             </div>
             <div class="toolbar-group">
               <span class="pill-tag hidden" id="detailSelectedTitle"></span>
-              <button class="btn-icon-sm" id="btnToggleDrawer" type="button" data-i18n-title="tab_general" title="Details">
+              <button class="btn-icon-sm" id="btnToggleDrawer" type="button" data-i18n-title="tab_general" data-storm-tip="Details">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" stroke="var(--ico-indigo)"/></svg>
               </button>
             </div>
@@ -1782,12 +1786,15 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM TORRENT 3.1.3</span>
+        <span class="sb-brand" id="sbBrand">STORM TORRENT</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">LIVE</span>
       </div>
       <div class="sb-zone sb-center" id="sbSummary"></div>
       <div class="sb-zone sb-right tabular" id="sbTelemetry"></div>
+    </footer>
+    <footer class="storm-legal-footer" id="stormLegalFooter" role="contentinfo" aria-label="STORM TEAM">
+      <span class="storm-legal-copy">STORM TEAM | STORM PRISM 5.0.0 | &#169; 2026 STORM TEAM. Все права защищены.</span>
     </footer>
   </div>
 
@@ -1797,7 +1804,7 @@
     <button class="btn-3d btn-emerald btn-sm" id="btnBulkStart" type="button" data-i18n="start_torrent">Запустить</button>
     <button class="btn-3d btn-ghost btn-sm" id="btnBulkPause" type="button" data-i18n="pause_torrent">Пауза</button>
     <button class="btn-3d btn-danger btn-sm" id="btnBulkDelete" type="button" data-i18n="remove_torrent">Удалить</button>
-    <button class="btn-icon-sm" id="btnBulkClear" type="button" data-i18n-title="addClearSelection" title="Clear selection">
+    <button class="btn-icon-sm" id="btnBulkClear" type="button" data-i18n-title="addClearSelection" data-storm-tip="Clear selection">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
     </button>
   </div>
@@ -1807,7 +1814,7 @@
     <span id="clipboardMagnetText" data-i18n="clipboard_magnet_prompt">В буфере обмена обнаружена Magnet-ссылка. Добавить загрузку?</span>
     <span class="clipboard-banner-uri mono" id="clipboardMagnetUri"></span>
     <button class="btn-3d btn-primary btn-sm" id="btnClipboardAddMagnet" type="button" data-i18n="add_magnet">Добавить Magnet</button>
-    <button class="btn-icon-sm" id="btnClipboardDismiss" type="button" data-i18n-title="close_btn" title="Close">
+    <button class="btn-icon-sm" id="btnClipboardDismiss" type="button" data-i18n-title="close_btn" data-storm-tip="Close">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
     </button>
   </div>
@@ -1916,7 +1923,7 @@
           <h3 class="modal-title" id="addModalTitle" data-i18n="add_modal_title">Добавить торрент</h3>
         </div>
         <div class="add-v2-head-actions">
-          <button class="btn-icon-sm" id="btnResetAddModalSize" type="button" data-i18n-title="reset_modal_size" title="Сбросить размер окна" aria-label="Reset window size">
+          <button class="btn-icon-sm" id="btnResetAddModalSize" type="button" data-i18n-title="reset_modal_size" data-storm-tip="Сбросить размер окна" aria-label="Reset window size">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><path d="M9 12a3 3 0 1 1 .9 2.1M9 9.5V12h2.5" stroke="var(--ico-indigo)"/></svg>
           </button>
         </div>
@@ -1985,7 +1992,7 @@
               <label class="add-v2-label" for="addCategory" data-i18n="add_category">Категория</label>
               <div class="category-row-inline">
                 <select class="storm-select" id="addCategory"></select>
-                <button class="btn-3d btn-ghost btn-add-cat" id="btnAddInlineCat" type="button" title="Создать категорию">
+                <button class="btn-3d btn-ghost btn-add-cat" id="btnAddInlineCat" type="button" data-storm-tip="Создать категорию">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>
                 </button>
               </div>
@@ -2089,7 +2096,7 @@
               </div>
               <div class="add-info-row">
                 <span class="add-info-key" data-i18n="info_hash_label">Инфо-хеш</span>
-                <span class="add-info-val add-info-hash" id="addInfoHash" title="Copy">-</span>
+                <span class="add-info-val add-info-hash" id="addInfoHash" data-storm-tip="Copy">-</span>
               </div>
               <div class="add-info-row">
                 <span class="add-info-key" data-i18n="info_comment">Комментарий</span>
@@ -2161,31 +2168,31 @@
 
               <div class="one-g-one-r-exclude-grid" id="oneG1rExcludeGrid">
                 <span class="one-g-one-r-exclude-label" id="lblOneG1rHide" data-i18n="oneG1rHideLabel">Скрыть:</span>
-                <label class="one-g-one-r-opt" id="tipRomHideBeta" title="Скрыть бета-, альфа-, WIP- и отладочные сборки">
+                <label class="one-g-one-r-opt" id="tipRomHideBeta" data-storm-tip="Скрыть бета-, альфа-, WIP- и отладочные сборки">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHideBeta" checked/>
                   <span>Beta</span>
                 </label>
-                <label class="one-g-one-r-opt" id="tipRomHideProto" title="Скрыть прототипы (Proto, Possible Proto)">
+                <label class="one-g-one-r-opt" id="tipRomHideProto" data-storm-tip="Скрыть прототипы (Proto, Possible Proto)">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHideProto" checked/>
                   <span>Proto</span>
                 </label>
-                <label class="one-g-one-r-opt" id="tipRomHideDemo" title="Скрыть демо-, промо- и киоск-версии">
+                <label class="one-g-one-r-opt" id="tipRomHideDemo" data-storm-tip="Скрыть демо-, промо- и киоск-версии">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHideDemo" checked/>
                   <span>Demo</span>
                 </label>
-                <label class="one-g-one-r-opt" id="tipRomHideSample" title="Скрыть семпл-версии и семплеры">
+                <label class="one-g-one-r-opt" id="tipRomHideSample" data-storm-tip="Скрыть семпл-версии и семплеры">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHideSample" checked/>
                   <span>Sample</span>
                 </label>
-                <label class="one-g-one-r-opt" id="tipRomHideUnl" title="Скрыть нелицензионные, aftermarket, хоумбрю и хаки">
+                <label class="one-g-one-r-opt" id="tipRomHideUnl" data-storm-tip="Скрыть нелицензионные, aftermarket, хоумбрю и хаки">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHideUnl" checked/>
                   <span>Unl</span>
                 </label>
-                <label class="one-g-one-r-opt" id="tipRomHidePirate" title="Скрыть пиратские и бутлег-дампы">
+                <label class="one-g-one-r-opt" id="tipRomHidePirate" data-storm-tip="Скрыть пиратские и бутлег-дампы">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHidePirate" checked/>
                   <span>Pirate</span>
                 </label>
-                <label class="one-g-one-r-opt" id="tipRomHideBios" title="Скрыть системные BIOS, прошивки и служебные программы">
+                <label class="one-g-one-r-opt" id="tipRomHideBios" data-storm-tip="Скрыть системные BIOS, прошивки и служебные программы">
                   <input class="storm-checkbox" type="checkbox" id="chkRomHideBios" checked/>
                   <span>BIOS</span>
                 </label>
@@ -2267,10 +2274,10 @@
                   <span class="vfile-root-name" id="vfileRootName">-</span>
                   <input class="vfile-rename-input vfile-root-rename-input hidden" id="vfileRootRenameInput" type="text"/>
                   <div class="vfile-root-actions">
-                    <button class="vfile-root-rename-btn" id="vfileRootRenameBtn" type="button" title="Переименовать папку">
+                    <button class="vfile-root-rename-btn" id="vfileRootRenameBtn" type="button" data-storm-tip="Переименовать папку">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
                     </button>
-                    <button class="vfile-add-folder-btn" id="vfileRootAddFolderBtn" type="button" title="Создать подпапку">
+                    <button class="vfile-add-folder-btn" id="vfileRootAddFolderBtn" type="button" data-storm-tip="Создать подпапку">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>
                     </button>
                   </div>
@@ -2388,9 +2395,9 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="preview_title">Предпросмотр интерфейса</span>
               </span>
-              <span class="preview-state-badge" id="previewStateBadge">STORM DAY - #8B5CF6 - Century Gothic</span>
+              <span class="preview-state-badge" id="previewStateBadge">STORM MIDNIGHT - #8B5CF6 - Century Gothic</span>
             </div>
-            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="day">
+            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="midnight">
               <div class="ap-titlebar">
                 <div class="ap-tb-left">
                   <span class="ap-logo-dot"></span>
@@ -2423,6 +2430,7 @@
                 </div>
               </div>
             </div>
+            <div id="stormLivePreviewHost" class="storm-live-preview-host" style="margin-top:10px;"></div>
           </div>
 
           <div class="settings-section-card">
@@ -2485,7 +2493,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/></svg>
                 <span data-i18n="setting_icon_pack">Комплект иконок</span>
               </label>
-              <div class="hyp-option-grid hyp-grid-5" id="iconPackGrid"></div>
+              <div class="hyp-option-grid hyp-grid-8" id="iconPackGrid"></div>
             </div>
             <div class="form-row">
               <label class="form-label settings-pane-label">
@@ -3311,7 +3319,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="9" y="9" width="6" height="6" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.26"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.1.3</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.2.0</span>
             </div>
             <div class="settings-grid">
               <label class="toggle-label">
@@ -3519,7 +3527,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="about-ver tabular" id="aboutVersion">3.1.3</div>
+              <div class="about-ver-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div class="about-ver tabular" id="aboutVersion">3.2.0</div><span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span></div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
@@ -3533,7 +3541,7 @@
 
           <div class="about-ack-card">
             <strong data-i18n="ack_title">Благодарности и экосистема</strong>
-            <p data-i18n="ack_summary">Rust, librqbit, Tokio, Axum, tao/wry, ClrMamePro / No-Intro / Redump DAT, STORM LIMITS, STORM READER, STORM MINERVA - STORM MONOLITH (STORM AURORA FLUID).</p>
+            <p data-i18n="ack_summary">Rust, librqbit, Tokio, Axum, tao/wry, ClrMamePro / No-Intro / Redump DAT, STORM LIMITS, STORM READER, STORM MINERVA - STORM PRISM (STORM AURORA FLUID).</p>
           </div>
         </div>
         </div>
@@ -3706,7 +3714,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.1.3"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.2.0"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>
@@ -3762,7 +3770,7 @@
               <input class="storm-input" id="rssNewUrl" type="text" placeholder="https://example.com/rss.xml"/>
             </div>
             <div class="folder-picker-row">
-              <input class="storm-input" id="rssNewInterval" type="number" min="1" max="1440" value="15" title="Интервал опроса (мин)"/>
+              <input class="storm-input" id="rssNewInterval" type="number" min="1" max="1440" value="15" data-storm-tip="Интервал опроса (мин)"/>
               <button class="btn-3d btn-primary btn-sm" id="btnRssAddFeed" type="button" data-i18n="btn_add">Добавить</button>
             </div>
           </div>
@@ -4146,7 +4154,7 @@
 
   <div class="add-drag-ghost hidden" id="addDragGhost"></div>
 
-  <!-- Ctrl+K Smart Search Command Palette (STORM MONOLITH) -->
+  <!-- Ctrl+K Smart Search Command Palette (STORM PRISM) -->
   <div class="modal-backdrop hidden" id="cmdPaletteModal" role="dialog" aria-modal="true" aria-label="Smart Search">
     <div class="modal-card hyp-cmd-modal">
       <div class="hyp-cmd-head">
@@ -4159,6 +4167,7 @@
   </div>
 
   <script src="/i18n.js"></script>
+  <script src="/storm_prism_runtime.js"></script>
   <script src="/one-g-one-r.js"></script>
   <script src="/guide.js"></script>
   <script src="/storm_uniform_icon_grid.js"></script>

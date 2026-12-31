@@ -136,6 +136,63 @@ pub extern "system" fn Java_com_storm_torrent_RustCore_startServer<'local>(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_storm_torrent_RustCore_updateStoragePaths<'local>(
+    mut env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    data_dir: JString<'local>,
+    private_dir: JString<'local>,
+    os_lang: JString<'local>,
+) -> jboolean {
+    let data_dir_str = jstring_to_rust(&mut env, &data_dir);
+    let private_dir_str = jstring_to_rust(&mut env, &private_dir);
+    let os_lang_str = jstring_to_rust(&mut env, &os_lang);
+
+    if data_dir_str.trim().is_empty() {
+        return JNI_FALSE;
+    }
+    let data_path = PathBuf::from(data_dir_str.trim());
+    let private_path = if private_dir_str.trim().is_empty() {
+        data_path.clone()
+    } else {
+        PathBuf::from(private_dir_str.trim())
+    };
+    storage::set_android_paths(data_path.clone(), private_path.clone(), os_lang_str);
+
+    let engine_opt = {
+        let slot = runtime_slot().lock().unwrap_or_else(|e| e.into_inner());
+        slot.as_ref().map(|rt| Arc::clone(&rt.engine))
+    };
+
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let new_dl = data_path.join("Downloads");
+        let _ = std::fs::create_dir_all(&new_dl);
+        if let Some(engine) = engine_opt {
+            let mut settings = engine
+                .settings
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let cur_dir = settings.download_dir.trim().to_string();
+            let private_prefix = private_path.to_string_lossy().to_string();
+            let should_promote = cur_dir.is_empty()
+                || cur_dir.contains("storm_torrent_fallback")
+                || (!private_prefix.is_empty() && cur_dir.starts_with(&private_prefix));
+            if should_promote {
+                settings.download_dir = new_dl.to_string_lossy().to_string();
+                let _ = engine.update_settings(settings);
+            }
+        }
+        true
+    }));
+
+    if matches!(res, Ok(true)) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_storm_torrent_RustCore_stopServer(
     _env: JNIEnv<'_>,
     _cls: JClass<'_>,
@@ -145,22 +202,13 @@ pub extern "system" fn Java_com_storm_torrent_RustCore_stopServer(
         slot.take()
     };
     if let Some(runtime) = taken {
-        runtime.web.shutdown();
-        let settings_snap = runtime
-            .engine
-            .settings
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let _ = storage::save_settings(&settings_snap);
-        let meta_snap = runtime
-            .engine
-            .meta
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let _ = storage::save_meta_store(&meta_snap);
-        drop(runtime);
+        let AndroidRuntime { rt, engine, web, .. } = runtime;
+        web.shutdown();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.graceful_shutdown();
+        }));
+        drop(engine);
+        rt.shutdown_timeout(std::time::Duration::from_secs(3));
     }
 }
 

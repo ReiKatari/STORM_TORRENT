@@ -45,6 +45,8 @@ const MOBILE_CSS: &str = include_str!("../ui/mobile.css");
 const MOBILE_JS: &str = include_str!("../ui/mobile.js");
 const I18N_JS: &str = include_str!("../ui/i18n.js");
 const UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
+const STORM_PRISM_CSS: &str = include_str!("../ui/storm_prism.css");
+const STORM_PRISM_RUNTIME_JS: &str = include_str!("../ui/storm_prism_runtime.js");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
 const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
 const GUIDE_ADD_PNG: &[u8] = include_bytes!("../assets/guide/add.png");
@@ -64,6 +66,172 @@ const LOGIN_RATE_LIMIT_PRUNE_THRESHOLD: usize = 1024;
 const MAX_UPLOAD_BODY_BYTES: usize = 128 * 1024 * 1024;
 const MAX_SNAPSHOT_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
+const IPC_TOKEN_FILENAME: &str = "ipc_token";
+
+fn ipc_token_cache() -> &'static RwLock<Option<String>> {
+    static CACHE: std::sync::OnceLock<RwLock<Option<String>>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(None))
+}
+
+fn is_valid_ipc_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(unix)]
+fn restrict_ipc_token_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let perms = std::fs::Permissions::from_mode(0o600);
+    if let Err(err) = std::fs::set_permissions(path, perms) {
+        eprintln!("STORM TORRENT: failed to restrict ipc_token permissions: {err}");
+    }
+}
+
+#[cfg(not(unix))]
+fn restrict_ipc_token_permissions(_path: &Path) {}
+
+/// Generates and persists a fresh 32-byte random hex IPC secret token in `app_data_dir()`.
+/// Intended to be called once by the primary instance immediately after acquiring the instance lock.
+pub fn init_ipc_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rng().fill(&mut bytes);
+    let generated: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let path = storage::app_data_dir().join(IPC_TOKEN_FILENAME);
+    if let Err(err) = storage::write_bytes_atomic(&path, generated.as_bytes()) {
+        eprintln!("STORM TORRENT: failed to persist ipc_token: {err}");
+    } else {
+        restrict_ipc_token_permissions(&path);
+    }
+    if let Ok(mut guard) = ipc_token_cache().write() {
+        *guard = Some(generated.clone());
+    }
+    generated
+}
+
+/// Reads the local-only IPC secret token from disk without creating or overwriting it.
+pub fn read_ipc_token() -> Option<String> {
+    let path = storage::app_data_dir().join(IPC_TOKEN_FILENAME);
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let trimmed = raw.trim().to_string();
+    if is_valid_ipc_token(&trimmed) {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
+/// Returns the cached IPC secret token, falling back to reading or generating one if unset.
+pub fn get_or_create_ipc_token() -> String {
+    if let Ok(guard) = ipc_token_cache().read() {
+        if let Some(ref cached) = *guard {
+            return cached.clone();
+        }
+    }
+    if let Some(disk_tok) = read_ipc_token() {
+        if let Ok(mut guard) = ipc_token_cache().write() {
+            *guard = Some(disk_tok.clone());
+        }
+        return disk_tok;
+    }
+    init_ipc_token()
+}
+
+fn expected_ipc_token() -> Option<String> {
+    if let Ok(guard) = ipc_token_cache().read() {
+        if let Some(ref cached) = *guard {
+            return Some(cached.clone());
+        }
+    }
+    read_ipc_token()
+}
+
+struct SseHubInner {
+    subscribers: usize,
+    running: bool,
+}
+
+struct SseHub {
+    tx: watch::Sender<Arc<str>>,
+    inner: std::sync::Mutex<SseHubInner>,
+}
+
+struct SseSubscriberGuard {
+    hub: Arc<SseHub>,
+}
+
+impl Drop for SseSubscriberGuard {
+    fn drop(&mut self) {
+        if let Ok(mut inner) = self.hub.inner.lock() {
+            inner.subscribers = inner.subscribers.saturating_sub(1);
+        }
+    }
+}
+
+impl SseHub {
+    fn new() -> Arc<Self> {
+        let (tx, _rx) = watch::channel(Arc::<str>::from(""));
+        Arc::new(Self {
+            tx,
+            inner: std::sync::Mutex::new(SseHubInner {
+                subscribers: 0,
+                running: false,
+            }),
+        })
+    }
+
+    fn subscribe(
+        self: &Arc<Self>,
+        engine: Arc<TorrentEngine>,
+        shutdown_flag: Arc<std::sync::atomic::AtomicBool>,
+    ) -> (watch::Receiver<Arc<str>>, SseSubscriberGuard) {
+        let rx = self.tx.subscribe();
+        let should_spawn = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.subscribers = inner.subscribers.saturating_add(1);
+            if !inner.running {
+                inner.running = true;
+                true
+            } else {
+                false
+            }
+        };
+        if should_spawn {
+            let hub = Arc::clone(self);
+            tokio::spawn(async move {
+                let mut iv = tokio::time::interval(Duration::from_secs(1));
+                loop {
+                    iv.tick().await;
+                    if shutdown_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        let mut inner = hub.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        inner.running = false;
+                        break;
+                    }
+                    {
+                        let mut inner = hub.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        if inner.subscribers == 0 {
+                            inner.running = false;
+                            break;
+                        }
+                    }
+                    let eng = Arc::clone(&engine);
+                    let json_res = tokio::task::spawn_blocking(move || {
+                        let payload = compact_state_for_stream(eng.build_full_state());
+                        serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
+                    })
+                    .await;
+                    if let Ok(json) = json_res {
+                        let _ = hub.tx.send(Arc::from(json));
+                    }
+                }
+            });
+        }
+        (
+            rx,
+            SseSubscriberGuard {
+                hub: Arc::clone(self),
+            },
+        )
+    }
+}
 
 fn build_proxy_http_client() -> reqwest::Client {
     reqwest::Client::builder()
@@ -96,6 +264,7 @@ impl WebServerHandle {
         let (restart_tx, mut restart_rx) = watch::channel(0u64);
         let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let loop_shutdown_flag = shutdown_flag.clone();
+        let _ = get_or_create_ipc_token();
         let state = Arc::new(WebState {
             engine: engine.clone(),
             sessions: RwLock::new(HashMap::new()),
@@ -107,6 +276,8 @@ impl WebServerHandle {
             on_external_arg,
             on_settings_updated,
             restart_tx: restart_tx.clone(),
+            sse_hub: SseHub::new(),
+            shutdown_flag: shutdown_flag.clone(),
         });
 
         let run_loop = async move {
@@ -234,7 +405,6 @@ impl WebServerHandle {
         let _ = self.restart_tx.send(next);
     }
 
-    #[allow(dead_code)]
     pub fn shutdown(&self) {
         self.shutdown_flag
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -250,6 +420,8 @@ pub async fn start_embedded_android_server(
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await?;
     let port = listener.local_addr()?.port();
     let (restart_tx, mut restart_rx) = watch::channel(0u64);
+    let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _ = get_or_create_ipc_token();
     let state = Arc::new(WebState {
         engine: engine.clone(),
         sessions: RwLock::new(HashMap::new()),
@@ -261,6 +433,8 @@ pub async fn start_embedded_android_server(
         on_external_arg: None,
         on_settings_updated: None,
         restart_tx: restart_tx.clone(),
+        sse_hub: SseHub::new(),
+        shutdown_flag: shutdown_flag.clone(),
     });
     let app = build_router(state);
     tokio::spawn(async move {
@@ -277,7 +451,7 @@ pub async fn start_embedded_android_server(
         port,
         WebServerHandle {
             restart_tx,
-            shutdown_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            shutdown_flag,
         },
     ))
 }
@@ -473,6 +647,8 @@ struct WebState {
     on_external_arg: Option<Arc<dyn Fn(String) + Send + Sync>>,
     on_settings_updated: Option<Arc<dyn Fn(&AppSettings) + Send + Sync>>,
     restart_tx: watch::Sender<u64>,
+    sse_hub: Arc<SseHub>,
+    shutdown_flag: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl WebState {
@@ -735,7 +911,7 @@ async fn security_headers_middleware(
         );
         if is_mutating {
             if let Some(origin_val) = req.headers().get(axum::http::header::ORIGIN).and_then(|v| v.to_str().ok()) {
-                if origin_val != "null" && !is_allowed_cors_origin(origin_val, None) {
+                if !is_allowed_cors_origin(origin_val, None) {
                     return (StatusCode::FORBIDDEN, "Blocked cross-origin API request").into_response();
                 }
             }
@@ -743,7 +919,7 @@ async fn security_headers_middleware(
                 let has_explicit_auth = req.headers().contains_key(AUTHORIZATION)
                     || req.headers().contains_key("x-storm-token")
                     || req.headers().contains_key("x-storm-pin")
-                    || (path == "/api/storm/open-arg" && req.headers().contains_key("x-storm-instance"));
+                    || (path == "/api/storm/open-arg" && req.headers().contains_key("x-storm-ipc-token"));
                 if sfs.eq_ignore_ascii_case("cross-site") && !has_explicit_auth {
                     return (StatusCode::FORBIDDEN, "Blocked cross-site browser mutation").into_response();
                 }
@@ -765,10 +941,11 @@ async fn security_headers_middleware(
         HeaderName::from_static("referrer-policy"),
         HeaderValue::from_static("no-referrer"),
     );
+    // Keep 'unsafe-inline' until existing inline event/style attributes in ui/app.js and ui/mobile.js are refactored.
     headers.insert(
         HeaderName::from_static("content-security-policy"),
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'self'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; trusted-types storm-sovereign-safe default;",
         ),
     );
     resp
@@ -810,6 +987,8 @@ fn build_router(state: Arc<WebState>) -> Router {
         .route("/i18n.js", get(serve_i18n))
         .route("/guide.js", get(serve_guide_js))
         .route("/storm_uniform_icon_grid.js", get(serve_uniform_icon_grid_js))
+        .route("/storm_prism.css", get(serve_storm_prism_css))
+        .route("/storm_prism_runtime.js", get(serve_storm_prism_runtime_js))
         .route("/icon.png", get(serve_icon))
         .route("/guide/main.png", get(serve_guide_main))
         .route("/guide/add.png", get(serve_guide_add))
@@ -1032,102 +1211,236 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 // Public Static & PWA Endpoints
 // ============================================================================
 
+fn fnv1a_64_etag(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("\"{}-{}-{h:016x}\"", env!("CARGO_PKG_VERSION"), bytes.len())
+}
+
+fn if_none_match_matches(headers: &HeaderMap, etag: &str) -> bool {
+    let Some(raw) = headers
+        .get(axum::http::header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    raw.split(',').any(|cand| {
+        let t = cand.trim();
+        t == "*" || t == etag || t.strip_prefix("W/") == Some(etag)
+    })
+}
+
+fn serve_embedded_bytes(
+    headers: &HeaderMap,
+    content_type: &'static str,
+    cache_control: &'static str,
+    bytes: &'static [u8],
+) -> Response {
+    let etag = fnv1a_64_etag(bytes);
+    if if_none_match_matches(headers, &etag) {
+        let mut resp = StatusCode::NOT_MODIFIED.into_response();
+        if let Ok(hv) = HeaderValue::from_str(&etag) {
+            resp.headers_mut().insert(axum::http::header::ETAG, hv);
+        }
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static(cache_control),
+        );
+        return resp;
+    }
+    let mut resp = (StatusCode::OK, bytes).into_response();
+    resp.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    resp.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static(cache_control),
+    );
+    if let Ok(hv) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(axum::http::header::ETAG, hv);
+    }
+    resp
+}
+
 async fn serve_index(
     State(state): State<Arc<WebState>>,
+    headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    let mut resp = Html(MOBILE_HTML).into_response();
-    if let (Some(ref local_tok), Some(q_tok)) = (&state.local_token, q.get("token")) {
+    let setting_cookie = if let (Some(ref local_tok), Some(q_tok)) = (&state.local_token, q.get("token")) {
         if ct_eq_str(q_tok.trim(), local_tok) {
-            let sid = state.create_session();
-            let cookie = format!("SID={sid}; Path=/; HttpOnly; SameSite=Lax");
-            if let Ok(hv) = HeaderValue::from_str(&cookie) {
-                resp.headers_mut().insert(SET_COOKIE, hv);
-            }
+            Some(state.create_session())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let etag = fnv1a_64_etag(MOBILE_HTML.as_bytes());
+    if setting_cookie.is_none() && if_none_match_matches(&headers, &etag) {
+        let mut resp = StatusCode::NOT_MODIFIED.into_response();
+        if let Ok(hv) = HeaderValue::from_str(&etag) {
+            resp.headers_mut().insert(axum::http::header::ETAG, hv);
+        }
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache"),
+        );
+        return resp;
+    }
+
+    let mut resp = Html(MOBILE_HTML).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
+    if let Ok(hv) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(axum::http::header::ETAG, hv);
+    }
+    if let Some(sid) = setting_cookie {
+        let cookie = format!("SID={sid}; Path=/; HttpOnly; SameSite=Lax");
+        if let Ok(hv) = HeaderValue::from_str(&cookie) {
+            resp.headers_mut().insert(SET_COOKIE, hv);
         }
     }
     resp
 }
 
-async fn serve_fonts_css() -> impl IntoResponse {
-    (
-        [
-            (CONTENT_TYPE, "text/css; charset=utf-8"),
-            (axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-        ],
-        crate::embedded_fonts::UI_FONTS_CSS,
+async fn serve_fonts_css(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "text/css; charset=utf-8",
+        "public, max-age=31536000, immutable",
+        crate::embedded_fonts::UI_FONTS_CSS.as_bytes(),
     )
 }
 
-async fn serve_font_file(AxumPath(name): AxumPath<String>) -> Response {
+async fn serve_font_file(headers: HeaderMap, AxumPath(name): AxumPath<String>) -> Response {
     let key = format!("/fonts/{name}");
     if let Some(bytes) = crate::embedded_fonts::get_font(&key) {
-        (
-            [
-                (CONTENT_TYPE, "font/woff2"),
-                (axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-            ],
+        serve_embedded_bytes(
+            &headers,
+            "font/woff2",
+            "public, max-age=31536000, immutable",
             bytes,
         )
-            .into_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
     }
 }
 
-async fn serve_css() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "text/css; charset=utf-8")], MOBILE_CSS)
-}
-
-async fn serve_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
-        MOBILE_JS,
+async fn serve_css(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "text/css; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        MOBILE_CSS.as_bytes(),
     )
 }
 
-async fn serve_i18n() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
-        I18N_JS,
+async fn serve_js(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "application/javascript; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        MOBILE_JS.as_bytes(),
     )
 }
 
-async fn serve_uniform_icon_grid_js() -> impl IntoResponse {
-    (
-        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
-        UNIFORM_ICON_GRID_JS,
+async fn serve_i18n(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "application/javascript; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        I18N_JS.as_bytes(),
     )
 }
 
-async fn serve_guide_js() -> impl IntoResponse {
-    (
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
-        embedded_guide::UI_GUIDE_JS,
+async fn serve_uniform_icon_grid_js(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "application/javascript; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        UNIFORM_ICON_GRID_JS.as_bytes(),
     )
 }
 
-async fn serve_icon() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "image/png")], ICON_128_PNG)
+async fn serve_guide_js(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "application/javascript; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        embedded_guide::UI_GUIDE_JS.as_bytes(),
+    )
 }
 
-async fn serve_guide_main() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "image/png")], GUIDE_MAIN_PNG)
+async fn serve_storm_prism_css(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "text/css; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        STORM_PRISM_CSS.as_bytes(),
+    )
 }
 
-async fn serve_guide_add() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "image/png")], GUIDE_ADD_PNG)
+async fn serve_storm_prism_runtime_js(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "application/javascript; charset=utf-8",
+        "public, max-age=3600, must-revalidate",
+        STORM_PRISM_RUNTIME_JS.as_bytes(),
+    )
 }
 
-async fn serve_guide_stats() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "image/png")], GUIDE_STATS_PNG)
+async fn serve_icon(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "image/png",
+        "public, max-age=3600, must-revalidate",
+        ICON_128_PNG,
+    )
 }
 
-async fn serve_guide_settings() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "image/png")], GUIDE_SETTINGS_PNG)
+async fn serve_guide_main(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "image/png",
+        "public, max-age=3600, must-revalidate",
+        GUIDE_MAIN_PNG,
+    )
 }
 
-async fn serve_manifest() -> impl IntoResponse {
+async fn serve_guide_add(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "image/png",
+        "public, max-age=3600, must-revalidate",
+        GUIDE_ADD_PNG,
+    )
+}
+
+async fn serve_guide_stats(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "image/png",
+        "public, max-age=3600, must-revalidate",
+        GUIDE_STATS_PNG,
+    )
+}
+
+async fn serve_guide_settings(headers: HeaderMap) -> Response {
+    serve_embedded_bytes(
+        &headers,
+        "image/png",
+        "public, max-age=3600, must-revalidate",
+        GUIDE_SETTINGS_PNG,
+    )
+}
+
+async fn serve_manifest(headers: HeaderMap) -> Response {
     let manifest = serde_json::json!({
         "name": "STORM TORRENT",
         "short_name": "STORM",
@@ -1145,10 +1458,32 @@ async fn serve_manifest() -> impl IntoResponse {
             }
         ]
     });
-    (
-        [(CONTENT_TYPE, "application/manifest+json; charset=utf-8")],
-        manifest.to_string(),
-    )
+    let body = manifest.to_string();
+    let etag = fnv1a_64_etag(body.as_bytes());
+    if if_none_match_matches(&headers, &etag) {
+        let mut resp = StatusCode::NOT_MODIFIED.into_response();
+        if let Ok(hv) = HeaderValue::from_str(&etag) {
+            resp.headers_mut().insert(axum::http::header::ETAG, hv);
+        }
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=3600, must-revalidate"),
+        );
+        return resp;
+    }
+    let mut resp = (StatusCode::OK, body).into_response();
+    resp.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/manifest+json; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600, must-revalidate"),
+    );
+    if let Ok(hv) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(axum::http::header::ETAG, hv);
+    }
+    resp
 }
 
 fn record_web_activity(
@@ -1181,6 +1516,11 @@ async fn storm_info(
         let s = state.engine.settings.read().unwrap_or_else(|e| e.into_inner());
         (s.web_port, s.web_enabled && s.web_allow_lan)
     };
+    let (host_name, lan_ip) = tokio::task::spawn_blocking(|| {
+        (detect_host_name(), storage::get_lan_ip().unwrap_or_default())
+    })
+    .await
+    .unwrap_or_else(|_| (String::new(), String::new()));
     Json(serde_json::json!({
         "app": "STORM TORRENT",
         "version": env!("CARGO_PKG_VERSION"),
@@ -1188,10 +1528,9 @@ async fn storm_info(
         "engine": "librqbit",
         "minerva_compatible": true,
         "auth_required": auth_required,
-        "host_name": detect_host_name(),
-        "lan_ip": storage::get_lan_ip().unwrap_or_default(),
+        "host_name": host_name,
+        "lan_ip": lan_ip,
         "web_port": web_port,
-        "instance_id": storage::get_or_create_instance_id(),
         "pairing_enabled": pairing_enabled
     }))
 }
@@ -1274,13 +1613,15 @@ async fn storm_open_arg(
     if !peer_ip.ip().is_loopback() {
         return forbidden();
     }
-    let expected_inst = storage::get_or_create_instance_id();
-    let provided_inst = headers
-        .get("x-storm-instance")
+    let Some(expected_tok) = expected_ipc_token() else {
+        return forbidden();
+    };
+    let provided_tok = headers
+        .get("x-storm-ipc-token")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .unwrap_or("");
-    if !ct_eq_str(provided_inst, &expected_inst) {
+    if !is_valid_ipc_token(provided_tok) || !ct_eq_str(provided_tok, &expected_tok) {
         return forbidden();
     }
 
@@ -2343,11 +2684,16 @@ async fn qbit_torrents_rename(
         return r;
     }
     let form = read_form_map(q, body).await;
-    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
-    let name = form.get("name").map(|s| s.as_str()).unwrap_or_default();
-    match state.engine.rename_torrent(hash, name) {
-        Ok(()) => (StatusCode::OK, "").into_response(),
-        Err(err) => (StatusCode::NOT_FOUND, format!("{err:#}")).into_response(),
+    let hash = form
+        .get("hash")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let name = form.get("name").cloned().unwrap_or_default();
+    let engine = Arc::clone(&state.engine);
+    match tokio::task::spawn_blocking(move || engine.rename_torrent(&hash, &name)).await {
+        Ok(Ok(())) => (StatusCode::OK, "").into_response(),
+        Ok(Err(err)) => (StatusCode::NOT_FOUND, format!("{err:#}")).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{err}")).into_response(),
     }
 }
 
@@ -2362,12 +2708,18 @@ async fn qbit_torrents_rename_file(
         return r;
     }
     let form = read_form_map(q, body).await;
-    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
-    let old_path = form.get("oldPath").map(|s| s.as_str()).unwrap_or_default();
-    let new_path = form.get("newPath").map(|s| s.as_str()).unwrap_or_default();
-    match state.engine.rename_file(hash, old_path, new_path) {
-        Ok(()) => (StatusCode::OK, "").into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    let hash = form
+        .get("hash")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let old_path = form.get("oldPath").cloned().unwrap_or_default();
+    let new_path = form.get("newPath").cloned().unwrap_or_default();
+    let engine = Arc::clone(&state.engine);
+    match tokio::task::spawn_blocking(move || engine.rename_file(&hash, &old_path, &new_path)).await
+    {
+        Ok(Ok(())) => (StatusCode::OK, "").into_response(),
+        Ok(Err(err)) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{err}")).into_response(),
     }
 }
 
@@ -2382,12 +2734,19 @@ async fn qbit_torrents_rename_folder(
         return r;
     }
     let form = read_form_map(q, body).await;
-    let hash = form.get("hash").map(|s| s.trim()).unwrap_or_default();
-    let old_path = form.get("oldPath").map(|s| s.as_str()).unwrap_or_default();
-    let new_path = form.get("newPath").map(|s| s.as_str()).unwrap_or_default();
-    match state.engine.rename_folder(hash, old_path, new_path) {
-        Ok(()) => (StatusCode::OK, "").into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    let hash = form
+        .get("hash")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let old_path = form.get("oldPath").cloned().unwrap_or_default();
+    let new_path = form.get("newPath").cloned().unwrap_or_default();
+    let engine = Arc::clone(&state.engine);
+    match tokio::task::spawn_blocking(move || engine.rename_folder(&hash, &old_path, &new_path))
+        .await
+    {
+        Ok(Ok(())) => (StatusCode::OK, "").into_response(),
+        Ok(Err(err)) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{err}")).into_response(),
     }
 }
 
@@ -2481,13 +2840,15 @@ async fn qbit_torrents_set_location(
         &state.engine,
         form.get("hashes").map(|s| s.as_str()).unwrap_or_default(),
     );
-    let location = form.get("location").map(|s| s.as_str()).unwrap_or_default();
-    if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(location) {
+    let location = form.get("location").cloned().unwrap_or_default();
+    if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(&location) {
         return forbidden();
     }
-    match state.engine.set_location(&hashes, location) {
-        Ok(()) => (StatusCode::OK, "").into_response(),
-        Err(err) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+    let engine = Arc::clone(&state.engine);
+    match tokio::task::spawn_blocking(move || engine.set_location(&hashes, &location)).await {
+        Ok(Ok(())) => (StatusCode::OK, "").into_response(),
+        Ok(Err(err)) => (StatusCode::BAD_REQUEST, format!("{err:#}")).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{err}")).into_response(),
     }
 }
 
@@ -2524,6 +2885,9 @@ async fn qbit_torrents_create_category(
     let form = read_form_map(q, body).await;
     let category = form.get("category").map(|s| s.as_str()).unwrap_or_default();
     let save_path = form.get("savePath").map(|s| s.as_str()).unwrap_or_default();
+    if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(save_path) {
+        return forbidden();
+    }
     state.engine.create_category(category, save_path);
     (StatusCode::OK, "").into_response()
 }
@@ -2858,13 +3222,27 @@ async fn storm_stream(
         return r;
     }
 
-    let interval = tokio::time::interval(Duration::from_secs(1));
-    let stream = stream::unfold((state, interval), |(st, mut iv)| async move {
-        iv.tick().await;
-        let payload = compact_state_for_stream(st.engine.build_full_state());
-        let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
-        let event = Event::default().data(json);
-        Some((Ok::<Event, Infallible>(event), (st, iv)))
+    let (rx, guard) = state
+        .sse_hub
+        .subscribe(Arc::clone(&state.engine), Arc::clone(&state.shutdown_flag));
+    let stream = stream::unfold((rx, guard, false), |(mut rx, guard, sent_initial)| async move {
+        if !sent_initial {
+            let initial = rx.borrow_and_update().clone();
+            if !initial.is_empty() {
+                let event = Event::default().data(initial.as_ref());
+                return Some((Ok::<Event, Infallible>(event), (rx, guard, true)));
+            }
+        }
+        loop {
+            if rx.changed().await.is_err() {
+                return None;
+            }
+            let next = rx.borrow_and_update().clone();
+            if !next.is_empty() {
+                let event = Event::default().data(next.as_ref());
+                return Some((Ok::<Event, Infallible>(event), (rx, guard, true)));
+            }
+        }
     });
 
     Sse::new(stream)
@@ -3456,7 +3834,15 @@ async fn storm_disk_space(
         requested.to_string()
     };
 
-    let (free_bytes, total_bytes) = crate::storage::disk_free_for_target_path(&target);
+    if !peer_ip.ip().is_loopback() && crate::network_guard::is_unc_path(&target) {
+        return forbidden();
+    }
+
+    let (free_bytes, total_bytes) = tokio::task::spawn_blocking(move || {
+        crate::storage::disk_free_for_target_path(&target)
+    })
+    .await
+    .unwrap_or((0, 0));
     Json(serde_json::json!({
         "free_bytes": free_bytes,
         "total_bytes": total_bytes
@@ -3815,8 +4201,9 @@ async fn storm_tasks_snapshot_export(
             .unwrap_or(true),
         selected_hashes: None,
     };
-    match state.engine.export_tasks_snapshot_bytes(&opts) {
-        Ok((bytes, _res)) => {
+    let engine = Arc::clone(&state.engine);
+    match tokio::task::spawn_blocking(move || engine.export_tasks_snapshot_bytes(&opts)).await {
+        Ok(Ok((bytes, _res))) => {
             let filename = make_timestamped_snapshot_filename();
             let disposition = format!("attachment; filename=\"{filename}\"");
             let mut resp = (StatusCode::OK, bytes).into_response();
@@ -3829,9 +4216,14 @@ async fn storm_tasks_snapshot_export(
             }
             resp
         }
-        Err(err) => (
+        Ok(Err(err)) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err}") })),
         )
             .into_response(),
     }
@@ -3926,14 +4318,19 @@ async fn storm_tasks_snapshot_inspect(
             .into_response();
     };
 
-    match state
-        .engine
-        .inspect_tasks_snapshot_bytes(&bytes, source_path)
+    let engine = Arc::clone(&state.engine);
+    match tokio::task::spawn_blocking(move || engine.inspect_tasks_snapshot_bytes(&bytes, source_path))
+        .await
     {
-        Ok(preview) => Json(preview).into_response(),
-        Err(err) => (
+        Ok(Ok(preview)) => Json(preview).into_response(),
+        Ok(Err(err)) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err}") })),
         )
             .into_response(),
     }
@@ -4273,7 +4670,16 @@ async fn storm_lan_info(
     if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
         return r;
     }
-    Json(build_lan_info_json(&state.engine, peer_ip.ip().is_loopback())).into_response()
+    let engine = Arc::clone(&state.engine);
+    let include_secret = peer_ip.ip().is_loopback();
+    match tokio::task::spawn_blocking(move || build_lan_info_json(&engine, include_secret)).await {
+        Ok(val) => Json(val).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err}") })),
+        )
+            .into_response(),
+    }
 }
 
 async fn storm_pair_revoke_devices(
@@ -5338,5 +5744,38 @@ mod tests {
         let mut bad_dl = cur.clone();
         bad_dl.download_dir = "C:\\Temp".to_string();
         assert!(validate_remote_settings_update(&cur, &bad_dl, &serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn etag_and_ipc_token_validation_work() {
+        let etag = fnv1a_64_etag(b"storm-prism");
+        assert!(etag.starts_with('"') && etag.ends_with('"'));
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::IF_NONE_MATCH,
+            HeaderValue::from_str(&etag).expect("valid etag header"),
+        );
+        assert!(if_none_match_matches(&headers, &etag));
+        assert!(!if_none_match_matches(&headers, "\"other-etag\""));
+
+        let good_tok = "0123456789abcdef".repeat(4);
+        assert!(is_valid_ipc_token(&good_tok));
+        assert!(!is_valid_ipc_token("short"));
+        assert!(!is_valid_ipc_token(&"z".repeat(64)));
+    }
+
+    #[test]
+    fn storm_info_omits_instance_id_and_unc_is_detected() {
+        assert!(crate::network_guard::is_unc_path("\\\\server\\share\\file"));
+        assert!(crate::network_guard::is_unc_path("//server/share"));
+        assert!(!crate::network_guard::is_unc_path("C:\\Downloads"));
+        // Verify storm_info source no longer embeds instance_id in its public JSON response.
+        let src = include_str!("web.rs");
+        let start = src.find("async fn storm_info(").expect("storm_info fn exists");
+        let body = &src[start..start + 1200];
+        assert!(
+            !body.contains("\"instance_id\""),
+            "storm_info must not expose instance_id publicly"
+        );
     }
 }

@@ -4,7 +4,7 @@
   --border: rgba(15, 23, 42, 0.18);
   --border-strong: rgba(var(--accent-rgb), 0.55);
 
-  /* STORM MONOLITH Material & Thin 1px Facet Tokens */
+  /* STORM PRISM Material & Thin 1px Facet Tokens */
   --s-border: rgba(15, 23, 42, 0.16);
   --s-border-hi: rgba(15, 23, 42, 0.28);
   --s-hi: rgba(255, 255, 255, 0.72);
@@ -47,7 +47,7 @@
 }
 
 /* =========================================================================
-   STORM MONOLITH (4.0.0) - 13 Canonical STORM Themes (Law 79 SSOT)
+   STORM PRISM (5.0.0) - 13 Canonical STORM Themes (Law 79 SSOT)
    Pure #000000 Light | Pure #ffffff Dark | Zero dim gray | Zero capsules
    ========================================================================= */
 body.theme-day {
@@ -528,7 +528,7 @@ body.theme-day .top-header {
 .btn-icon-hdr {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -578,14 +578,14 @@ body.theme-day .top-header {
   width: 100%;
   min-height: 42px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   color: var(--text);
   font-family: inherit;
   font-size: 14px;
   outline: none;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease;
 }
 
 .storm-input:focus,
@@ -640,7 +640,7 @@ body.theme-day .top-header {
   gap: 8px;
   min-height: 44px;
   padding: 0 16px;
-  border-radius: 11px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: inherit;
   font-size: 13.5px;
@@ -692,7 +692,7 @@ body.theme-day .top-header {
   min-height: 36px;
   padding: 0 12px;
   font-size: 12.5px;
-  border-radius: 9px;
+  border-radius: 6px;
 }
 
 .full-width {
@@ -707,7 +707,7 @@ body.theme-day .top-header {
   font-size: 12.5px;
   font-weight: 700;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -757,7 +757,7 @@ body.theme-day .top-header {
   white-space: nowrap;
   box-sizing: border-box;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .filter-chip.active {
@@ -776,7 +776,7 @@ body.theme-day .top-header {
 .torrent-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 8px;
   padding: 13px 14px;
   display: flex;
   flex-direction: column;
@@ -902,14 +902,14 @@ body.theme-day .progress-track {
   padding: 48px 20px;
   background: var(--surface);
   border: 1px dashed var(--border);
-  border-radius: 16px;
+  border-radius: 8px;
 }
 
 .empty-icon {
   width: 48px;
   height: 48px;
   margin: 0 auto 12px;
-  border-radius: 14px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.16);
   color: var(--accent);
   display: flex;
@@ -970,7 +970,7 @@ body.theme-day .progress-track {
 
 .inspect-box {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface-2);
   padding: 10px;
   display: flex;
@@ -1083,7 +1083,7 @@ input[type="checkbox"].storm-switch {
   vertical-align: middle;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .hv-switch::after,
@@ -1092,10 +1092,12 @@ input[type="checkbox"].hv-switch-input::after,
 input[type="checkbox"].storm-switch::after {
   content: "";
   position: absolute;
-  top: 2px;
+  top: 50%;
   left: 2px;
   width: 13px;
   height: 13px;
+  box-sizing: border-box;
+  transform: translateY(-50%);
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.45);
@@ -1116,7 +1118,7 @@ input[type="checkbox"].storm-switch:checked {
 .storm-switch:checked::after,
 input[type="checkbox"].hv-switch-input:checked::after,
 input[type="checkbox"].storm-switch:checked::after {
-  transform: translateX(15px);
+  transform: translate(15px, -50%);
 }
 
 body.theme-day .hv-switch:not(.on),
@@ -1163,7 +1165,7 @@ body.theme-day .storm-switch:not(:checked) {
 .canvas-wrap {
   width: 100%;
   height: 180px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.18);
   border: 1px solid var(--border);
   overflow: hidden;
@@ -1188,7 +1190,7 @@ body.theme-day .canvas-wrap {
 .stat-tile {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 13px;
+  border-radius: 8px;
   padding: 12px;
 }
 
@@ -1219,7 +1221,7 @@ body.theme-day .canvas-wrap {
   align-items: center;
   gap: 7px;
   padding: 8px 9px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   color: var(--text);
@@ -1363,7 +1365,7 @@ body.theme-day .bottom-nav {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 6px;
   transition: color 0.15s ease, background 0.15s ease;
 }
 
@@ -1383,7 +1385,7 @@ body.theme-day .bottom-nav {
   inset: 0;
   z-index: 40;
   background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(10px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1395,7 +1397,7 @@ body.theme-day .bottom-nav {
   max-height: 88dvh;
   background: var(--surface-solid);
   border-top: 1px solid var(--border-strong);
-  border-radius: 20px 20px 0 0;
+  border-radius: 8px 8px 0 0;
   padding: 8px 14px calc(14px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -1455,7 +1457,7 @@ body.theme-day .bottom-nav {
 
 .delete-confirm {
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: rgba(244, 63, 94, 0.12);
   border: 1px solid rgba(244, 63, 94, 0.4);
   display: flex;
@@ -1475,7 +1477,7 @@ body.theme-day .bottom-nav {
 }
 
 .media-player-box {
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.35);
   padding: 8px;
@@ -1520,7 +1522,7 @@ body.theme-day .bottom-nav {
 
 .sheet-tab {
   min-height: 34px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
@@ -1550,7 +1552,7 @@ body.theme-day .bottom-nav {
   align-items: center;
   gap: 10px;
   padding: 9px 10px;
-  border-radius: 11px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
@@ -1588,7 +1590,7 @@ body.theme-day .bottom-nav {
   justify-content: center;
   min-height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: rgba(var(--accent-rgb), 0.2);
   color: var(--text);
@@ -1603,7 +1605,7 @@ body.theme-day .bottom-nav {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--surface-2);
   font-size: 12.5px;
 }
@@ -1638,7 +1640,7 @@ body.theme-day .bottom-nav {
   max-width: 380px;
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 22px;
   display: flex;
   flex-direction: column;
@@ -1655,7 +1657,7 @@ body.theme-day .bottom-nav {
 .login-icon {
   width: 44px;
   height: 44px;
-  border-radius: 11px;
+  border-radius: 8px;
 }
 
 .login-title {
@@ -1673,13 +1675,13 @@ body.theme-day .bottom-nav {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
   padding: 4px;
-  border-radius: 11px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 
 .mode-tab {
   min-height: 36px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -1710,7 +1712,7 @@ body.theme-day .bottom-nav {
 
 .login-error {
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: rgba(244, 63, 94, 0.16);
   border: 1px solid rgba(244, 63, 94, 0.4);
   color: #fda4af;
@@ -1734,7 +1736,7 @@ body.theme-day .bottom-nav {
 
 .toast {
   padding: 10px 14px;
-  border-radius: 11px;
+  border-radius: 6px;
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
   color: var(--text);
@@ -1765,7 +1767,7 @@ body.theme-day .bottom-nav {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -1796,7 +1798,7 @@ body.theme-day .mobile-piece-map-canvas {
 
 .minerva-error-box {
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.22);
   color: var(--text);
@@ -1920,7 +1922,7 @@ body.theme-day .minerva-error-box.is-err {
   flex-direction: column;
   gap: 4px;
   padding: 11px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
@@ -2086,7 +2088,7 @@ body.theme-day .st-forced {
   gap: 6px;
   min-height: 28px;
   padding: 3px 9px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -2153,7 +2155,7 @@ body.theme-day .one-gar-region-chip.active {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.28);
   background: var(--surface-2);
   box-sizing: border-box;
@@ -2221,7 +2223,7 @@ body.theme-day .settings-exclude-grid .one-g-one-r-opt {
   flex-wrap: wrap;
   gap: 8px;
   padding: 5px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.42);
   background: rgba(var(--accent-rgb), 0.12);
   color: var(--text);
@@ -2352,7 +2354,7 @@ input[type="checkbox"]:not(.storm-switch):not(.hv-switch-input) {
   box-shadow: inset 1.5px 1.5px 3px var(--s-shadow-soft);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .hv-check.on,
@@ -2385,7 +2387,7 @@ body.theme-day input[type="checkbox"]:not(.storm-switch):not(.hv-switch-input):n
   width: 32px;
   height: 32px;
   min-width: 32px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -2428,7 +2430,7 @@ body.theme-day input[type="checkbox"]:not(.storm-switch):not(.hv-switch-input):n
   justify-content: center;
   min-height: 38px;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   color: var(--text);
@@ -2438,7 +2440,7 @@ body.theme-day input[type="checkbox"]:not(.storm-switch):not(.hv-switch-input):n
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .font-btn.active {
@@ -2469,7 +2471,7 @@ body.theme-day input[type="checkbox"]:not(.storm-switch):not(.hv-switch-input):n
   width: 100%;
   min-height: 42px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   color: var(--text);
@@ -2509,7 +2511,7 @@ body.theme-day input[type="checkbox"]:not(.storm-switch):not(.hv-switch-input):n
   inset: 0;
   z-index: 980;
   background: rgba(5, 4, 12, 0.68);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(12px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2528,7 +2530,7 @@ body.theme-day .ss-portal {
   color: var(--text);
   font-family: var(--font-family);
   border: 1px solid var(--border-strong);
-  border-radius: 18px;
+  border-radius: 8px;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.64);
   display: flex;
@@ -2566,7 +2568,7 @@ body.theme-day .ss-portal {
 .ss-item {
   width: 100%;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text);
   font-family: inherit;
@@ -2636,11 +2638,14 @@ html[dir="rtl"] .storm-switch::after,
 html[dir="rtl"] .hv-switch::after {
   left: auto;
   right: 2px;
+  top: 50%;
+  box-sizing: border-box;
+  transform: translateY(-50%);
 }
 
 html[dir="rtl"] .storm-switch:checked::after,
 html[dir="rtl"] .hv-switch.on::after {
-  transform: translateX(-15px);
+  transform: translate(-15px, -50%);
 }
 
 /* =====================================================================
@@ -2674,7 +2679,7 @@ body.theme-day .mode-switch-bar {
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: 6px;
   background: var(--surface-solid);
   border: 1px solid var(--border);
   width: 100%;
@@ -2688,7 +2693,7 @@ body.theme-day .mode-switch-bar {
   bottom: 3px;
   inset-inline-start: 3px;
   width: calc(50% - 3px);
-  border-radius: 9px;
+  border-radius: 6px;
   background: linear-gradient(180deg, var(--accent), rgba(var(--accent-rgb), 0.82));
   box-shadow: 0 3px 12px rgba(var(--accent-rgb), 0.42);
   transform: translateX(0);
@@ -2710,7 +2715,7 @@ body.theme-day .mode-switch-bar {
   min-height: 33px;
   padding: 4px 8px;
   border: none;
-  border-radius: 9px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font-family: inherit;
@@ -2757,7 +2762,7 @@ body.theme-day .mode-switch-bar {
   max-width: 760px;
   margin: 0 auto;
   padding: 5px 9px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.14);
   border: 1px solid rgba(var(--accent-rgb), 0.36);
 }
@@ -2795,7 +2800,7 @@ body.theme-day .mode-switch-bar {
 .pc-mini-btn {
   min-height: 26px;
   padding: 2px 9px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   color: var(--text);
@@ -2820,7 +2825,7 @@ body.theme-day .pc-mini-btn.danger {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 12px;
@@ -2834,7 +2839,7 @@ body.theme-day .pc-mini-btn.danger {
   inset: 0;
   z-index: 95;
   background: rgba(5, 4, 12, 0.72);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(12px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2852,7 +2857,7 @@ body.theme-day .pc-modal-backdrop {
   background: var(--surface-solid);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  border-radius: 18px;
+  border-radius: 8px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
@@ -2904,7 +2909,7 @@ body.theme-day .pc-tabs {
   justify-content: center;
   min-height: 32px;
   padding: 4px 10px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
@@ -2957,7 +2962,7 @@ body.theme-day .pc-tabs {
   flex-direction: column;
   gap: 8px;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.28);
 }
@@ -2965,7 +2970,7 @@ body.theme-day .pc-tabs {
 .pc-qr-video {
   width: 100%;
   max-height: 220px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #000;
   object-fit: cover;
 }
@@ -3003,7 +3008,7 @@ body.theme-day .pc-tabs {
   flex-direction: column;
   gap: 8px;
   padding: 10px 11px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -3151,7 +3156,7 @@ body.theme-day .pc-modal-foot {
 .mobile-about-icon {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: 8px;
   object-fit: cover;
   flex-shrink: 0;
   box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.28);
@@ -3219,7 +3224,7 @@ input[type="range"]::-webkit-slider-thumb {
   position: fixed;
   inset: 0;
   background: rgba(2, 6, 23, 0.62);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(10px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease;
@@ -3300,7 +3305,7 @@ html.is-android .resize-grip {
 }
 
 /* ============================================================================
-   STORM MONOLITH - Mobile PWA Canonical Ecosystem Layer (Team 48)
+   STORM PRISM - Mobile PWA Canonical Ecosystem Layer (Team 48)
    VELVET NEUMORPH highlights + Thin 1px Faceted Bevels + Bold Field Labels
    + Harmonized #ffffff Jewel Buttons (WCAG AA >= 4.5:1) + Focus Accessibility
    ============================================================================ */
@@ -3582,7 +3587,7 @@ select:not(.hv-raw),
   border-left-color: var(--f-left);
   border-right-color: var(--f-right);
   border-bottom-color: var(--f-bot);
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--text);
 }
 
@@ -3613,7 +3618,7 @@ select:not(.hv-raw) option,
   border-left-color: var(--f-right);
   border-right-color: var(--f-left);
   border-bottom-color: var(--f-top);
-  border-radius: 7px;
+  border-radius: 6px;
   box-shadow:
     inset 2.5px 2.5px 6px var(--s-shadow-soft),
     inset -1.5px -1.5px 4px var(--s-hi),
@@ -3735,7 +3740,7 @@ body.theme-day .tc-speeds {
 
 
 /* =========================================================================
-   STORM MONOLITH MOBILE PWA LAYER (DEF-009..DEF-029)
+   STORM PRISM MOBILE PWA LAYER (DEF-009..DEF-029)
    ========================================================================= */
 html, body, .mobile-shell, .main-content {
   max-width: 100vw;
@@ -3849,7 +3854,7 @@ body.theme-city .top-header {
 .ss-menu,
 .toggle-row,
 .hyp-switch-card {
-  border-radius: 8px !important;
+  border-radius: 6px !important;
 }
 .mode-switch-thumb {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface-solid)) !important;
@@ -3939,13 +3944,14 @@ body.theme-city .top-header {
 }
 
 /* 5 Icon Packs + 4 Layout Views + Reduced Motion */
-body[data-icon-pack="minimal"] .storm-ico,
-body[data-icon-pack="minimal"] .storm-ico * { fill: none !important; filter: none !important; }
-body[data-icon-pack="minimal"] .storm-ico { stroke-width: 1.75 !important; }
-body[data-icon-pack="studio_3d"] .storm-ico { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.24)); }
-body[data-icon-pack="neon_prism"] .storm-ico { filter: saturate(1.45) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55)); }
-body[data-icon-pack="jewel_craft"] .storm-ico { filter: saturate(1.3) contrast(1.12); }
-body[data-icon-pack="aurora_glass"] .storm-ico { filter: brightness(1.08) drop-shadow(0 2px 4px rgba(56, 189, 248, 0.28)); }
+body[data-icon-pack="prism_crystal_3d"] .storm-ico { filter: drop-shadow(0 1px 1.5px rgba(56, 189, 248, 0.28)); }
+body[data-icon-pack="isometric_diorama_3d"] .storm-ico { filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.32)); }
+body[data-icon-pack="candy_lacquer_studio"] .storm-ico { filter: saturate(1.22) contrast(1.06); }
+body[data-icon-pack="stained_glass_facets"] .storm-ico { filter: contrast(1.12) saturate(1.18); }
+body[data-icon-pack="cyber_hologram_tube"] .storm-ico { filter: saturate(1.38) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.50)); }
+body[data-icon-pack="tactile_clay_soft3d"] .storm-ico { filter: brightness(1.04) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.22)); }
+body[data-icon-pack="horology_microgear"] .storm-ico { filter: contrast(1.10) drop-shadow(0 1px 1.5px rgba(251, 191, 36, 0.26)); }
+body[data-icon-pack="obsidian_plasma_core"] .storm-ico { filter: contrast(1.14) saturate(1.25) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.42)); }
 
 body[data-layout-view="compact"] .panel-card,
 body[data-layout-view="compact"] .torrent-card { padding: 9px 10px; }
@@ -3961,10 +3967,10 @@ body.reduced-motion *::after {
   transition-duration: 0.01ms !important;
 }
 
-/* STORM MONOLITH (4.0.0, Law 79 / G-STORM-MONOLITH / DEF-029) - Mobile Layer */
+/* STORM PRISM (5.0.0, Law 79 / G-STORM-PRISM / DEF-029) - Mobile Layer */
 
 /* =========================================================================
-   STORM MONOLITH (4.0.0, Law 79 / G-STORM-MONOLITH / DEF-029) - Mobile Layer
+   STORM PRISM (5.0.0, Law 79 / G-STORM-PRISM / DEF-029) - Mobile Layer
    Frosted Obsidian & Crystal Porcelain Glass | 22x22 px Optical Dot-Field
    Machined Hardware Controls | Zero Native White Sliders | Zero Overflow
    ========================================================================= */
@@ -4045,7 +4051,7 @@ body.st-no-dots .mobile-shell {
 }
 
 /* Real Frosted Glass Chrome & Cards (zero blur on dynamic scrolled rows) */
-:is(.top-header, .bottom-nav, .panel-card, .bottom-sheet, .pc-modal-card, .login-card) {
+:is(.top-header, .bottom-nav, .bottom-sheet, .pc-modal-card, .login-card) {
   background: var(--st-chassis-grad) !important;
   border-color: var(--st-line-hi) !important;
   box-shadow: var(--st-shadow-module) !important;
@@ -4055,7 +4061,7 @@ body.st-no-dots .mobile-shell {
 body.st-no-glass {
   --st-glass-blur: 0px;
 }
-body.st-no-glass :is(.top-header, .bottom-nav, .panel-card, .bottom-sheet, .pc-modal-card, .login-card) {
+body.st-no-glass :is(.top-header, .bottom-nav, .bottom-sheet, .pc-modal-card, .login-card) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: var(--surface-solid) !important;
@@ -4219,7 +4225,7 @@ body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .s
 }
 
 
-/* STORM MONOLITH - Proportional 90% Modals & Lush Blurred Backdrop (3.1.1) */
+/* STORM PRISM - Proportional 90% Modals & Lush Blurred Backdrop (3.1.1) */
 .pc-modal-backdrop,
 .sheet-backdrop,
 .login-overlay {
@@ -4260,7 +4266,7 @@ body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .s
   margin-top: 10px;
 }
 
-/* STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034) */
+/* STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034) */
 .storm-ctx-menu {
   position: fixed;
   z-index: 9850;

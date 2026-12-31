@@ -357,6 +357,15 @@ impl Drop for TorrentStateLive {
 }
 
 impl TorrentStateLive {
+    pub fn set_ratelimits(
+        &self,
+        download_bps: Option<std::num::NonZeroU32>,
+        upload_bps: Option<std::num::NonZeroU32>,
+    ) {
+        self.ratelimits.set_download_bps(download_bps);
+        self.ratelimits.set_upload_bps(upload_bps);
+    }
+
     fn max_request_window(&self) -> usize {
         self.shared
             .options

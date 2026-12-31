@@ -13,8 +13,7 @@ import android.graphics.Color
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
@@ -229,6 +228,7 @@ class QrScannerActivity : Activity() {
     private var bgHandler: Handler? = null
     private val qrFound = AtomicBoolean(false)
     private val decodingFrame = AtomicBoolean(false)
+    private val isCameraActive = AtomicBoolean(false)
     private val yuvReader = createQrReader()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -469,7 +469,9 @@ class QrScannerActivity : Activity() {
         }
 
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
-        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+            // Frame handled via ImageReader callback
+        }
     }
 
     private fun hasCameraPermission(): Boolean {
@@ -511,6 +513,7 @@ class QrScannerActivity : Activity() {
 
     private fun openCamera() {
         if (!hasCameraPermission() || cameraDevice != null) return
+        isCameraActive.set(true)
         val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
         val cid = runCatching { pickBackCamera(cm) }.getOrNull() ?: return
         cameraId = cid
@@ -545,6 +548,12 @@ class QrScannerActivity : Activity() {
         runCatching {
             cm.openCamera(cid, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (!isCameraActive.get() || isFinishing || isDestroyed) {
+                        runCatching { camera.close() }.onFailure { e ->
+                            android.util.Log.d("StormTorrent", "late camera close: ${e.message}")
+                        }
+                        return
+                    }
                     cameraDevice = camera
                     startPreviewSession(camera)
                 }
@@ -559,14 +568,18 @@ class QrScannerActivity : Activity() {
                     cameraDevice = null
                 }
             }, bgHandler)
+        }.onFailure { e ->
+            android.util.Log.w("StormTorrent", "openCamera failed: ${e.message}")
         }
     }
 
     private fun startPreviewSession(camera: CameraDevice) {
+        if (!isCameraActive.get()) return
         val st = textureView.surfaceTexture ?: return
         val reader = imageReader ?: return
         st.setDefaultBufferSize(previewSize.width, previewSize.height)
         runCatching { previewSurface?.release() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "release prev surface: ${e.message}") }
         val surface = Surface(st)
         previewSurface = surface
         val previewSurface = surface
@@ -587,14 +600,23 @@ class QrScannerActivity : Activity() {
             listOf(previewSurface, reader.surface),
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
-                    if (cameraDevice == null) return
+                    if (!isCameraActive.get() || cameraDevice == null) {
+                        runCatching { session.close() }.onFailure { e ->
+                            android.util.Log.d("StormTorrent", "late session close: ${e.message}")
+                        }
+                        return
+                    }
                     captureSession = session
                     runCatching {
                         session.setRepeatingRequest(builder.build(), null, bgHandler)
+                    }.onFailure { e ->
+                        android.util.Log.d("StormTorrent", "setRepeatingRequest failed: ${e.message}")
                     }
                 }
 
-                override fun onConfigureFailed(session: CameraCaptureSession) {}
+                override fun onConfigureFailed(session: CameraCaptureSession) {
+                    android.util.Log.w("StormTorrent", "Camera capture session configure failed")
+                }
             },
             bgHandler
         )
@@ -616,29 +638,60 @@ class QrScannerActivity : Activity() {
     }
 
     private fun closeCamera() {
+        isCameraActive.set(false)
         torchEnabled = false
         runCatching { captureSession?.stopRepeating() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "stopRepeating: ${e.message}") }
         runCatching { captureSession?.abortCaptures() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "abortCaptures: ${e.message}") }
         runCatching { captureSession?.close() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "session close: ${e.message}") }
         captureSession = null
         runCatching { cameraDevice?.close() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "camera close: ${e.message}") }
         cameraDevice = null
         runCatching { imageReader?.close() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "imageReader close: ${e.message}") }
         imageReader = null
         runCatching { previewSurface?.release() }
+            .onFailure { e -> android.util.Log.d("StormTorrent", "surface release: ${e.message}") }
         previewSurface = null
         previewRequestBuilder = null
     }
 
     private fun configureTransform(viewW: Int, viewH: Int) {
         if (viewW <= 0 || viewH <= 0) return
+        val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.rotation ?: Surface.ROTATION_0
+        }
         val matrix = Matrix()
-        val bufW = previewSize.height.toFloat()
-        val bufH = previewSize.width.toFloat()
-        val scale = maxOf(viewW / bufW, viewH / bufH)
-        val sx = (bufW * scale) / viewW
-        val sy = (bufH * scale) / viewH
-        matrix.setScale(sx, sy, viewW / 2f, viewH / 2f)
+        val viewRect = RectF(0f, 0f, viewW.toFloat(), viewH.toFloat())
+        val centerX = viewRect.centerX()
+        val centerY = viewRect.centerY()
+        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+            val bufRect = RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
+            bufRect.offset(centerX - bufRect.centerX(), centerY - bufRect.centerY())
+            matrix.setRectToRect(viewRect, bufRect, Matrix.ScaleToFit.FILL)
+            val scale = maxOf(
+                viewH.toFloat() / previewSize.height.toFloat(),
+                viewW.toFloat() / previewSize.width.toFloat()
+            )
+            matrix.postScale(scale, scale, centerX, centerY)
+            matrix.postRotate((90 * (rotation - 2)).toFloat(), centerX, centerY)
+        } else {
+            val bufW = previewSize.height.toFloat()
+            val bufH = previewSize.width.toFloat()
+            val scale = maxOf(viewW / bufW, viewH / bufH)
+            val sx = (bufW * scale) / viewW
+            val sy = (bufH * scale) / viewH
+            matrix.setScale(sx, sy, centerX, centerY)
+            if (rotation == Surface.ROTATION_180) {
+                matrix.postRotate(180f, centerX, centerY)
+            }
+        }
         textureView.setTransform(matrix)
     }
 
@@ -712,7 +765,7 @@ class QrScannerActivity : Activity() {
                     ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 }
-            }
+            }.onFailure { e -> android.util.Log.d("StormTorrent", "qr immersive insets: ${e.message}") }
         } else {
             @Suppress("DEPRECATION")
             decor.systemUiVisibility = (
@@ -724,6 +777,34 @@ class QrScannerActivity : Activity() {
                     View.SYSTEM_UI_FLAG_FULLSCREEN
             )
         }
+        val light = MainActivity.isLightTheme(intent?.getStringExtra(EXTRA_THEME) ?: "midnight")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                (decor.windowInsetsController ?: window.insetsController)
+                    ?.setSystemBarsAppearance(if (light) mask else 0, mask)
+            }.onFailure { e -> android.util.Log.d("StormTorrent", "qr bars appearance: ${e.message}") }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            @Suppress("DEPRECATION")
+            var flags = decor.systemUiVisibility
+            @Suppress("DEPRECATION")
+            flags = if (light) {
+                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            } else {
+                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                @Suppress("DEPRECATION")
+                flags = if (light) {
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                } else {
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                }
+            }
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility = flags
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -733,12 +814,9 @@ class QrScannerActivity : Activity() {
         scrimColor: Int,
         accentColor: Int
     ) : View(context) {
-        private val dimPaint = Paint().apply {
+        private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = scrimColor
             style = Paint.Style.FILL
-        }
-        private val clearPaint = Paint().apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         }
         private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor
@@ -752,10 +830,7 @@ class QrScannerActivity : Activity() {
             strokeWidth = 1.5f * context.resources.displayMetrics.density
         }
         private val boxRect = RectF()
-
-        init {
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
-        }
+        private val cutoutPath = Path()
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -764,9 +839,12 @@ class QrScannerActivity : Activity() {
             val top = (height - size) / 2f - height * 0.04f
             boxRect.set(left, top, left + size, top + size)
 
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             val radius = 8f * resources.displayMetrics.density
-            canvas.drawRoundRect(boxRect, radius, radius, clearPaint)
+            cutoutPath.reset()
+            cutoutPath.fillType = Path.FillType.EVEN_ODD
+            cutoutPath.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
+            cutoutPath.addRoundRect(boxRect, radius, radius, Path.Direction.CW)
+            canvas.drawPath(cutoutPath, dimPaint)
             canvas.drawRoundRect(boxRect, radius, radius, subtlePaint)
 
             val len = size * 0.14f

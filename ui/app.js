@@ -1,6 +1,195 @@
 (() => {
   "use strict";
 
+  function setSafeHtml(el, html) {
+    if (!el) return;
+    if (window.STORM_PRISM && window.STORM_PRISM.SafeHtml && typeof window.STORM_PRISM.SafeHtml.setSafeHtml === "function") {
+      window.STORM_PRISM.SafeHtml.setSafeHtml(el, html);
+      return;
+    }
+    el.textContent = "";
+  }
+  const APPROVED_ICON_PACKS = [
+    { id: "prism_crystal_3d", key: "pack_prism_crystal_3d" },
+    { id: "isometric_diorama_3d", key: "pack_isometric_diorama_3d" },
+    { id: "candy_lacquer_studio", key: "pack_candy_lacquer_studio" },
+    { id: "stained_glass_facets", key: "pack_stained_glass_facets" },
+    { id: "cyber_hologram_tube", key: "pack_cyber_hologram_tube" },
+    { id: "tactile_clay_soft3d", key: "pack_tactile_clay_soft3d" },
+    { id: "horology_microgear", key: "pack_horology_microgear" },
+    { id: "obsidian_plasma_core", key: "pack_obsidian_plasma_core" }
+  ];
+  function renderPrismIcon(key, size, packId) {
+    const pk = normalizeIconPack(packId || document.body.getAttribute("data-icon-pack"));
+    if (window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.render === "function") {
+      return window.STORM_PRISM.PrismIcons.render(key, size || 18, pk);
+    }
+    return "";
+  }
+  function applyDesktopPrismIcons(packId) {
+    const pk = normalizeIconPack(packId || document.body.getAttribute("data-icon-pack"));
+    const btnMap = [
+      ["btnToggleSidebar", "layers", 18],
+      ["btnCmdPalette", "search", 16],
+      ["btnTitleAltSpeed", "sparkles", 18],
+      ["btnCompact", "launcher", 18],
+      ["btnToggleMiniWidget", "remote", 18],
+      ["btnOpenGuide", "reader", 18],
+      ["btnSettings", "settings", 18],
+      ["btnUpdatePill", "cloud", 14]
+    ];
+    btnMap.forEach(([id, key, sz]) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      const oldSvg = btn.querySelector("svg");
+      const w = document.createElement("span");
+      setSafeHtml(w, renderPrismIcon(key, sz, pk));
+      if (oldSvg && w.firstChild) oldSvg.replaceWith(w.firstChild);
+    });
+    const filterMap = {
+      all: "home",
+      downloading: "download",
+      seeding: "sync",
+      completed: "shield",
+      paused: "lock",
+      error: "bell",
+      active: "cpu"
+    };
+    document.querySelectorAll("#statusFilterNav .nav-pill[data-filter], #hypHorizNav .nav-pill[data-filter]").forEach((btn) => {
+      const key = filterMap[btn.getAttribute("data-filter")] || "folder";
+      const oldSvg = btn.querySelector("svg");
+      const w = document.createElement("span");
+      setSafeHtml(w, renderPrismIcon(key, 17, pk));
+      if (oldSvg && w.firstChild) oldSvg.replaceWith(w.firstChild);
+    });
+  }
+  function syncDesktopLangFlag() {
+    const sel = document.getElementById("setLang");
+    if (!sel || !window.STORM_PRISM || !window.STORM_PRISM.LanguageFlags) return;
+    const row = sel.closest(".form-row") || sel.parentElement;
+    if (!row) return;
+    let flagWrap = row.querySelector(".storm-lang-flag-wrap");
+    if (!flagWrap) {
+      flagWrap = document.createElement("span");
+      flagWrap.className = "storm-lang-flag-wrap";
+      const lbl = row.querySelector(".form-label, label");
+      if (lbl) lbl.insertAdjacentElement("beforeend", flagWrap);
+      else row.insertBefore(flagWrap, sel);
+    }
+    setSafeHtml(flagWrap, window.STORM_PRISM.LanguageFlags.renderLanguageFlag(sel.value || "auto", 22, 15));
+  }
+  let _lastSpeedChartFp = "";
+  let _lastPieceMapFp = "";
+  let _resizeRafId = 0;
+  let _dlpWatermarkActive = false;
+  function renderAboutPrismExtras(ver) {
+    const api = window.STORM_PRISM;
+    if (!api) return;
+    const aboutPanel = document.getElementById("spAbout");
+    if (!aboutPanel) return;
+    let strip = document.getElementById("prismAboutExtras");
+    if (!strip) {
+      strip = document.createElement("div");
+      strip.id = "prismAboutExtras";
+      strip.className = "storm-legal-card";
+      aboutPanel.appendChild(strip);
+    }
+    const platHtml = api.PlatformIcons
+      ? ["windows", "android", "linux", "macos", "web"].map((pid) =>
+          `<span class="storm-platform-chip">${api.PlatformIcons.renderPlatformIcon(pid, 16)}<span>${escapeHtml(pid.toUpperCase())}</span></span>`
+        ).join("")
+      : "";
+    const reqs = api.ItRequisitesCard ? api.ItRequisitesCard.get() : { organization: "STORM TEAM", site: "stormgamesworld.ru" };
+    setSafeHtml(strip, `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span>
+        <span class="storm-version-badge" data-app-version="${escapeHtml(ver)}">${escapeHtml(ver)}</span>
+        <span id="aboutChecksumHost"></span>
+        <span id="aboutDualStatusHost" class="storm-dual-status-host"></span>
+      </div>
+      <div class="storm-platform-strip">${platHtml}</div>
+      <div class="storm-security-tools">
+        <button class="btn-3d btn-ghost btn-sm" id="btnPrismEula" type="button">EULA</button>
+        <button class="btn-3d btn-ghost btn-sm" id="btnPrismLicenses" type="button">Licenses</button>
+        <button class="btn-3d btn-ghost btn-sm" id="btnPrismConsent" type="button">Consent Log</button>
+        <button class="btn-3d btn-ghost btn-sm" id="btnPrismSessionLock" type="button">Lock Session</button>
+        <button class="btn-3d btn-ghost btn-sm" id="btnPrismDlpToggle" type="button">DLP Watermark</button>
+      </div>
+      <div style="margin-top:8px;font-size:11px;opacity:0.85;">${escapeHtml(reqs.organization)} | ${escapeHtml(reqs.site || "")} | ${escapeHtml(reqs.standard || "")}</div>
+    `);
+    const chkHost = document.getElementById("aboutChecksumHost");
+    if (chkHost && api.ChecksumBadge && typeof api.ChecksumBadge.fromText === "function") {
+      api.ChecksumBadge.fromText(`STORM_TORRENT:${ver}:STORM_PRISM:5.0.0`).then((res) => {
+        if (chkHost.isConnected && res && res.element) {
+          chkHost.replaceChildren(res.element);
+        }
+      }).catch((err) => { console.debug("[PRISM:checksum]", err); });
+    }
+    const dsHost = document.getElementById("aboutDualStatusHost");
+    if (dsHost && api.DualStatus) {
+      dsHost.replaceChildren(api.DualStatus.render("ok", "STORM PRISM 5.0.0"));
+    }
+    const bEula = document.getElementById("btnPrismEula");
+    if (bEula) bEula.onclick = () => api.EulaGate && api.EulaGate.open();
+    const bLic = document.getElementById("btnPrismLicenses");
+    if (bLic) bLic.onclick = () => api.Dialog && api.Dialog.open({ title: "Licenses", message: (api.LicenseViewer ? api.LicenseViewer.renderList().join(" | ") : "STORM TEAM"), confirmLabel: "OK", cancelLabel: tr("close", "Close") });
+    const bCon = document.getElementById("btnPrismConsent");
+    if (bCon) bCon.onclick = () => api.Dialog && api.Dialog.open({ title: "Consent Log (152-FZ/GDPR)", message: (api.ConsentLog ? JSON.stringify(api.ConsentLog.readAll()) : "[]"), confirmLabel: "OK", cancelLabel: tr("close", "Close") });
+    const bLock = document.getElementById("btnPrismSessionLock");
+    if (bLock) bLock.onclick = () => api.SessionLock && api.SessionLock.lock();
+    const bDlp = document.getElementById("btnPrismDlpToggle");
+    if (bDlp) bDlp.onclick = () => {
+      if (!api.DlpWatermark) return;
+      _dlpWatermarkActive = !_dlpWatermarkActive;
+      if (_dlpWatermarkActive) api.DlpWatermark.enable(`STORM TORRENT ${ver}`);
+      else api.DlpWatermark.disable();
+      if (api.Toast) api.Toast.show(_dlpWatermarkActive ? "DLP Watermark ON" : "DLP Watermark OFF");
+    };
+  }
+  function syncLiveDualStatus(online) {
+    const livePill = document.getElementById("livePill");
+    if (!livePill || !window.STORM_PRISM || !window.STORM_PRISM.DualStatus) return;
+    let host = livePill.querySelector(".storm-dual-status-host");
+    if (!host) {
+      host = document.createElement("span");
+      host.className = "storm-dual-status-host";
+      livePill.appendChild(host);
+    }
+    const kind = online ? "ok" : "warn";
+    const label = online ? tr("live_status", "LIVE") : tr("offline_status", "OFFLINE");
+    if (host.dataset.dsKey !== `${kind}:${label}`) {
+      host.dataset.dsKey = `${kind}:${label}`;
+      host.replaceChildren(window.STORM_PRISM.DualStatus.render(kind, label));
+    }
+  }
+  function buildPrismPaletteCommands() {
+    const cmds = [
+      { label: tr("add_torrent", "Add Torrent"), cat: "Action", shortcut: "Ctrl+O", run: () => openAddModal("magnet") },
+      { label: tr("tip_settings", "Settings"), cat: "Nav", shortcut: "Ctrl+,", run: () => openSettingsModal("appearance") },
+      { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
+      { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
+      { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
+      { label: "About STORM TORRENT 3.2.0", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
+    ];
+    THEMES.forEach((th) => {
+      cmds.push({ label: `Theme: ${th.name}`, cat: "Theme", run: () => updateSettingsPatch({ theme: th.id }) });
+    });
+    const list = (appState && Array.isArray(appState.torrents)) ? appState.torrents.slice(0, 40) : [];
+    list.forEach((t) => {
+      cmds.push({
+        label: t.name || t.hash,
+        cat: "Torrent",
+        run: () => {
+          selectedHash = t.hash;
+          renderTorrentsList();
+          renderDetailsDrawer();
+        }
+      });
+    });
+    return cmds;
+  }
+
   const THEMES = window.STORM_THEMES || [];
   const NAV_STRUCTURES = window.STORM_NAV_STRUCTURES || [
     { id: "s1", key: "struct_s1" },
@@ -9,13 +198,7 @@
     { id: "s4", key: "struct_s4" },
     { id: "s5", key: "struct_s5" }
   ];
-  const ICON_PACKS = window.STORM_ICON_PACKS || [
-    { id: "minimal", key: "pack_minimal" },
-    { id: "studio_3d", key: "pack_studio_3d" },
-    { id: "neon_prism", key: "pack_neon_prism" },
-    { id: "jewel_craft", key: "pack_jewel_craft" },
-    { id: "aurora_glass", key: "pack_aurora_glass" }
-  ];
+  const ICON_PACKS = APPROVED_ICON_PACKS;
   const LAYOUT_VIEWS = window.STORM_LAYOUT_VIEWS || [
     { id: "flagship", key: "view_flagship" },
     { id: "compact", key: "view_compact" },
@@ -24,7 +207,7 @@
   ];
   function normalizeThemeId(raw) {
     if (window.STORM_NORMALIZE_THEME) return window.STORM_NORMALIZE_THEME(raw);
-    return String(raw || "day").trim().toLowerCase() || "day";
+    return String(raw || "midnight").trim().toLowerCase() || "midnight";
   }
   function themeCssClass(raw) {
     if (window.STORM_THEME_CSS_CLASS) return window.STORM_THEME_CSS_CLASS(raw);
@@ -39,8 +222,8 @@
     return ["s1", "s2", "s3", "s4", "s5"].includes(v) ? v : "s1";
   }
   function normalizeIconPack(raw) {
-    const v = String(raw || "studio_3d").trim().toLowerCase();
-    return ["minimal", "studio_3d", "neon_prism", "jewel_craft", "aurora_glass"].includes(v) ? v : "studio_3d";
+    const v = String(raw || "prism_crystal_3d").trim().toLowerCase();
+    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "prism_crystal_3d";
   }
   function normalizeLayoutView(raw) {
     const v = String(raw || "flagship").trim().toLowerCase();
@@ -897,6 +1080,9 @@
     const modal = typeof elOrId === "string" ? document.getElementById(elOrId) : elOrId;
     if (!modal || modal.classList.contains("hidden") || modal.classList.contains("is-closing")) return;
     removeModalStack(modal.id);
+    if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+      window.StormModalStack.remove(modal.id);
+    }
     const restoreFocus = () => {
       const prev = modalReturnFocus.get(modal.id);
       modalReturnFocus.delete(modal.id);
@@ -1376,10 +1562,15 @@
     });
   }
 
-  function copyToClipboard(text) {
+  function copyToClipboard(text, isSecret) {
     const val = String(text || "");
     if (!val) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+    const looksSecret = Boolean(isSecret) || (/^[0-9]{4,8}$/.test(val.trim()));
+    if (looksSecret && window.STORM_PRISM && window.STORM_PRISM.ClipboardGuard && typeof window.STORM_PRISM.ClipboardGuard.copySecret === "function") {
+      window.STORM_PRISM.ClipboardGuard.copySecret(val, 30000).catch((err) => {
+        console.debug("[PRISM:clipGuard]", err);
+      });
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(val).catch((err) => {
         console.debug("clipboard write fallback to native IPC:", err);
       });
@@ -1480,12 +1671,12 @@
     if (!head) {
       head = document.createElement("div");
       head.className = "storm-popup-head";
-      head.innerHTML = `<span class="storm-popup-title"></span>`;
+      setSafeHtml(head, `<span class="storm-popup-title"></span>`);
       el.insertBefore(head, el.firstChild);
     }
     const tEl = head.querySelector(".storm-popup-title");
     if (tEl) {
-      tEl.innerHTML = `${iconHtml || ""}<span>${escapeHtml(titleText || trEx("select_option_title", "Select Option"))}</span>`;
+      setSafeHtml(tEl, `${iconHtml || ""}<span>${escapeHtml(titleText || trEx("select_option_title", "Select Option"))}</span>`);
     }
   }
 
@@ -1602,7 +1793,7 @@
     chevron.setAttribute("stroke-linecap", "round");
     chevron.setAttribute("stroke-linejoin", "round");
     chevron.classList.add("storm-dd-chevron");
-    chevron.innerHTML = '<path d="M4 6l4 4 4-4"/>';
+    setSafeHtml(chevron, '<path d="M4 6l4 4 4-4"/>');
 
     trigger.appendChild(valSpan);
     trigger.appendChild(chevron);
@@ -1685,12 +1876,12 @@
       const leadIco = getLabelIconHtml();
       const activeText = activeOpt ? activeOpt.textContent : "";
       if (leadIco) {
-        valSpan.innerHTML = `<span class="storm-dd-value-wrap">${leadIco}<span>${escapeHtml(activeText)}</span></span>`;
+        setSafeHtml(valSpan, `<span class="storm-dd-value-wrap">${leadIco}<span>${escapeHtml(activeText)}</span></span>`);
       } else {
         valSpan.textContent = activeText;
       }
 
-      menu.innerHTML = "";
+      setSafeHtml(menu, "");
       options.forEach((opt) => {
         const item = document.createElement("button");
         item.type = "button";
@@ -1805,7 +1996,7 @@
     let selectedTags = [];
     let isOpen = false;
 
-    root.innerHTML = `
+    setSafeHtml(root, `
       <div class="tag-picker-trigger" tabindex="0" role="button" aria-expanded="false">
         <div class="tag-chips-wrap"></div>
         <svg class="storm-dd-chevron" viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -1818,7 +2009,7 @@
           <input class="storm-input" type="text"/>
           <button class="btn-3d btn-primary" type="button"></button>
         </div>
-      </div>`;
+      </div>`);
 
     const trigger = root.querySelector(".tag-picker-trigger");
     const chipsWrap = root.querySelector(".tag-chips-wrap");
@@ -1840,15 +2031,15 @@
 
     function renderChips() {
       if (selectedTags.length === 0) {
-        chipsWrap.innerHTML = `<span class="tag-picker-placeholder">${escapeHtml(tr("tags_placeholder_picker"))}</span>`;
+        setSafeHtml(chipsWrap, `<span class="tag-picker-placeholder">${escapeHtml(tr("tags_placeholder_picker"))}</span>`);
       } else {
-        chipsWrap.innerHTML = selectedTags
+        setSafeHtml(chipsWrap, selectedTags
           .map((t) => `
             <span class="tag-chip">
               <span class="tag-chip-label">${escapeHtml(t)}</span>
               <button class="tag-chip-remove" data-remove-tag="${escapeHtml(t)}" type="button" aria-label="${escapeHtml(trEx("close_btn", "Close"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg></button>
             </span>`)
-          .join("");
+          .join(""));
       }
     }
 
@@ -1857,9 +2048,9 @@
       addBtn.textContent = tr("add_tag_btn");
       const all = getAllKnownTags();
       if (all.length === 0) {
-        optionsList.innerHTML = `<div class="tag-picker-empty">${escapeHtml(tr("no_tags_yet"))}</div>`;
+        setSafeHtml(optionsList, `<div class="tag-picker-empty">${escapeHtml(tr("no_tags_yet"))}</div>`);
       } else {
-        optionsList.innerHTML = all
+        setSafeHtml(optionsList, all
           .map((tag) => {
             const sel = selectedTags.includes(tag);
             return `
@@ -1868,7 +2059,7 @@
                 <span>${escapeHtml(tag)}</span>
               </button>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -2184,7 +2375,7 @@
       return Math.max(48, Math.min(900, Math.round(v || 120)));
     });
     const applyWidths = () => {
-      colgroup.innerHTML = widths.map((w) => `<col style="width:${w}px;"/>`).join("");
+      setSafeHtml(colgroup, widths.map((w) => `<col style="width:${w}px;"/>`).join(""));
       let total = 0;
       ths.forEach((th, i) => {
         th.style.width = `${widths[i]}px`;
@@ -2198,7 +2389,7 @@
       if (th.querySelector(".col-resizer")) return;
       const handle = document.createElement("span");
       handle.className = "col-resizer";
-      handle.title = trEx("tip_resize_col", "Перетащите для изменения ширины (двойной клик - сброс)");
+      handle.setAttribute("data-storm-tip", trEx("tip_resize_col", "Перетащите для изменения ширины (двойной клик - сброс)"));
       th.appendChild(handle);
       handle.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
@@ -2354,6 +2545,12 @@
     backdrop.classList.remove("is-closing");
     backdrop.classList.remove("hidden");
     pushModalStack(backdropId);
+    if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+      window.StormModalStack.push(backdropId, () => {
+        if (backdropId === "addModal") closeAddModal(false);
+        else closeModalAnimated(backdropId);
+      });
+    }
     syncWinMaxSnapRect(true);
     const card = backdrop.querySelector(".modal-card");
     requestAnimationFrame(() => {
@@ -2374,7 +2571,7 @@
         handle.className = `modal-resize-${dir}`;
         handle.setAttribute("data-modal-resize", dir);
         if (dir === "se") {
-          handle.title = trEx("tip_resize_window_dblclick", "Потяните для изменения размера (двойной клик - сброс)");
+          handle.setAttribute("data-storm-tip", trEx("tip_resize_window_dblclick", "Потяните для изменения размера (двойной клик - сброс)"));
         }
         card.appendChild(handle);
       }
@@ -2789,7 +2986,7 @@
   function showCanvasTooltip(clientX, clientY, html) {
     const tip = document.getElementById("canvasTooltip");
     if (!tip) return;
-    tip.innerHTML = html;
+    setSafeHtml(tip, html);
     tip.classList.remove("hidden");
     const tw = tip.offsetWidth || 160;
     const th = tip.offsetHeight || 40;
@@ -3235,10 +3432,10 @@
 
   function applyAppearance(settings) {
     if (!settings) return;
-    const theme = normalizeThemeId(settings.theme || "day");
+    const theme = normalizeThemeId(settings.theme || "midnight");
     const cssTheme = themeCssClass(theme);
     const navStruct = normalizeNavStructure(settings.nav_structure || "s1");
-    const iconPack = normalizeIconPack(settings.icon_pack || "studio_3d");
+    const iconPack = normalizeIconPack(settings.icon_pack || "prism_crystal_3d");
     const layoutView = normalizeLayoutView(settings.layout_view || "flagship");
     const iconOnly = !!settings.icon_only_nav;
     const reducedMotion = !!settings.reduced_motion;
@@ -3271,6 +3468,10 @@
     document.body.setAttribute("data-icon-pack", iconPack);
     document.body.setAttribute("data-layout-view", layoutView);
     document.body.setAttribute("data-icon-only", iconOnly ? "1" : "0");
+    if (window.STORM_PRISM && window.STORM_PRISM.EcoPerf) {
+      window.STORM_PRISM.EcoPerf.setTier(reducedMotion ? "eco" : (glassBlur < 10 ? "balanced" : "full"));
+    }
+    applyDesktopPrismIcons(iconPack);
 
     const ribbon = document.getElementById("compactRibbon");
     if (ribbon) ribbon.classList.toggle("hidden", !compact);
@@ -3353,7 +3554,7 @@
     if (compactBtn) {
       compactBtn.classList.toggle("active", compact);
       const cTip = trEx(compact ? "tip_exit_compact" : "tip_compact", compact ? "Exit Compact Mode" : "Compact Mode");
-      compactBtn.title = cTip;
+      compactBtn.setAttribute("data-storm-tip", cTip);
       compactBtn.setAttribute("aria-label", cTip);
     }
 
@@ -3377,8 +3578,12 @@
     });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => {
       const k = el.getAttribute("data-i18n-title");
-      if (k) el.title = trEx(k, el.title || "");
+      if (k) {
+        el.setAttribute("data-storm-tip", trEx(k, el.getAttribute("data-storm-tip") || ""));
+        el.removeAttribute("title");
+      }
     });
+    syncDesktopLangFlag();
     document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
       const k = el.getAttribute("data-i18n-aria");
       if (k) el.setAttribute("aria-label", trEx(k, el.getAttribute("aria-label") || ""));
@@ -3391,13 +3596,13 @@
       const lbl = btn.querySelector(".nav-lbl");
       if (lbl && lbl.textContent) {
         btn.setAttribute("data-tip", lbl.textContent.trim());
-        btn.title = lbl.textContent.trim();
+        btn.setAttribute("data-storm-tip", lbl.textContent.trim()); btn.removeAttribute("title");
       }
     });
     const sbRes = document.getElementById("sidebarResizer");
     if (sbRes) {
       const rTip = trEx("resize_sidebar_tip", "Drag to resize sidebar, double-click to reset");
-      sbRes.title = rTip;
+      sbRes.setAttribute("data-storm-tip", rTip);
       sbRes.setAttribute("aria-label", rTip);
     }
 
@@ -3414,7 +3619,7 @@
     const btnInspectMag = document.getElementById("btnInspectMagnet");
     if (btnInspectMag) btnInspectMag.textContent = trEx("load_metadata");
     const infoHashEl = document.getElementById("addInfoHash");
-    if (infoHashEl) infoHashEl.title = trEx("copy_hash");
+    if (infoHashEl) infoHashEl.setAttribute("data-storm-tip", trEx("copy_hash"));
     const addFilterInp = document.getElementById("addFileFilterInput");
     if (addFilterInp) addFilterInp.placeholder = tr("filter_files_placeholder");
     const detFilterInp = document.getElementById("detailFileFilterInput");
@@ -3447,14 +3652,14 @@
     ];
     for (let i = 0; i < titleMap.length; i += 1) {
       const el = document.getElementById(titleMap[i][0]);
-      if (el) el.title = tr(titleMap[i][1]);
+      if (el) el.setAttribute("data-storm-tip", tr(titleMap[i][1]));
     }
     const btnCreateCat = document.getElementById("btnCreateCategory");
-    if (btnCreateCat) btnCreateCat.title = trEx("create_category");
+    if (btnCreateCat) btnCreateCat.setAttribute("data-storm-tip", trEx("create_category"));
     const btnCreateTag = document.getElementById("btnCreateTag");
-    if (btnCreateTag) btnCreateTag.title = trEx("add_tag");
+    if (btnCreateTag) btnCreateTag.setAttribute("data-storm-tip", trEx("add_tag"));
     const btnAddInlineCat = document.getElementById("btnAddInlineCat");
-    if (btnAddInlineCat) btnAddInlineCat.title = trEx("create_category");
+    if (btnAddInlineCat) btnAddInlineCat.setAttribute("data-storm-tip", trEx("create_category"));
 
     // V1.3 shared i18n keys
     const v13Map = [
@@ -3677,11 +3882,11 @@
       if (el) el.textContent = trEx(map[i][1]);
     }
     const rootRenBtn = document.getElementById("vfileRootRenameBtn");
-    if (rootRenBtn) rootRenBtn.title = tr("addRenameFolderTip", "Переименовать папку");
+    if (rootRenBtn) rootRenBtn.setAttribute("data-storm-tip", tr("addRenameFolderTip", "Переименовать папку"));
     const rootAddBtn = document.getElementById("vfileRootAddFolderBtn");
-    if (rootAddBtn) rootAddBtn.title = tr("addSubfolderTip", "Создать подпапку");
+    if (rootAddBtn) rootAddBtn.setAttribute("data-storm-tip", tr("addSubfolderTip", "Создать подпапку"));
     const rootRowEl = document.getElementById("vfileRootRow");
-    if (rootRowEl) rootRowEl.title = tr("addDropToRootTip", "Перетащите сюда для переноса в корень");
+    if (rootRowEl) rootRowEl.setAttribute("data-storm-tip", tr("addDropToRootTip", "Перетащите сюда для переноса в корень"));
     const vpEl = document.getElementById("vfileViewport");
     if (vpEl) vpEl.dataset.dropRootTip = tr("addDropToRootTip", "Перетащите сюда для переноса в корень");
     syncAllDropdowns();
@@ -3718,7 +3923,7 @@
     }
     if (patch) {
       if (patch.theme !== undefined) {
-        const curT = normalizeThemeId(merged.theme || "day");
+        const curT = normalizeThemeId(merged.theme || "midnight");
         document.querySelectorAll("#themeChips [data-set-theme]").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-set-theme") === curT);
         });
@@ -3810,16 +4015,16 @@
     const sig = `${currentLang()}|${pills.map((p) => `${p.cls}:${p.label}:${p.title}`).join("|")}`;
     if (sig === lastRuntimeBadgesKey) return;
     lastRuntimeBadgesKey = sig;
-    bar.innerHTML = pills
-      .map((p) => `<button class="${escapeHtml(p.cls)}" data-runtime-tab="${escapeHtml(p.tab)}" type="button" title="${escapeHtml(p.title)}">${escapeHtml(p.label)}</button>`)
-      .join("");
+    setSafeHtml(bar, pills
+      .map((p) => `<button class="${escapeHtml(p.cls)}" data-runtime-tab="${escapeHtml(p.tab)}" type="button" data-storm-tip="${escapeHtml(p.title)}">${escapeHtml(p.label)}</button>`)
+      .join(""));
   }
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.1.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
-    if (titleTextEl) titleTextEl.textContent = `STORM TORRENT ${ver}`;
+    if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
     renderRuntimeBadges();
 
@@ -3837,10 +4042,9 @@
       let ulSpan = statsEl.querySelector(".title-stat-ul");
       let dhtSpan = statsEl.querySelector(".title-stat-dht");
       if (!dlSpan || !ulSpan || !dhtSpan) {
-        statsEl.innerHTML =
-          '<span class="title-stat-dl"></span>' +
+        setSafeHtml(statsEl, '<span class="title-stat-dl"></span>' +
           '<span class="title-stat-ul"></span>' +
-          '<span class="title-stat-dht"></span>';
+          '<span class="title-stat-dht"></span>');
         dlSpan = statsEl.querySelector(".title-stat-dl");
         ulSpan = statsEl.querySelector(".title-stat-ul");
         dhtSpan = statsEl.querySelector(".title-stat-dht");
@@ -3881,7 +4085,7 @@
     const altBtn = document.getElementById("btnTitleAltSpeed");
     if (altBtn) {
       altBtn.classList.toggle("active", altOn);
-      altBtn.title = altOn ? tr("alt_speed_on") : tr("alt_speed_off");
+      altBtn.setAttribute("data-storm-tip", altOn ? tr("alt_speed_on") : tr("alt_speed_off"));
     }
 
     const torrents = appState.torrents || [];
@@ -3944,12 +4148,14 @@
     document.getElementById("btnToggleGraph").classList.toggle("active", showGraph);
     syncSpeedProfileButtons(s);
     if (showGraph && !chartCard.classList.contains("collapsed")) {
-      drawSplineChart(
-        document.getElementById("speedChart"),
-        appState.speed_history || [],
-        "#38bdf8",
-        "#10b981"
-      );
+      const sh = appState.speed_history || [];
+      const lastPt = sh.length ? sh[sh.length - 1] : null;
+      const scCanvas = document.getElementById("speedChart");
+      const scFp = `${sh.length}|${lastPt ? `${lastPt.dl_bps}:${lastPt.up_bps}:${lastPt.timestamp || ""}` : ""}|${scCanvas ? scCanvas.clientWidth : 0}x${scCanvas ? scCanvas.clientHeight : 0}`;
+      if (scFp !== _lastSpeedChartFp) {
+        _lastSpeedChartFp = scFp;
+        drawSplineChart(scCanvas, sh, "#38bdf8", "#10b981");
+      }
     }
   }
 
@@ -4072,7 +4278,7 @@
       items.push(`<button type="button" class="inline-cat-item ${act ? "active" : ""}" data-cat-pick="${escapeHtml(name)}">${escapeHtml(name)}</button>`);
     }
     items.push(`<button type="button" class="inline-cat-item inline-cat-create" data-cat-create="1">${escapeHtml(tr("createCategoryShort", "+ Создать категорию"))}</button>`);
-    pop.innerHTML = items.join("");
+    setSafeHtml(pop, items.join(""));
 
     document.body.appendChild(pop);
     inlineCatPopoverEl = pop;
@@ -4127,7 +4333,7 @@
       inlineRenamingHash = null;
       const nextVal = inp.value.trim();
       hostEl.textContent = (commit && nextVal) ? nextVal : origName;
-      hostEl.title = (commit && nextVal) ? nextVal : origName;
+      hostEl.setAttribute("data-storm-tip", (commit && nextVal) ? nextVal : origName);
       if (commit && nextVal && nextVal !== origName) {
         sendIpc("rename_torrent", { hash, name: nextVal });
       }
@@ -4204,30 +4410,30 @@
     if (catsKey !== lastSidebarCatsKey) {
       lastSidebarCatsKey = catsKey;
       if (cats.length === 0) {
-        catEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_categories"))}</div>`;
+        setSafeHtml(catEl, `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_categories"))}</div>`);
       } else {
-        catEl.innerHTML = cats
+        setSafeHtml(catEl, cats
           .map((c) => {
             const isAct = activeCategory === c.name;
             const cnt = catCounts[c.name] || 0;
             return `
               <div class="cat-item-wrap">
-                <button class="nav-pill ${isAct ? "active" : ""}" data-select-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(c.save_path || "")}">
+                <button class="nav-pill ${isAct ? "active" : ""}" data-select-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(c.save_path || "")}">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
                   <span class="cat-item-name">${escapeHtml(c.name)}</span>
                   <span class="nav-badge">${cnt}</span>
                 </button>
                 <div class="cat-item-actions">
-                  <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("edit_category"))}">
+                  <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(tr("edit_category"))}">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
                   </button>
-                  <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                  <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
                   </button>
                 </div>
               </div>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -4240,19 +4446,19 @@
     if (tagsKey !== lastSidebarTagsKey) {
       lastSidebarTagsKey = tagsKey;
       if (allTags.length === 0) {
-        tagEl.innerHTML = `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_tags"))}</div>`;
+        setSafeHtml(tagEl, `<div class="card-sub" style="padding:2px 6px;">${escapeHtml(trEx("no_tags"))}</div>`);
       } else {
-        tagEl.innerHTML = allTags
+        setSafeHtml(tagEl, allTags
           .map((tag) => {
             const isAct = activeTag === tag;
             const cnt = tagCounts[tag] || 0;
             return `
               <div class="sidebar-tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" role="button" tabindex="0">
                 <span>${escapeHtml(tag)} (${cnt})</span>
-                <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" title="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg></button>
+                <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg></button>
               </div>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -4436,7 +4642,7 @@
     const listEl = document.getElementById("colPickerList");
     if (!listEl) return;
     const cols = getEffectiveTableColumns();
-    listEl.innerHTML = cols
+    setSafeHtml(listEl, cols
       .map((c) => {
         const meta = TABLE_COLUMNS_META[c.id];
         const lbl = tr(meta.labelKey, c.id);
@@ -4446,7 +4652,7 @@
             <span>${escapeHtml(lbl)}</span>
           </label>`;
       })
-      .join("");
+      .join(""));
   }
 
   function renderTableHeaderIfNeeded(visibleCols) {
@@ -4465,8 +4671,8 @@
       lastTableColsKey = key;
       const totalW = visibleCols.reduce((sum, c) => sum + (Number(c.width) || 100), 0) + actionsW;
       if (colgroupEl) {
-        colgroupEl.innerHTML = visibleCols.map((c) => `<col data-col-id="${escapeHtml(c.id)}" style="width:${c.width}px;"/>`).join("")
-          + `<col data-col-id="actions" style="width:${actionsW}px;"/>`;
+        setSafeHtml(colgroupEl, visibleCols.map((c) => `<col data-col-id="${escapeHtml(c.id)}" style="width:${c.width}px;"/>`).join("")
+          + `<col data-col-id="actions" style="width:${actionsW}px;"/>`);
       }
       if (tableEl) {
         tableEl.style.width = `${totalW}px`;
@@ -4479,11 +4685,11 @@
           return `
             <th class="sortable" data-col-id="${escapeHtml(c.id)}" data-sort="${escapeHtml(meta.sortKey)}" data-col-sort="${escapeHtml(meta.sortKey)}" style="width:${c.width}px;min-width:48px;">
               <span>${escapeHtml(lbl)}</span><span class="sort-arrow" aria-hidden="true"></span>
-              <span class="col-resizer" data-col-resize="${escapeHtml(c.id)}" title="${resizerTip}"></span>
+              <span class="col-resizer" data-col-resize="${escapeHtml(c.id)}" data-storm-tip="${resizerTip}"></span>
             </th>`;
         })
         .join("");
-      thead.innerHTML = `<tr>${thHtml}<th data-col-id="actions" style="width:${actionsW}px;min-width:64px;"><span>${escapeHtml(tr("col_actions", "Действия"))}</span><span class="col-resizer" data-col-resize="actions" title="${resizerTip}"></span></th></tr>`;
+      setSafeHtml(thead, `<tr>${thHtml}<th data-col-id="actions" style="width:${actionsW}px;min-width:64px;"><span>${escapeHtml(tr("col_actions", "Действия"))}</span><span class="col-resizer" data-col-resize="actions" data-storm-tip="${resizerTip}"></span></th></tr>`);
       cachedTableSortableThs = Array.from(thead.querySelectorAll("th.sortable"));
     }
 
@@ -4522,7 +4728,7 @@
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5L20 7v10l-8 4.5L4 17V7l8-4.5z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M12 8v7M9 12.5L12 15.5l3-3" stroke="var(--ico-cyan)"/></svg>
           </div>
           <div class="torrent-name-wrap">
-            <div class="torrent-name" data-field="name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
+            <div class="torrent-name" data-field="name" data-storm-tip="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
             <div class="torrent-subline">
               <span data-field="size">${escapeHtml(formatBytes(t.downloaded_bytes))} / ${escapeHtml(formatBytes(t.size_bytes))}</span>
               <span class="torrent-tags-inline" data-field="tags">${buildTorrentTagsHtml(t)}</span>
@@ -4531,13 +4737,13 @@
         </div>
         <div class="torrent-actions">
           <span class="${badge.cls}" data-field="state">${escapeHtml(badge.label)}</span>
-          <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
+          <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
             ${paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG}
           </button>
-          <button class="btn-icon-sm" data-card-act="open_folder" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(tr("open_folder"))}">
+          <button class="btn-icon-sm" data-card-act="open_folder" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("open_folder"))}">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
           </button>
-          <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(tr("remove_torrent"))}">
+          <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("remove_torrent"))}">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>
           </button>
         </div>
@@ -4650,7 +4856,7 @@
     if (inlineRenamingHash !== t.hash) {
       const nameStr = String(t.name || "");
       setTextIfChanged(refs.name, nameStr);
-      if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
+      if (refs.name && refs.name.getAttribute("data-storm-tip") !== nameStr) refs.name.setAttribute("data-storm-tip", nameStr);
     }
 
     setTextIfChanged(refs.size, `${formatBytes(t.downloaded_bytes)} / ${formatBytes(t.size_bytes)}`);
@@ -4658,7 +4864,7 @@
     const tagsKey = `${t.category || ""}|${(t.tags || []).slice(0, 4).join(",")}`;
     if (refs.tags && refs.tags.dataset.tagsKey !== tagsKey) {
       refs.tags.dataset.tagsKey = tagsKey;
-      refs.tags.innerHTML = buildTorrentTagsHtml(t);
+      setSafeHtml(refs.tags, buildTorrentTagsHtml(t));
     }
 
     if (refs.state) {
@@ -4670,8 +4876,8 @@
       const wantAct = paused ? "resume" : "pause";
       if (refs.toggleBtn.getAttribute("data-card-act") !== wantAct) {
         refs.toggleBtn.setAttribute("data-card-act", wantAct);
-        refs.toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
-        refs.toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
+        refs.toggleBtn.setAttribute("data-storm-tip", paused ? tr("resume_torrent") : tr("pause_torrent"));
+        setSafeHtml(refs.toggleBtn, paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG);
       }
     }
 
@@ -4691,7 +4897,7 @@
   function tableCellHtml(colId, t, badge, pct, activeProg) {
     switch (colId) {
       case "name":
-        return `<td class="col-name" data-col="name" data-field="name" title="${escapeHtml(t.name)} - ${escapeHtml(tr("inlineRenameTip", "Двойной клик для переименования"))}">${escapeHtml(t.name)}</td>`;
+        return `<td class="col-name" data-col="name" data-field="name" data-storm-tip="${escapeHtml(t.name)} - ${escapeHtml(tr("inlineRenameTip", "Двойной клик для переименования"))}">${escapeHtml(t.name)}</td>`;
       case "state":
         return `<td><span class="${badge.cls}" data-field="state">${escapeHtml(badge.label)}</span></td>`;
       case "progress":
@@ -4715,11 +4921,11 @@
       case "ratio":
         return `<td class="num" data-field="ratio">${(t.ratio || 0).toFixed(2)}</td>`;
       case "category":
-        return `<td data-col="category" data-field="category"><button type="button" class="inline-cat-btn" data-inline-cat="${escapeHtml(t.hash)}" title="${escapeHtml(tr("inlineCategoryTip", "Нажмите для смены категории"))}">${escapeHtml(t.category || tr("noCategory", "Без категории"))}</button></td>`;
+        return `<td data-col="category" data-field="category"><button type="button" class="inline-cat-btn" data-inline-cat="${escapeHtml(t.hash)}" data-storm-tip="${escapeHtml(tr("inlineCategoryTip", "Нажмите для смены категории"))}">${escapeHtml(t.category || tr("noCategory", "Без категории"))}</button></td>`;
       case "added_on":
         return `<td class="num" data-field="added_on">${escapeHtml(formatDateTime(t.added_on))}</td>`;
       case "save_path":
-        return `<td data-field="save_path" title="${escapeHtml(t.save_path || "")}">${escapeHtml(t.save_path || "-")}</td>`;
+        return `<td data-field="save_path" data-storm-tip="${escapeHtml(t.save_path || "")}">${escapeHtml(t.save_path || "-")}</td>`;
       default:
         return "<td>-</td>";
     }
@@ -4733,10 +4939,10 @@
     const cells = visibleCols.map((c) => tableCellHtml(c.id, t, badge, pct, activeProg)).join("");
     return `${cells}
       <td class="num">
-        <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
+        <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
           ${paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG}
         </button>
-        <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" title="${escapeHtml(tr("remove_torrent"))}">
+        <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("remove_torrent"))}">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>
         </button>
       </td>`;
@@ -4757,7 +4963,7 @@
     if (inlineRenamingHash !== t.hash) {
       const nameStr = String(t.name || "");
       setTextIfChanged(refs.name, nameStr);
-      if (refs.name && refs.name.title !== nameStr) refs.name.title = nameStr;
+      if (refs.name && refs.name.getAttribute("data-storm-tip") !== nameStr) refs.name.setAttribute("data-storm-tip", nameStr);
     }
     setTextIfChanged(refs.size, formatTableSizeCell(t));
     setTextIfChanged(refs.remaining, formatBytes(t.remaining_bytes ?? Math.max(0, (t.size_bytes || 0) - (t.downloaded_bytes || 0))));
@@ -4789,14 +4995,14 @@
     }
     setTextIfChanged(refs.added_on, formatDateTime(t.added_on));
     setTextIfChanged(refs.save_path, t.save_path || "-");
-    if (refs.save_path && refs.save_path.title !== String(t.save_path || "")) refs.save_path.title = String(t.save_path || "");
+    if (refs.save_path && refs.save_path.getAttribute("data-storm-tip") !== String(t.save_path || "")) refs.save_path.setAttribute("data-storm-tip", String(t.save_path || ""));
 
     if (refs.toggleBtn) {
       const wantAct = paused ? "resume" : "pause";
       if (refs.toggleBtn.getAttribute("data-card-act") !== wantAct) {
         refs.toggleBtn.setAttribute("data-card-act", wantAct);
-        refs.toggleBtn.title = paused ? tr("resume_torrent") : tr("pause_torrent");
-        refs.toggleBtn.innerHTML = paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG;
+        refs.toggleBtn.setAttribute("data-storm-tip", paused ? tr("resume_torrent") : tr("pause_torrent"));
+        setSafeHtml(refs.toggleBtn, paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG);
       }
     }
   }
@@ -4908,7 +5114,7 @@
     const savedScrollTop = needStructuralRebuild && activeScroll ? activeScroll.scrollTop : 0;
 
     if (needStructuralRebuild) {
-      container.innerHTML = "";
+      setSafeHtml(container, "");
       rowDomByHash.clear();
       lastVirtualSliceKey = "";
       if (viewMode === "table") {
@@ -4979,7 +5185,7 @@
           el.setAttribute("role", "row");
           el.setAttribute("aria-selected", isSel ? "true" : "false");
           el.className = isSel ? (isMulti ? "selected multi-selected" : "selected") : "";
-          el.innerHTML = tableRowInnerHtml(t, visibleCols);
+          setSafeHtml(el, tableRowInnerHtml(t, visibleCols));
           el._stormSig = torrentRenderSig(t);
         } else {
           el = document.createElement("article");
@@ -4988,7 +5194,7 @@
           el.setAttribute("role", "option");
           el.setAttribute("aria-selected", isSel ? "true" : "false");
           el.className = isSel ? (isMulti ? "torrent-card selected multi-selected" : "torrent-card selected") : "torrent-card";
-          el.innerHTML = cardInnerHtml(t);
+          setSafeHtml(el, cardInnerHtml(t));
           el._stormSig = torrentRenderSig(t);
         }
         rowDomByHash.set(t.hash, el);
@@ -5130,8 +5336,8 @@
       const shortEl = document.getElementById("homeShortcuts");
       if (shortEl) shortEl.classList.toggle("hidden", !isHome);
       rowDomByHash.clear();
-      tableBodyEl.innerHTML = "";
-      cardsEl.innerHTML = "";
+      setSafeHtml(tableBodyEl, "");
+      setSafeHtml(cardsEl, "");
       virtualTableTopSpacerEl = null;
       virtualTableBottomSpacerEl = null;
       virtualCardTopSpacerEl = null;
@@ -5242,11 +5448,11 @@
         lastDetailWebSeedsKey = "";
         lastDetailPeersKey = "";
         detailInfoValEls.clear();
-        document.getElementById("detailFilesList").innerHTML = "";
-        document.getElementById("detailTrackersBody").innerHTML = "";
+        setSafeHtml(document.getElementById("detailFilesList"), "");
+        setSafeHtml(document.getElementById("detailTrackersBody"), "");
         const wsList = document.getElementById("detailWebSeedsList");
-        if (wsList) wsList.innerHTML = "";
-        document.getElementById("detailPeersBody").innerHTML = "";
+        if (wsList) setSafeHtml(wsList, "");
+        setSafeHtml(document.getElementById("detailPeersBody"), "");
       }
       if (activeDetailTab === "log") renderLogsTab();
       return;
@@ -5270,11 +5476,11 @@
       lastDetailWebSeedsKey = "";
       lastDetailPeersKey = "";
       detailInfoValEls.clear();
-      document.getElementById("detailFilesList").innerHTML = "";
-      document.getElementById("detailTrackersBody").innerHTML = "";
+      setSafeHtml(document.getElementById("detailFilesList"), "");
+      setSafeHtml(document.getElementById("detailTrackersBody"), "");
       const wsList = document.getElementById("detailWebSeedsList");
-      if (wsList) wsList.innerHTML = "";
-      document.getElementById("detailPeersBody").innerHTML = "";
+      if (wsList) setSafeHtml(wsList, "");
+      setSafeHtml(document.getElementById("detailPeersBody"), "");
       if (activeDetailTab === "log") renderLogsTab();
       return;
     }
@@ -5310,13 +5516,14 @@
       }
 
       pieceMapState.piecesCompleted = t.pieces_completed || 0;
-      drawPieceMap(
-        document.getElementById("pieceMapCanvas"),
-        detail ? detail.piece_states : [],
-        t.progress || 0,
-        rawMode,
-        t.pieces_count || 0
-      );
+      const pmStates = detail && Array.isArray(detail.piece_states) ? detail.piece_states : [];
+      const pmCanvas = document.getElementById("pieceMapCanvas");
+      const pmSample = pmStates.length ? `${pmStates[0]}:${pmStates[pmStates.length >> 1]}:${pmStates[pmStates.length - 1]}` : "";
+      const pmFp = `${t.hash}|${rawMode}|${t.pieces_completed || 0}/${t.pieces_count || 0}|${(t.progress || 0).toFixed(4)}|${pmStates.length}|${pmSample}|${pmCanvas ? pmCanvas.clientWidth : 0}`;
+      if (pmFp !== _lastPieceMapFp) {
+        _lastPieceMapFp = pmFp;
+        drawPieceMap(pmCanvas, pmStates, t.progress || 0, rawMode, t.pieces_count || 0);
+      }
 
       const chkSeq = document.getElementById("chkDetailSequential");
       const chkFirstLast = document.getElementById("chkDetailFirstLast");
@@ -5328,8 +5535,8 @@
         const catsKey = cats.map((c) => c.name).join("|");
         if (detCatSel.dataset.catsKey !== catsKey) {
           detCatSel.dataset.catsKey = catsKey;
-          detCatSel.innerHTML = `<option value="">${escapeHtml(tr("noCategory", "Без категории"))}</option>` +
-            cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+          setSafeHtml(detCatSel, `<option value="">${escapeHtml(tr("noCategory", "Без категории"))}</option>` +
+            cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join(""));
         }
         detCatSel.value = t.category || "";
         const detDd = dropdownRegistry.get(detCatSel);
@@ -5362,9 +5569,9 @@
       if (lastDetailInfoHash !== t.hash || lastDetailInfoLang !== lang || detailInfoValEls.size === 0) {
         lastDetailInfoHash = t.hash;
         lastDetailInfoLang = lang;
-        infoGrid.innerHTML = kvItems
+        setSafeHtml(infoGrid, kvItems
           .map(([k, lbl, v]) => `<div class="detail-kv"><span class="detail-k">${escapeHtml(lbl)}</span><span class="detail-v" data-info-key="${escapeHtml(k)}">${escapeHtml(v)}</span></div>`)
-          .join("");
+          .join(""));
         detailInfoValEls.clear();
         const spans = infoGrid.querySelectorAll("[data-info-key]");
         for (let i = 0; i < spans.length; i += 1) {
@@ -5388,19 +5595,19 @@
         lastDetailTrackersKey = trackersKey;
         const tb = document.getElementById("detailTrackersBody");
         if (trackers.length === 0) {
-          tb.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">${escapeHtml(trEx("no_trackers"))}</td></tr>`;
+          setSafeHtml(tb, `<tr><td colspan="7" style="color:var(--muted);">${escapeHtml(trEx("no_trackers"))}</td></tr>`);
         } else {
-          tb.innerHTML = trackers
+          setSafeHtml(tb, trackers
             .map((trItem) => {
               const st = localizeTrackerStatus(trItem.error ? "error" : trItem.status);
               const msg = trItem.message || trItem.error || "-";
               const editable = /^(https?|udp|wss?):\/\//i.test(String(trItem.url || "").trim());
               const actHtml = editable
                 ? `<div class="tracker-row-actions">
-                    <button class="btn-icon-sm" data-edit-tracker="${escapeHtml(trItem.url)}" type="button" title="${escapeHtml(tr("editBtn", "Изменить"))}">
+                    <button class="btn-icon-sm" data-edit-tracker="${escapeHtml(trItem.url)}" type="button" data-storm-tip="${escapeHtml(tr("editBtn", "Изменить"))}">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
                     </button>
-                    <button class="btn-icon-sm danger is-danger" data-remove-tracker="${escapeHtml(trItem.url)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                    <button class="btn-icon-sm danger is-danger" data-remove-tracker="${escapeHtml(trItem.url)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
                     </button>
                   </div>`
@@ -5412,11 +5619,11 @@
                   <td class="num">${trItem.seeds || 0}</td>
                   <td class="num">${trItem.peers || 0}</td>
                   <td>${escapeHtml(trItem.next_announce ? formatTime(trItem.next_announce) : "-")}</td>
-                  <td title="${escapeHtml(msg)}">${escapeHtml(msg)}</td>
+                  <td data-storm-tip="${escapeHtml(msg)}">${escapeHtml(msg)}</td>
                   <td class="num">${actHtml}</td>
                 </tr>`;
             })
-            .join("");
+            .join(""));
         }
       }
       renderDetailWebSeeds(detail, lang);
@@ -5427,9 +5634,9 @@
         lastDetailPeersKey = peersKey;
         const pb = document.getElementById("detailPeersBody");
         if (peers.length === 0) {
-          pb.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">${escapeHtml(trEx("no_peers"))}</td></tr>`;
+          setSafeHtml(pb, `<tr><td colspan="8" style="color:var(--muted);">${escapeHtml(trEx("no_peers"))}</td></tr>`);
         } else {
-          pb.innerHTML = peers
+          setSafeHtml(pb, peers
             .map((p) => `
               <tr>
                 <td class="mono">${escapeHtml(p.address)}</td>
@@ -5441,7 +5648,7 @@
                 <td class="num">${escapeHtml(formatBytes(p.downloaded_bytes))}</td>
                 <td class="num">${escapeHtml(formatBytes(p.uploaded_bytes))}</td>
               </tr>`)
-            .join("");
+            .join(""));
         }
       }
     } else if (activeDetailTab === "graph") {
@@ -5571,7 +5778,7 @@
     return `
       <div class="file-row-ext file-tree-row tree-file-row" data-file-idx="${f.index}" data-detail-file-name="${escapeHtml(fullPath.toLowerCase())}" style="${indentStyle}">
         <input class="storm-checkbox" type="checkbox" data-file-check="${f.index}" ${f.included ? "checked" : ""}/>
-        <span class="file-name" title="${escapeHtml(fullPath)}">${escapeHtml(displayLabel)}</span>
+        <span class="file-name" data-storm-tip="${escapeHtml(fullPath)}">${escapeHtml(displayLabel)}</span>
         <span class="file-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
         <div class="file-progress-wrap">
           <div class="file-progress-track"><div class="file-progress-fill" data-file-progress-fill style="width:${pct.toFixed(1)}%;"></div></div>
@@ -5584,7 +5791,7 @@
           <option value="3" ${f.priority === 3 ? "selected" : ""}>${escapeHtml(tr("priority_high"))}</option>
         </select>
         <div class="file-row-actions">
-          <button class="btn-icon-sm tree-rename-btn" data-rename-file="${f.index}" data-old-path="${escapeHtml(fullPath)}" type="button" title="${escapeHtml(tr("renameFileTitle", "Переименовать файл"))}">
+          <button class="btn-icon-sm tree-rename-btn" data-rename-file="${f.index}" data-old-path="${escapeHtml(fullPath)}" type="button" data-storm-tip="${escapeHtml(tr("renameFileTitle", "Переименовать файл"))}">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
           </button>
           <button class="btn-3d btn-ghost btn-sm" data-file-stream="${f.index}" type="button">${escapeHtml(trEx("stream_btn"))}</button>
@@ -5607,7 +5814,7 @@
           </button>
           <input class="storm-checkbox" type="checkbox" data-folder-check="${escapeHtml(node.path)}" ${allChecked ? "checked" : ""} data-indeterminate="${mixed ? "1" : "0"}"/>
           <svg class="storm-ico tree-folder-icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" style="flex-shrink:0;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
-          <span class="tree-folder-name" title="${escapeHtml(node.path)}">${escapeHtml(node.name)}</span>
+          <span class="tree-folder-name" data-storm-tip="${escapeHtml(node.path)}">${escapeHtml(node.name)}</span>
           <span class="tree-folder-count tree-folder-meta">(${totalCnt} ${escapeHtml(tr("filesCountShort", "файлов"))})</span>
         </div>
         <span class="file-size tabular">${escapeHtml(formatBytes(node.totalSize))}</span>
@@ -5623,7 +5830,7 @@
           <option value="3" ${uniformPrio === 3 ? "selected" : ""}>${escapeHtml(tr("priority_high"))}</option>
         </select>
         <div class="file-row-actions">
-          <button class="btn-icon-sm tree-rename-btn" data-rename-folder="${escapeHtml(node.path)}" type="button" title="${escapeHtml(tr("renameFolderTitle", "Переименовать папку"))}">
+          <button class="btn-icon-sm tree-rename-btn" data-rename-folder="${escapeHtml(node.path)}" type="button" data-storm-tip="${escapeHtml(tr("renameFolderTitle", "Переименовать папку"))}">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
           </button>
         </div>
@@ -5658,7 +5865,7 @@
       if (lastDetailFilesStructureKey !== `${t.hash}:empty:${lang}`) {
         lastDetailFilesStructureKey = `${t.hash}:empty:${lang}`;
         lastDetailFilesKey = "";
-        filesEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("state_metadata"))}...</div>`;
+        setSafeHtml(filesEl, `<div class="card-sub">${escapeHtml(tr("state_metadata"))}...</div>`);
       }
       return;
     }
@@ -5738,17 +5945,48 @@
         emitNode(treeData.root);
       }
 
-      filesEl.innerHTML = chunks.length > 0
+      setSafeHtml(filesEl, chunks.length > 0
         ? chunks.join("")
-        : `<div class="card-sub">${escapeHtml(trEx("no_files_matching"))}</div>`;
+        : `<div class="card-sub">${escapeHtml(trEx("no_files_matching"))}</div>`);
 
       filesEl.querySelectorAll('[data-indeterminate="1"]').forEach((chk) => {
         chk.indeterminate = true;
       });
       pruneDetachedDropdowns();
+      const prioSels = filesEl.querySelectorAll(".file-priority-select");
       if (renderedRows <= 120) {
-        filesEl.querySelectorAll(".file-priority-select").forEach((sel) => {
-          upgradeDropdown(sel, { compact: true });
+        prioSels.forEach((sel) => upgradeDropdown(sel, { compact: true }));
+      } else {
+        prioSels.forEach((sel, idx) => {
+          if (idx < 60) {
+            upgradeDropdown(sel, { compact: true });
+          } else {
+            sel.classList.add("storm-select-virtual-styled");
+            if (window.STORM_PRISM && window.STORM_PRISM.Combobox && typeof window.STORM_PRISM.Combobox.mount === "function" && sel.parentNode && !sel.dataset.prismCombo) {
+              sel.dataset.prismCombo = "1";
+              sel.addEventListener("focus", function onFocusUpgrade() {
+                sel.removeEventListener("focus", onFocusUpgrade);
+                const host = document.createElement("div");
+                host.className = "storm-prism-inline-combo";
+                const opts = Array.from(sel.options).map((o) => ({ value: o.value, label: o.textContent || o.value }));
+                sel.parentNode.insertBefore(host, sel);
+                sel.style.display = "none";
+                window.STORM_PRISM.Combobox.mount(host, {
+                  items: opts,
+                  value: sel.value,
+                  onChange: (val) => {
+                    sel.value = val;
+                    sel.dispatchEvent(new Event("change", { bubbles: true }));
+                  },
+                });
+              }, { once: true });
+            } else {
+              sel.addEventListener("focus", function onFocusUpgrade() {
+                sel.removeEventListener("focus", onFocusUpgrade);
+                upgradeDropdown(sel, { compact: true });
+              }, { once: true });
+            }
+          }
         });
       }
     } else if (filesKey !== lastDetailFilesKey) {
@@ -5814,10 +6052,10 @@
     lastDetailWebSeedsKey = key;
 
     if (seeds.length === 0) {
-      listEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("webSeedEmpty", "Веб-сиды не добавлены"))}</div>`;
+      setSafeHtml(listEl, `<div class="card-sub">${escapeHtml(tr("webSeedEmpty", "Веб-сиды не добавлены"))}</div>`);
       return;
     }
-    listEl.innerHTML = seeds
+    setSafeHtml(listEl, seeds
       .map((ws) => {
         const url = typeof ws === "string" ? ws : String(ws.url || "");
         const res = webSeedTestResults.get(url);
@@ -5834,17 +6072,17 @@
         }
         return `
           <div class="web-seed-row">
-            <span class="web-seed-url" title="${escapeHtml(url)}">${escapeHtml(url)}</span>
+            <span class="web-seed-url" data-storm-tip="${escapeHtml(url)}">${escapeHtml(url)}</span>
             <div class="web-seed-actions">
               <span class="web-seed-status ${stCls}">${escapeHtml(stTxt)}</span>
               <button class="btn-3d btn-ghost btn-sm" data-test-web-seed="${escapeHtml(url)}" type="button">${escapeHtml(tr("webSeedTest", "Проверить"))}</button>
-              <button class="btn-icon-sm danger" data-remove-web-seed="${escapeHtml(url)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+              <button class="btn-icon-sm danger" data-remove-web-seed="${escapeHtml(url)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
               </button>
             </div>
           </div>`;
       })
-      .join("");
+      .join(""));
   }
 
   function applyDetailFileFilter() {
@@ -5880,16 +6118,16 @@
     const prevScrollTop = viewer.scrollTop;
 
     if (filtered.length === 0) {
-      viewer.innerHTML = `<div class="card-sub">${escapeHtml(tr("log_empty"))}</div>`;
+      setSafeHtml(viewer, `<div class="card-sub">${escapeHtml(tr("log_empty"))}</div>`);
       return;
     }
-    viewer.innerHTML = filtered
+    setSafeHtml(viewer, filtered
       .slice(-200)
       .map((entry) => {
         const lvl = (entry.level || "info").toLowerCase();
         return `<div class="log-line ${escapeHtml(lvl)}"><span class="log-time">[${escapeHtml(formatTime(entry.timestamp))}]</span><span class="log-msg">${escapeHtml(entry.message)}</span></div>`;
       })
-      .join("");
+      .join(""));
     if (shouldStick) {
       viewer.scrollTop = viewer.scrollHeight;
     } else {
@@ -5944,7 +6182,7 @@
     if (qrSvg !== lastQrSvg) {
       lastQrSvg = qrSvg;
       const qrBox = document.getElementById("qrBox");
-      if (qrBox) qrBox.innerHTML = qrSvg || `<div class="card-sub">-</div>`;
+      if (qrBox) setSafeHtml(qrBox, qrSvg || `<div class="card-sub">-</div>`);
     }
 
     // MINERVA live badge, meta line & localized error/status box
@@ -6001,7 +6239,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.1.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6114,12 +6352,12 @@
       html += `<tr><td class="sched-day-label">${escapeHtml(days[d] || String(d))}</td>`;
       for (let h = 0; h < 24; h += 1) {
         const m = Math.max(0, Math.min(3, Number(row[h]) || 0));
-        html += `<td><div class="sched-cell m-${m}" data-day="${d}" data-hour="${h}" data-mode="${m}" title="${escapeHtml(days[d] || "")} ${String(h).padStart(2, "0")}:00"></div></td>`;
+        html += `<td><div class="sched-cell m-${m}" data-day="${d}" data-hour="${h}" data-mode="${m}" data-storm-tip="${escapeHtml(days[d] || "")} ${String(h).padStart(2, "0")}:00"></div></td>`;
       }
       html += "</tr>";
     }
     html += "</tbody>";
-    tbl.innerHTML = html;
+    setSafeHtml(tbl, html);
   }
 
   function renderNetworkInterfacesSelect() {
@@ -6142,7 +6380,7 @@
     if (!hasCur && curVal) {
       opts.push(`<option value="${escapeHtml(curVal)}" selected>${escapeHtml(curVal)}</option>`);
     }
-    sel.innerHTML = opts.join("");
+    setSafeHtml(sel, opts.join(""));
     sel.value = curVal;
     const dd = dropdownRegistry.get(sel);
     if (dd) dd.sync();
@@ -6195,7 +6433,7 @@
     const preview = document.getElementById("appearancePreview");
     if (!preview || !appState || !appState.settings) return;
     const s = appState.settings;
-    const themeId = normalizeThemeId(previewHover.theme || s.theme || "day");
+    const themeId = normalizeThemeId(previewHover.theme || s.theme || "midnight");
     const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
     if (!themeObj) return;
     const accentHex = String(previewHover.accent || s.accent || "#8B5CF6").toUpperCase();
@@ -6232,7 +6470,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.1.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6244,26 +6482,27 @@
 
     const sysLine = document.getElementById("sysDataDirLine");
     if (sysLine) {
-      sysLine.innerHTML = `${escapeHtml(tr("sys_data_dir"))}: <code>${escapeHtml(dataDir)}</code>`;
+      setSafeHtml(sysLine, `${escapeHtml(tr("sys_data_dir"))}: <code>${escapeHtml(dataDir)}</code>`);
     }
 
     const sysCard = document.getElementById("aboutSysCard");
     if (sysCard) {
-      document.getElementById("aboutSysCard").innerHTML = `
+      renderAboutPrismExtras(ver);
+      setSafeHtml(sysCard, `
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_version"))}</span><strong class="about-sys-val tabular">${escapeHtml(ver)}</strong></div>
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><strong class="about-sys-val">Windows x64</strong></div>
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><strong class="about-sys-val">Rust + librqbit</strong></div>
         <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><strong class="about-sys-val">${escapeHtml(modeLabel)}</strong></div>
-        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(trEx("about_design_system", "Дизайн-система"))}</span><strong class="about-sys-val">STORM MONOLITH</strong></div>
-        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_torrents_count"))}</span><strong class="about-sys-val tabular">${torrentsCount}</strong></div>`;
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(trEx("about_design_system", "Дизайн-система"))}</span><strong class="about-sys-val">STORM PRISM</strong></div>
+        <div class="about-sys-tile"><span class="about-sys-lbl">${escapeHtml(tr("sys_torrents_count"))}</span><strong class="about-sys-val tabular">${torrentsCount}</strong></div>`);
     }
   }
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.1.3").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.0").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
-    if (sbBrand) sbBrand.textContent = `STORM TORRENT ${ver}`;
+    if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
     const total = Array.isArray(appState.torrents) ? appState.torrents.length : 0;
     const active = Array.isArray(appState.torrents) ? appState.torrents.filter((t) => (t.dl_speed_bps || 0) > 0 || (t.up_speed_bps || 0) > 0).length : 0;
@@ -6277,7 +6516,92 @@
       const sys = appState.system || {};
       const ram = formatBytes(sys.process_memory_bytes || 0);
       const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
-      sbTel.innerHTML = `${escapeHtml(tr("footer_ram"))}: <strong>${escapeHtml(ram)}</strong> <span class="sb-sep">|</span> DHT: <strong>${appState.dht_nodes || 0}</strong> <span class="sb-sep">|</span> ${escapeHtml(modeLabel)}`;
+      setSafeHtml(sbTel, `${escapeHtml(tr("footer_ram"))}: <strong>${escapeHtml(ram)}</strong> <span class="sb-sep">|</span> DHT: <strong>${appState.dht_nodes || 0}</strong> <span class="sb-sep">|</span> ${escapeHtml(modeLabel)}`);
+    }
+  }
+
+  function buildStormLivePreviewState() {
+    const s = (appState && appState.settings) || {};
+    const accHex = String(s.accent || "#8B5CF6").trim().toLowerCase();
+    const accNameMap = {
+      "#8b5cf6": "violet", "#06b6d4": "cyan", "#3b82f6": "blue", "#6366f1": "indigo",
+      "#14b8a6": "teal", "#10b981": "emerald", "#84cc16": "lime", "#f59e0b": "amber",
+      "#f97316": "orange", "#ef4444": "crimson", "#f43f5e": "rose", "#ec4899": "pink",
+      "#e2e8f0": "platinum"
+    };
+    const scaleRaw = s.ui_scale || "auto";
+    const scaleVal = String(scaleRaw) === "auto" ? "auto" : String((parseFloat(scaleRaw) || 100) / 100);
+    const fontId = normalizeFontId(s.font);
+    const fontObj = FONTS.find((f) => f.id === fontId);
+    return {
+      theme: normalizeThemeId(s.theme || "midnight"),
+      accent: accNameMap[accHex] || "default",
+      font: fontObj ? fontObj.name : "Century Gothic",
+      scale: scaleVal,
+      structId: normalizeNavStructure(s.nav_structure || "s1"),
+      viewMode: normalizeLayoutView(s.layout_view || "flagship"),
+      iconPack: normalizeIconPack(s.icon_pack || "prism_crystal_3d"),
+      lang: currentLang()
+    };
+  }
+
+  function renderStormLivePreview(overrideKind, overrideVal) {
+    const host = document.getElementById("stormLivePreviewHost");
+    if (!host || !window.StormLivePreview) return;
+    const st = buildStormLivePreviewState();
+    if (overrideKind && overrideVal !== undefined && overrideVal !== null && overrideVal !== "") {
+      window.StormLivePreview.renderFocusedPreview(host, overrideKind, overrideVal, st);
+    } else {
+      window.StormLivePreview.renderStage(host, st, { isPreview: false });
+    }
+  }
+
+  function bindStormLivePreviewHover() {
+    const map = [
+      ["themeChips", "[data-set-theme]", "theme", (el) => el.getAttribute("data-set-theme")],
+      ["accentDots", "[data-set-accent]", "accent", (el) => {
+        const h = String(el.getAttribute("data-set-accent") || "").trim().toLowerCase();
+        const names = { "#8b5cf6":"violet","#06b6d4":"cyan","#3b82f6":"blue","#6366f1":"indigo","#14b8a6":"teal","#10b981":"emerald","#84cc16":"lime","#f59e0b":"amber","#f97316":"orange","#ef4444":"crimson","#f43f5e":"rose","#ec4899":"pink","#e2e8f0":"platinum" };
+        return names[h] || "default";
+      }],
+      ["fontPills", "[data-set-font]", "font", (el) => {
+        const id = el.getAttribute("data-set-font");
+        const f = FONTS.find((x) => x.id === id);
+        return f ? f.name : id;
+      }],
+      ["navStructureGrid", "[data-set-nav-struct]", "struct", (el) => el.getAttribute("data-set-nav-struct")],
+      ["iconPackGrid", "[data-set-icon-pack]", "icon-pack", (el) => el.getAttribute("data-set-icon-pack")],
+      ["layoutViewGrid", "[data-set-layout-view]", "view", (el) => el.getAttribute("data-set-layout-view")]
+    ];
+    map.forEach(([containerId, sel, kind, getter]) => {
+      const box = document.getElementById(containerId);
+      if (!box || box.__stormLivePreviewBound) return;
+      box.__stormLivePreviewBound = true;
+      const onPreview = (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest(sel) : null;
+        if (!btn) return;
+        const val = getter(btn);
+        if (val) renderStormLivePreview(kind, val);
+      };
+      const onReset = () => renderStormLivePreview();
+      box.addEventListener("pointerover", onPreview);
+      box.addEventListener("focusin", onPreview);
+      box.addEventListener("pointerleave", onReset);
+      box.addEventListener("focusout", onReset);
+    });
+    const scSel = document.getElementById("setScale");
+    if (scSel && !scSel.__stormLivePreviewBound) {
+      scSel.__stormLivePreviewBound = true;
+      scSel.addEventListener("focusin", () => renderStormLivePreview("scale", scSel.value === "auto" ? "auto" : String((parseFloat(scSel.value) || 100) / 100)));
+      scSel.addEventListener("change", () => renderStormLivePreview("scale", scSel.value === "auto" ? "auto" : String((parseFloat(scSel.value) || 100) / 100)));
+      scSel.addEventListener("focusout", () => renderStormLivePreview());
+    }
+    const lSel = document.getElementById("setLang");
+    if (lSel && !lSel.__stormLivePreviewBound) {
+      lSel.__stormLivePreviewBound = true;
+      lSel.addEventListener("focusin", () => renderStormLivePreview("lang", lSel.value === "auto" ? detectOsLangFromState() : lSel.value));
+      lSel.addEventListener("change", () => renderStormLivePreview("lang", lSel.value === "auto" ? detectOsLangFromState() : lSel.value));
+      lSel.addEventListener("focusout", () => renderStormLivePreview());
     }
   }
 
@@ -6291,9 +6615,9 @@
     const osCode = detectOsLangFromState();
     const osPack = LANGS.find((l) => l.code === osCode);
     const autoLabel = osPack ? `${autoBase} - ${osPack.nativeName}` : autoBase;
-    langSel.innerHTML = [`<option value="auto">${escapeHtml(autoLabel)}</option>`]
+    setSafeHtml(langSel, [`<option value="auto">${escapeHtml(autoLabel)}</option>`]
       .concat(LANGS.map((l) => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.nativeName)}</option>`))
-      .join("");
+      .join(""));
     langSel.value = s.language || "auto";
     document.getElementById("setScale").value = s.ui_scale || "auto";
     document.getElementById("setViewMode").value = s.view_mode || "cards";
@@ -6317,38 +6641,45 @@
     const dotSw = document.getElementById("setDotGridEnabled");
     if (dotSw) dotSw.checked = s.dot_grid_enabled !== false;
 
-    // 13 Canonical STORM MONOLITH Themes (equal-column grid)
-    const curTheme = normalizeThemeId(s.theme || "day");
+    // 13 Canonical STORM PRISM Themes (equal-column grid)
+    const curTheme = normalizeThemeId(s.theme || "midnight");
     const tcEl = document.getElementById("themeChips");
-    tcEl.innerHTML = THEMES.map((t) => {
+    setSafeHtml(tcEl, THEMES.map((t) => {
       const act = curTheme === t.id;
       return `<button class="theme-chip ${act ? "active" : ""}" data-set-theme="${escapeHtml(t.id)}" type="button"><span class="theme-swatch" style="background:${escapeHtml(t.swatch)};"></span><span>${escapeHtml(t.name)}</span></button>`;
-    }).join("");
+    }).join(""));
 
     // 5 Navigation Structures, 5 Icon Packs, 4 Layout Views & Hyperion Switches
     const curStruct = normalizeNavStructure(s.nav_structure || "s1");
     const nsEl = document.getElementById("navStructureGrid");
     if (nsEl) {
-      nsEl.innerHTML = NAV_STRUCTURES.map((st) => {
+      setSafeHtml(nsEl, NAV_STRUCTURES.map((st) => {
         const act = curStruct === st.id;
         return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-nav-struct="${escapeHtml(st.id)}" type="button">${escapeHtml(trEx(st.key, st.id.toUpperCase()))}</button>`;
-      }).join("");
+      }).join(""));
     }
-    const curPack = normalizeIconPack(s.icon_pack || "studio_3d");
+    const curPack = normalizeIconPack(s.icon_pack || "prism_crystal_3d");
     const ipEl = document.getElementById("iconPackGrid");
     if (ipEl) {
-      ipEl.innerHTML = ICON_PACKS.map((pk) => {
+      setSafeHtml(ipEl, ICON_PACKS.map((pk) => {
         const act = curPack === pk.id;
-        return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-icon-pack="${escapeHtml(pk.id)}" type="button">${escapeHtml(trEx(pk.key, pk.id))}</button>`;
-      }).join("");
+        return `<button class="hyp-opt-btn storm-ico-tile ${act ? "active" : ""}" data-set-icon-pack="${escapeHtml(pk.id)}" type="button">${renderPrismIcon("torrent", 20, pk.id)}<span>${escapeHtml(trEx(pk.key, pk.id))}</span></button>`;
+      }).join(""));
+      if (window.StormUniformIconGrid && typeof window.StormUniformIconGrid.sync === "function") {
+        window.StormUniformIconGrid.sync(ipEl, { tileSelector: ".storm-ico-tile", labelSelector: "span" });
+        if (typeof window.StormUniformIconGrid.observe === "function" && !ipEl.__stormGridObserved) {
+          ipEl.__stormGridObserved = true;
+          window.StormUniformIconGrid.observe(ipEl, { tileSelector: ".storm-ico-tile", labelSelector: "span" });
+        }
+      }
     }
     const curView = normalizeLayoutView(s.layout_view || "flagship");
     const lvEl = document.getElementById("layoutViewGrid");
     if (lvEl) {
-      lvEl.innerHTML = LAYOUT_VIEWS.map((vw) => {
+      setSafeHtml(lvEl, LAYOUT_VIEWS.map((vw) => {
         const act = curView === vw.id;
         return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-layout-view="${escapeHtml(vw.id)}" type="button">${escapeHtml(trEx(vw.key, vw.id))}</button>`;
-      }).join("");
+      }).join(""));
     }
     const setIconOnlyEl = document.getElementById("setIconOnlyNav");
     if (setIconOnlyEl) setIconOnlyEl.checked = !!s.icon_only_nav;
@@ -6357,20 +6688,22 @@
 
     // 13 Accents
     const curAcc = String(s.accent || "#8B5CF6").toUpperCase();
-    document.getElementById("accentDots").innerHTML = ACCENTS.map((a) => {
+    setSafeHtml(document.getElementById("accentDots"), ACCENTS.map((a) => {
       const act = curAcc === a.hex.toUpperCase();
-      return `<button class="accent-dot ${act ? "active" : ""}" data-set-accent="${escapeHtml(a.hex)}" type="button" style="background:${escapeHtml(a.hex)};" title="${escapeHtml(a.name)}"></button>`;
-    }).join("");
+      return `<button class="accent-dot ${act ? "active" : ""}" data-set-accent="${escapeHtml(a.hex)}" type="button" style="background:${escapeHtml(a.hex)};" data-storm-tip="${escapeHtml(a.name)}"></button>`;
+    }).join(""));
 
     // 11 Fonts (Century Gothic default)
     const activeFontId = normalizeFontId(s.font);
-    document.getElementById("fontPills").innerHTML = FONTS.map((f) => {
+    setSafeHtml(document.getElementById("fontPills"), FONTS.map((f) => {
       const act = activeFontId === f.id;
       const fam = FONT_STACKS[f.id] || f.family;
       return `<button class="font-pill ${act ? "active" : ""}" data-set-font="${escapeHtml(f.id)}" type="button" style="font-family:${escapeHtml(fam)};">${escapeHtml(f.name)}</button>`;
-    }).join("");
+    }).join(""));
 
     applyAppearancePreview();
+    renderStormLivePreview();
+    bindStormLivePreviewHover();
     renderAboutAndSystem();
 
     // Downloads tab
@@ -6435,9 +6768,9 @@
 
     const dayNames = trEx("days");
     const activeDays = new Set(s.schedule_days || [0, 1, 2, 3, 4, 5, 6]);
-    document.getElementById("scheduleDaysPills").innerHTML = dayNames
+    setSafeHtml(document.getElementById("scheduleDaysPills"), dayNames
       .map((label, idx) => `<button class="day-pill ${activeDays.has(idx) ? "active" : ""}" data-sched-day="${idx}" type="button">${escapeHtml(label)}</button>`)
-      .join("");
+      .join(""));
 
     document.getElementById("setQueueEnabled").checked = !!s.queueing_enabled;
     document.getElementById("setMaxActiveDl").value = String(s.max_active_downloads || 5);
@@ -6598,8 +6931,8 @@
     const sel = document.getElementById("addCategory");
     const prev = selectedVal !== undefined ? selectedVal : sel.value;
     const cats = getMergedCategories();
-    sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
-      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+    setSafeHtml(sel, `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
+      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join(""));
     if (prev && cats.some((c) => c.name === prev)) {
       sel.value = prev;
     } else {
@@ -6614,8 +6947,8 @@
     if (!sel) return;
     const prev = selectedVal !== undefined ? selectedVal : sel.value;
     const cats = getMergedCategories();
-    sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
-      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+    setSafeHtml(sel, `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
+      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join(""));
     sel.value = (prev && cats.some((c) => c.name === prev)) ? prev : "";
     const dd = dropdownRegistry.get(sel);
     if (dd) dd.sync();
@@ -6633,9 +6966,9 @@
     if (!wrap) return;
     const regions = (window.Storm1G1R && window.Storm1G1R.ALL_SELECTABLE_REGIONS) || [];
     const activeSet = new Set(normalizeRom1garRegions(regionsList));
-    wrap.innerHTML = regions
+    setSafeHtml(wrap, regions
       .map((r) => `<button class="region-chip one-gar-region-chip ${activeSet.has(r.key) ? "active" : ""}" data-set-rom-region="${escapeHtml(r.key)}" type="button">${escapeHtml(r.label)}</button>`)
-      .join("");
+      .join(""));
   }
 
   function stripSingleFileExtension(name) {
@@ -6819,9 +7152,9 @@
     if (!wrap) return;
     const regions = (window.Storm1G1R && window.Storm1G1R.ALL_SELECTABLE_REGIONS) || [];
     const activeSet = new Set(selected1garRegions);
-    wrap.innerHTML = regions
+    setSafeHtml(wrap, regions
       .map((r) => `<button class="region-chip one-gar-region-chip ${activeSet.has(r.key) ? "active" : ""}" data-rom-region="${escapeHtml(r.key)}" type="button">${escapeHtml(r.label)}</button>`)
-      .join("");
+      .join(""));
   }
 
   function updateAddRomSavingsBadge() {
@@ -7328,7 +7661,7 @@
       const emptyMsg = (addFilesState.length === 0 && addVirtualFolders.size === 0)
         ? trEx("no_files_loaded")
         : trEx("no_files_matching");
-      canvas.innerHTML = `<div class="empty-inline" style="padding:28px 16px;text-align:center;">${escapeHtml(emptyMsg)}</div>`;
+      setSafeHtml(canvas, `<div class="empty-inline" style="padding:28px 16px;text-align:center;">${escapeHtml(emptyMsg)}</div>`);
       return;
     }
 
@@ -7363,7 +7696,7 @@
         }
         const nameHtml = isEditing
           ? `<input class="vfile-rename-input" type="text" data-vfolder-rename-input="${pathEsc}" value="${escapeHtml(row.name)}"/>`
-          : `<span class="vfile-folder-name" title="${pathEsc}">${escapeHtml(row.name)}</span>`;
+          : `<span class="vfile-folder-name" data-storm-tip="${pathEsc}">${escapeHtml(row.name)}</span>`;
         const metaText = row.isEmpty
           ? "0"
           : `${formatNumber(row.selectedCount)}/${formatNumber(row.totalCount)}`;
@@ -7374,7 +7707,7 @@
           ? ""
           : `<button class="vfile-prio-btn vfile-folder-prio-btn ${pm.cls}" type="button" data-vfolder-prio="${pathEsc}">${escapeHtml(pm.label)}</button>`;
         const delBtnHtml = row.isEmpty
-          ? `<button class="vfile-folder-del-btn" type="button" data-vfolder-del="${pathEsc}" title="${delFolderTip}">${VFILE_SVG_TRASH}</button>`
+          ? `<button class="vfile-folder-del-btn" type="button" data-vfolder-del="${pathEsc}" data-storm-tip="${delFolderTip}">${VFILE_SVG_TRASH}</button>`
           : "";
 
         chunks.push(`
@@ -7386,8 +7719,8 @@
               ${nameHtml}
               <span class="vfile-folder-meta">${escapeHtml(metaText)}</span>
               <div class="vfile-folder-actions">
-                <button class="vfile-folder-rename-btn" type="button" data-vfolder-rename="${pathEsc}" title="${renFolderTip}">${VFILE_SVG_PENCIL}</button>
-                <button class="vfile-folder-add-btn" type="button" data-vfolder-add="${pathEsc}" title="${subFolderTip}">${VFILE_SVG_ADD_FOLDER}</button>
+                <button class="vfile-folder-rename-btn" type="button" data-vfolder-rename="${pathEsc}" data-storm-tip="${renFolderTip}">${VFILE_SVG_PENCIL}</button>
+                <button class="vfile-folder-add-btn" type="button" data-vfolder-add="${pathEsc}" data-storm-tip="${subFolderTip}">${VFILE_SVG_ADD_FOLDER}</button>
                 ${delBtnHtml}
               </div>
             </div>
@@ -7407,13 +7740,13 @@
         if (isDragging) clsList.push("is-dragging");
         const nameHtml = isEditing
           ? `<input class="vfile-rename-input" type="text" data-vfile-rename-input="${f.index}" value="${escapeHtml(row.baseName)}"/>`
-          : `<span class="vfile-name" title="${escapeHtml(fullPath)}">${escapeHtml(row.baseName)}</span>`;
+          : `<span class="vfile-name" data-storm-tip="${escapeHtml(fullPath)}">${escapeHtml(row.baseName)}</span>`;
 
         chunks.push(`
           <div class="${clsList.join(" ")}" style="top:${i * VFILE_ROW_HEIGHT}px;--depth:${row.depth};" data-vfile-idx="${f.index}" draggable="${isEditing ? "false" : "true"}">
             <div class="vfile-main">
               <input class="storm-checkbox" type="checkbox" data-vfile-chk="${f.index}" ${f.checked && f.priority > 0 ? "checked" : ""}/>
-              <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" title="${renFileTip}">${VFILE_SVG_PENCIL}</button>
+              <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" data-storm-tip="${renFileTip}">${VFILE_SVG_PENCIL}</button>
               ${VFILE_SVG_FILE}
               ${nameHtml}
             </div>
@@ -7425,7 +7758,7 @@
       }
     }
 
-    canvas.innerHTML = chunks.join("");
+    setSafeHtml(canvas, chunks.join(""));
 
     if (indeterminatePaths.length > 0) {
       const indSet = new Set(indeterminatePaths);
@@ -7762,17 +8095,17 @@
     const cur = document.getElementById("addSavePath").value.trim().toLowerCase();
     if (recent.length === 0) {
       row.classList.add("hidden");
-      row.innerHTML = "";
+      setSafeHtml(row, "");
       return;
     }
     row.classList.remove("hidden");
-    row.innerHTML = `<span class="form-label" style="margin-right:2px;">${escapeHtml(tr("recent_folders_label"))}:</span>` +
+    setSafeHtml(row, `<span class="form-label" style="margin-right:2px;">${escapeHtml(tr("recent_folders_label"))}:</span>` +
       recent.slice(0, 6).map((p) => {
         const active = cur && cur === String(p).trim().toLowerCase();
         const parts = String(p).split(/[\\/]+/).filter(Boolean);
         const label = parts.length > 1 ? `...\\${parts.slice(-2).join("\\")}` : p;
-        return `<button class="recent-path-chip ${active ? "active" : ""}" data-recent-path="${escapeHtml(p)}" type="button" title="${escapeHtml(p)}">${escapeHtml(label)}</button>`;
-      }).join("");
+        return `<button class="recent-path-chip ${active ? "active" : ""}" data-recent-path="${escapeHtml(p)}" type="button" data-storm-tip="${escapeHtml(p)}">${escapeHtml(label)}</button>`;
+      }).join(""));
   }
 
   function getSelectedAddBytes() {
@@ -8110,8 +8443,8 @@
       selGrp.classList.remove("hidden");
       const cats = (appState && appState.categories) || [];
       const sel = document.getElementById("renameCategorySelect");
-      sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
-        cats.map((c) => `<option value="${escapeHtml(c.name)}" ${t.category === c.name ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("");
+      setSafeHtml(sel, `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
+        cats.map((c) => `<option value="${escapeHtml(c.name)}" ${t.category === c.name ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join(""));
       const dd = dropdownRegistry.get(sel);
       if (dd) dd.sync();
     } else if (mode === "add_tag") {
@@ -8162,8 +8495,8 @@
     if (!sel) return;
     const prev = currentVal !== undefined ? currentVal : sel.value;
     const cats = getMergedCategories();
-    sel.innerHTML = `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
-      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+    setSafeHtml(sel, `<option value="">${escapeHtml(tr("cat_none"))}</option>` +
+      cats.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join(""));
     sel.value = prev && cats.some((c) => c.name === prev) ? prev : "";
     const dd = dropdownRegistry.get(sel);
     if (dd) dd.sync();
@@ -8263,10 +8596,10 @@
     const feeds = (rssStore && Array.isArray(rssStore.feeds)) ? rssStore.feeds : [];
     const existingUrls = new Set(feeds.map((f) => String(f.url || "").trim().toLowerCase()));
     if (!Array.isArray(rssRecommendations) || rssRecommendations.length === 0) {
-      listEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("rssRecEmpty", "Загрузка списка рекомендуемых RSS-лент..."))}</div>`;
+      setSafeHtml(listEl, `<div class="card-sub">${escapeHtml(tr("rssRecEmpty", "Загрузка списка рекомендуемых RSS-лент..."))}</div>`);
       return;
     }
-    listEl.innerHTML = rssRecommendations
+    setSafeHtml(listEl, rssRecommendations
       .map((rec) => {
         const url = String(rec.url || "").trim();
         const subscribed = existingUrls.has(url.toLowerCase());
@@ -8288,7 +8621,7 @@
             </button>
           </div>`;
       })
-      .join("");
+      .join(""));
   }
 
   function resetRssRuleForm(rule) {
@@ -8314,11 +8647,11 @@
     if (wrap) {
       const feeds = (rssStore && rssStore.feeds) || [];
       if (feeds.length === 0) {
-        wrap.innerHTML = `<span class="card-sub">${escapeHtml(tr("rssNoFeeds", "Нет добавленных RSS-лент"))}</span>`;
+        setSafeHtml(wrap, `<span class="card-sub">${escapeHtml(tr("rssNoFeeds", "Нет добавленных RSS-лент"))}</span>`);
       } else {
-        wrap.innerHTML = feeds
+        setSafeHtml(wrap, feeds
           .map((f) => `<label class="toggle-label" style="font-size:11.5px;"><input type="checkbox" class="rss-rule-feed-cb" value="${escapeHtml(f.id)}" ${selectedFeeds.has(f.id) ? "checked" : ""}/><span>${escapeHtml(f.name || f.url)}</span></label>`)
-          .join("");
+          .join(""));
       }
     }
   }
@@ -8344,20 +8677,20 @@
         html += feeds
           .map((f) => {
             const act = rssSelectedFeedId === f.id;
-            const errTxt = f.last_error ? `<span style="color:var(--rose);" title="${escapeHtml(f.last_error)}">${escapeHtml(tr("state_error"))}</span>` : "";
+            const errTxt = f.last_error ? `<span style="color:var(--rose);" data-storm-tip="${escapeHtml(f.last_error)}">${escapeHtml(tr("state_error"))}</span>` : "";
             const chkTime = f.last_checked ? formatTime(f.last_checked) : "-";
             return `
               <div class="rss-feed-card ${act ? "active" : ""}" data-rss-select-feed="${escapeHtml(f.id)}">
                 <div class="rss-feed-top">
-                  <label class="toggle-label" style="min-width:0;flex:1;" onclick="event.stopPropagation();">
+                  <label class="toggle-label rss-feed-toggle-label" style="min-width:0;flex:1;">
                     <input type="checkbox" data-rss-toggle-feed="${escapeHtml(f.id)}" ${f.enabled !== false ? "checked" : ""}/>
-                    <span class="rss-feed-name" title="${escapeHtml(f.url)}">${escapeHtml(f.name || f.url)}</span>
+                    <span class="rss-feed-name" data-storm-tip="${escapeHtml(f.url)}">${escapeHtml(f.name || f.url)}</span>
                   </label>
                   <div class="toolbar-group" style="gap:3px;">
-                    <button class="btn-icon-sm" data-rss-refresh-feed="${escapeHtml(f.id)}" type="button" title="${escapeHtml(tr("refreshBtn", "Обновить"))}">
+                    <button class="btn-icon-sm" data-rss-refresh-feed="${escapeHtml(f.id)}" type="button" data-storm-tip="${escapeHtml(tr("refreshBtn", "Обновить"))}">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M21 12a9 9 0 0 1-15.4 6.36" stroke="var(--ico-sky)"/><path d="M3 12a9 9 0 0 1 15.4-6.36" stroke="var(--ico-indigo)"/><polyline points="21 4 21 9 16 9" stroke="var(--ico-indigo)"/><polyline points="3 20 3 15 8 15" stroke="var(--ico-sky)"/></svg>
                     </button>
-                    <button class="btn-icon-sm danger" data-rss-remove-feed="${escapeHtml(f.id)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                    <button class="btn-icon-sm danger" data-rss-remove-feed="${escapeHtml(f.id)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="11" height="11"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
                     </button>
                   </div>
@@ -8370,7 +8703,7 @@
           })
           .join("");
       }
-      feedsEl.innerHTML = html;
+      setSafeHtml(feedsEl, html);
     }
 
     // Tabs visibility
@@ -8400,9 +8733,9 @@
         }
       }
       if (merged.length === 0) {
-        itemsEl.innerHTML = `<div class="card-sub" style="padding:8px;">${escapeHtml(tr("rssNoItems", "Нет выпусков для отображения"))}</div>`;
+        setSafeHtml(itemsEl, `<div class="card-sub" style="padding:8px;">${escapeHtml(tr("rssNoItems", "Нет выпусков для отображения"))}</div>`);
       } else {
-        itemsEl.innerHTML = merged
+        setSafeHtml(itemsEl, merged
           .slice(0, 250)
           .map(({ feedId, feedName, item }) => {
             const metaParts = [feedName];
@@ -8414,13 +8747,13 @@
             return `
               <div class="rss-item-row">
                 <div class="rss-item-info">
-                  <div class="rss-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                  <div class="rss-item-title" data-storm-tip="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
                   <div class="rss-item-meta">${metaParts.map((p) => `<span>${escapeHtml(p)}</span>`).join("<span>|</span>")}${badgeHtml}</div>
                 </div>
                 <button class="btn-3d btn-primary btn-sm" data-rss-download-feed="${escapeHtml(feedId)}" data-rss-download-guid="${escapeHtml(item.guid)}" type="button">${escapeHtml(tr("rssDownloadItem", "Скачать"))}</button>
               </div>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -8428,9 +8761,9 @@
     const rulesEl = document.getElementById("rssRulesList");
     if (rulesEl) {
       if (rules.length === 0) {
-        rulesEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("rssNoRules", "Правила автозагрузки не настроены"))}</div>`;
+        setSafeHtml(rulesEl, `<div class="card-sub">${escapeHtml(tr("rssNoRules", "Правила автозагрузки не настроены"))}</div>`);
       } else {
-        rulesEl.innerHTML = rules
+        setSafeHtml(rulesEl, rules
           .map((r) => {
             const cond = [r.must_contain ? `+${r.must_contain}` : "", r.must_not_contain ? `-${r.must_not_contain}` : ""].filter(Boolean).join(" | ");
             return `
@@ -8445,13 +8778,13 @@
                 </div>
                 <div class="toolbar-group" style="gap:5px;">
                   <button class="btn-3d btn-ghost btn-sm" data-rss-edit-rule="${escapeHtml(r.id)}" type="button">${escapeHtml(tr("editBtn", "Изменить"))}</button>
-                  <button class="btn-icon-sm danger" data-rss-remove-rule="${escapeHtml(r.id)}" type="button" title="${escapeHtml(tr("btn_delete"))}">
+                  <button class="btn-icon-sm danger" data-rss-remove-rule="${escapeHtml(r.id)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
                   </button>
                 </div>
               </div>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -8555,16 +8888,16 @@
       }
       const totalB = Math.max(1, buckets.reduce((a, b) => a + b.count, 0));
       if (torrents.length === 0) {
-        sBar.innerHTML = "";
-        sLeg.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoTopData", "Нет активных данных"))}</div>`;
+        setSafeHtml(sBar, "");
+        setSafeHtml(sLeg, `<div class="card-sub">${escapeHtml(tr("statsNoTopData", "Нет активных данных"))}</div>`);
       } else {
-        sBar.innerHTML = buckets
+        setSafeHtml(sBar, buckets
           .filter((b) => b.count > 0)
-          .map((b) => `<div class="stats-status-seg" style="width:${((b.count / totalB) * 100).toFixed(2)}%;background:${b.color};" title="${escapeHtml(b.label)}: ${b.count}"></div>`)
-          .join("");
-        sLeg.innerHTML = buckets
+          .map((b) => `<div class="stats-status-seg" style="width:${((b.count / totalB) * 100).toFixed(2)}%;background:${b.color};" data-storm-tip="${escapeHtml(b.label)}: ${b.count}"></div>`)
+          .join(""));
+        setSafeHtml(sLeg, buckets
           .map((b) => `<span class="legend-item"><span class="legend-dot" style="background:${b.color};"></span><span>${escapeHtml(b.label)}: <strong class="tabular">${b.count}</strong></span></span>`)
-          .join("");
+          .join(""));
       }
     }
 
@@ -8573,17 +8906,17 @@
       const el = document.getElementById(elId);
       if (!el) return;
       if (sorted.length === 0) {
-        el.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoTopData", "Нет данных"))}</div>`;
+        setSafeHtml(el, `<div class="card-sub">${escapeHtml(tr("statsNoTopData", "Нет данных"))}</div>`);
         return;
       }
-      el.innerHTML = sorted
+      setSafeHtml(el, sorted
         .map((t, idx) => `
           <div class="stats-top-row">
             <span class="stats-top-rank">${idx + 1}.</span>
-            <span class="stats-top-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
+            <span class="stats-top-name" data-storm-tip="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
             <strong class="tabular stats-top-val">${escapeHtml(valFn(t))}</strong>
           </div>`)
-        .join("");
+        .join(""));
     };
     renderTopList(
       "statsTopLargest",
@@ -8614,10 +8947,10 @@
         cats = Array.from(cMap.values()).sort((a, b) => b.total_bytes - a.total_bytes);
       }
       if (cats.length === 0) {
-        catList.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoCategories", "Нет данных по категориям"))}</div>`;
+        setSafeHtml(catList, `<div class="card-sub">${escapeHtml(tr("statsNoCategories", "Нет данных по категориям"))}</div>`);
       } else {
         const maxBytes = Math.max(1, ...cats.map((c) => Number(c.total_bytes) || Number(c.downloaded_bytes) || 0));
-        catList.innerHTML = cats
+        setSafeHtml(catList, cats
           .map((c) => {
             const label = c.category || tr("noCategory", "Без категории");
             const sz = Number(c.total_bytes) || 0;
@@ -8634,7 +8967,7 @@
                 </div>
               </div>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -8655,10 +8988,10 @@
       }
       const drives = Array.from(dMap.values()).sort((a, b) => b.total_bytes - a.total_bytes);
       if (drives.length === 0) {
-        driveList.innerHTML = `<div class="card-sub">${escapeHtml(tr("statsNoDriveData", "Нет данных по дискам"))}</div>`;
+        setSafeHtml(driveList, `<div class="card-sub">${escapeHtml(tr("statsNoDriveData", "Нет данных по дискам"))}</div>`);
       } else {
         const maxDrv = Math.max(1, ...drives.map((d) => d.total_bytes || d.downloaded_bytes || 0));
-        driveList.innerHTML = drives
+        setSafeHtml(driveList, drives
           .map((d) => {
             const wPct = Math.min(100, Math.max(2, (d.total_bytes / maxDrv) * 100));
             return `
@@ -8672,7 +9005,7 @@
                 </div>
               </div>`;
           })
-          .join("");
+          .join(""));
       }
     }
 
@@ -8943,7 +9276,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.1.3").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.0").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -9059,7 +9392,7 @@
         b.onclick = () => {
           if (b.disabled) return;
           selected = b.dataset.umir;
-          card.innerHTML = renderInner();
+          setSafeHtml(card, renderInner());
           wire();
         };
       });
@@ -9087,7 +9420,7 @@
       };
     };
 
-    card.innerHTML = renderInner();
+    setSafeHtml(card, renderInner());
     ensureModalResizeHandles(card, "updateModal");
     openModal("updateModal");
     wire();
@@ -9098,7 +9431,7 @@
     const card = document.getElementById("updateModalCard");
     if (!card) return;
     const bodyText = message ? String(message) : trEx("update_error_default", "Failed to check for updates.");
-    card.innerHTML = `
+    setSafeHtml(card, `
       <div class="storm-upd-head">
         <div class="storm-upd-icon-box err">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M12 8v5" stroke="var(--ico-amber)"/><circle cx="12" cy="16.4" r="0.9" fill="var(--ico-amber)" stroke="var(--ico-amber)"/></svg>
@@ -9114,7 +9447,7 @@
       <div class="modal-actions modal-foot">
         <button class="btn-3d btn-ghost" id="mUpdErrClose" type="button" data-i18n="close_btn">${escapeHtml(trEx("close_btn", "Close"))}</button>
         <button class="btn-3d btn-primary" id="mUpdErrRetry" type="button">${escapeHtml(trEx("update_retry", "Retry"))}</button>
-      </div>`;
+      </div>`);
     ensureModalResizeHandles(card, "updateModal");
     openModal("updateModal");
     const closeBtn = document.getElementById("mUpdErrClose");
@@ -9381,14 +9714,14 @@
       }
     }
     const willExportCount = onlySelChk && onlySelChk.checked && selCount > 0 ? selCount : allCount;
-    grid.innerHTML = [
+    setSafeHtml(grid, [
       [tr("snap_export_all"), formatNumber(allCount)],
       [tr("snap_only_selected"), formatNumber(selCount)],
       [tr("snap_export_btn"), formatNumber(willExportCount)],
       [tr("snap_include_cat_tags"), formatNumber(catsCount)]
     ]
       .map(([lbl, val]) => `<div class="snapshot-summary-card"><span class="snapshot-summary-label">${escapeHtml(lbl)}</span><span class="snapshot-summary-value">${escapeHtml(val)}</span></div>`)
-      .join("");
+      .join(""));
   }
 
   function setSnapshotTab(tab) {
@@ -9423,23 +9756,23 @@
     if (!sec || !box) return;
     if (!Array.isArray(snapPathRemaps) || snapPathRemaps.length === 0) {
       sec.classList.add("hidden");
-      box.innerHTML = "";
+      setSafeHtml(box, "");
       return;
     }
     sec.classList.remove("hidden");
-    box.innerHTML = snapPathRemaps
+    setSafeHtml(box, snapPathRemaps
       .map((r, idx) => {
         const badgeCls = r.exists_on_disk ? "is-found" : "is-missing";
         const badgeTxt = r.exists_on_disk ? tr("snap_root_found") : tr("snap_root_missing");
         return `
           <div class="snapshot-root-row">
-            <span class="mono" title="${escapeHtml(r.from_prefix)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.from_prefix)} (${escapeHtml(formatNumber(r.task_count || 0))})</span>
+            <span class="mono" data-storm-tip="${escapeHtml(r.from_prefix)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.from_prefix)} (${escapeHtml(formatNumber(r.task_count || 0))})</span>
             <span class="snapshot-root-badge ${badgeCls}">${escapeHtml(badgeTxt)}</span>
             <input class="snapshot-remap-input" type="text" data-remap-idx="${idx}" value="${escapeHtml(r.to_prefix)}" placeholder="${escapeHtml(tr("snap_remap_to"))}"/>
             <button class="btn-3d btn-ghost btn-sm" type="button" data-remap-browse="${idx}">${escapeHtml(tr("snap_browse_btn"))}</button>
           </div>`;
       })
-      .join("");
+      .join(""));
   }
 
   function renderSnapshotTaskList() {
@@ -9454,10 +9787,10 @@
         })
       : tasks;
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="card-sub">${escapeHtml(tr("empty_filter_title"))}</div>`;
+      setSafeHtml(listEl, `<div class="card-sub">${escapeHtml(tr("empty_filter_title"))}</div>`);
       return;
     }
-    listEl.innerHTML = filtered
+    setSafeHtml(listEl, filtered
       .map((t) => {
         const displayName = t.custom_name || t.name || t.hash;
         const checked = snapSelectedHashes.has(t.hash) ? "checked" : "";
@@ -9477,14 +9810,14 @@
           <label class="snapshot-task-item">
             <input class="snapshot-task-check" type="checkbox" data-snap-hash="${escapeHtml(t.hash)}" ${checked}/>
             <div class="snapshot-task-info">
-              <span class="snapshot-task-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
-              <span class="snapshot-task-path" title="${escapeHtml(t.save_path || "-")}">${escapeHtml(t.save_path || "-")}</span>
+              <span class="snapshot-task-name" data-storm-tip="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
+              <span class="snapshot-task-path" data-storm-tip="${escapeHtml(t.save_path || "-")}">${escapeHtml(t.save_path || "-")}</span>
             </div>
             <span class="snapshot-task-size">${escapeHtml(formatBytes(t.total_size_bytes || 0))}</span>
             <div class="snapshot-task-pills">${pills.join("")}</div>
           </label>`;
       })
-      .join("");
+      .join(""));
   }
 
   function renderSnapshotPreview(preview) {
@@ -9501,9 +9834,9 @@
         [tr("snap_include_cat_tags"), `${formatNumber(preview.categories_count || 0)} / ${formatNumber(preview.tags_count || 0)}`],
         [tr("snap_modal_title"), preview.created_at_iso ? String(preview.created_at_iso).slice(0, 19).replace("T", " ") : "-"]
       ];
-      sumEl.innerHTML = cards
+      setSafeHtml(sumEl, cards
         .map(([lbl, val]) => `<div class="snapshot-summary-card"><span class="snapshot-summary-label">${escapeHtml(lbl)}</span><span class="snapshot-summary-value">${escapeHtml(val)}</span></div>`)
-        .join("");
+        .join(""));
     }
     if (optSec) optSec.classList.remove("hidden");
     renderSnapshotRoots();
@@ -9668,7 +10001,7 @@
     window.__stormToast(connected ? "success" : "error", msgText, true);
   };
 
-  window.__stormToast = function (kind, msg, fromLocalizedMinerva) {
+  window.__stormToast = function (kind, msg, fromLocalizedMinerva, opts) {
     let text = String(msg || "");
     if (!fromLocalizedMinerva) {
       const lower = text.toLowerCase();
@@ -9683,6 +10016,14 @@
       if (lower.includes("error sending request for url")) {
         text = formatMinervaError("", "", null, text);
       }
+    }
+    if (opts && typeof opts.onUndo === "function" && window.STORM_PRISM && window.STORM_PRISM.Toast && typeof window.STORM_PRISM.Toast.show === "function") {
+      window.STORM_PRISM.Toast.show(text, {
+        onUndo: opts.onUndo,
+        undoLabel: opts.undoLabel || trEx("toast_undo", "Отмена"),
+        durationMs: opts.durationMs || 4200,
+      });
+      return;
     }
     const stack = document.getElementById("toastStack");
     if (!stack) return;
@@ -9823,11 +10164,11 @@
     if (maxBtn) {
       const tipKey = isMax ? "tip_restore" : "tip_max";
       const tipTxt = trEx(tipKey, isMax ? "Restore" : "Maximize");
-      maxBtn.title = tipTxt;
+      maxBtn.setAttribute("data-storm-tip", tipTxt);
       maxBtn.setAttribute("aria-label", tipTxt);
-      maxBtn.innerHTML = isMax
+      setSafeHtml(maxBtn, isMax
         ? '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="7.5" height="7.5" rx="1.4"/><path d="M5.5 5V3.6A1.1 1.1 0 0 1 6.6 2.5h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1H10.5"/></svg>'
-        : '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/></svg>';
+        : '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/></svg>');
     }
     requestAnimationFrame(() => syncWinMaxSnapRect(true));
   };
@@ -9894,7 +10235,7 @@
       } catch (err) { console.debug("[STORM]", err); }
     }
     uriEl.textContent = preview;
-    uriEl.title = uri;
+    uriEl.setAttribute("data-storm-tip", uri);
     banner.dataset.magnetUri = uri;
     banner.classList.remove("hidden");
     clearTimeout(clipboardBannerTimer);
@@ -10499,15 +10840,15 @@
     sendIpc("save_sidebar_collapsed", { collapsed: nextCollapsed });
   });
   document.getElementById("btnCompact").addEventListener("click", () => {
+    const nextCompact = !(appState && appState.settings && appState.settings.compact_mode);
     if (appState && appState.settings) {
-      const nextCompact = !appState.settings.compact_mode;
-      if (nextCompact) {
-        const drawer = document.getElementById("detailsDrawer");
-        if (drawer) drawer.classList.add("collapsed");
-      }
-      updateSettingsPatch({ compact_mode: nextCompact });
+      appState.settings.compact_mode = nextCompact;
     }
-    sendIpc("window_toggle_compact", {});
+    if (nextCompact) {
+      const drawer = document.getElementById("detailsDrawer");
+      if (drawer) drawer.classList.add("collapsed");
+    }
+    sendIpc("window_toggle_compact", { compact_mode: nextCompact });
   });
   document.getElementById("btnTitleAltSpeed").addEventListener("click", () => sendIpc("toggle_alt_speed", {}));
   document.getElementById("btnToggleMiniWidget").addEventListener("click", () => sendIpc("toggle_floating_widget", {}));
@@ -10688,11 +11029,23 @@
 
   document.getElementById("btnToolbarStart").addEventListener("click", () => {
     const hashes = allTorrentHashes();
-    if (hashes.length > 0) sendIpc("resume", { hashes });
+    if (hashes.length > 0) {
+      sendIpc("resume", { hashes });
+      window.__stormToast("info", trEx("toast_resumed_all", "Торренты запущены"), false, {
+        onUndo: () => sendIpc("pause", { hashes }),
+        undoLabel: trEx("toast_undo", "Отмена"),
+      });
+    }
   });
   document.getElementById("btnToolbarPause").addEventListener("click", () => {
     const hashes = allTorrentHashes();
-    if (hashes.length > 0) sendIpc("pause", { hashes });
+    if (hashes.length > 0) {
+      sendIpc("pause", { hashes });
+      window.__stormToast("info", trEx("toast_paused_all", "Торренты приостановлены"), false, {
+        onUndo: () => sendIpc("resume", { hashes }),
+        undoLabel: trEx("toast_undo", "Отмена"),
+      });
+    }
   });
   function toggleForceStartForHashes(hashes) {
     if (!hashes || hashes.length === 0) return;
@@ -11192,7 +11545,7 @@
     const resizer = document.getElementById("detailsResizer");
     const drawer = document.getElementById("detailsDrawer");
     if (!resizer || !drawer) return;
-    resizer.title = trEx("tip_resize_block", "Перетащите для изменения высоты (двойной клик - сброс)");
+    resizer.setAttribute("data-storm-tip", trEx("tip_resize_block", "Перетащите для изменения высоты (двойной клик - сброс)"));
     resizer.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -13064,7 +13417,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.1.3").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.0").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -13263,6 +13616,7 @@
       sendIpc("remove_rss_feed", { id });
       return;
     }
+    if (e.target.closest(".rss-feed-toggle-label, [data-rss-toggle-feed]")) { e.stopPropagation(); return; }
     const card = e.target.closest("[data-rss-select-feed]");
     if (card) {
       rssSelectedFeedId = card.getAttribute("data-rss-select-feed") || "";
@@ -13587,15 +13941,21 @@
     cmdPaletteItems = buildCmdPaletteEntries(inp.value);
     if (cmdPaletteSelectedIdx >= cmdPaletteItems.length) cmdPaletteSelectedIdx = 0;
     if (cmdPaletteItems.length === 0) {
-      listEl.innerHTML = `<div class="hyp-cmd-empty">${escapeHtml(trEx("cmd_palette_empty", "No results found"))}</div>`;
+      setSafeHtml(listEl, `<div class="hyp-cmd-empty">${escapeHtml(trEx("cmd_palette_empty", "No results found"))}</div>`);
       return;
     }
-    listEl.innerHTML = cmdPaletteItems.map((it, idx) =>
+    setSafeHtml(listEl, cmdPaletteItems.map((it, idx) =>
       `<button class="hyp-cmd-item ${idx === cmdPaletteSelectedIdx ? "selected" : ""}" data-cmd-idx="${idx}" type="button"><span>${escapeHtml(it.label)}</span><span class="hyp-cmd-cat">${escapeHtml(it.cat)}</span></button>`
-    ).join("");
+    ).join(""));
   }
 
   function openCmdPalette() {
+    if (window.STORM_PRISM && window.STORM_PRISM.CommandPalette) {
+      const cmds = buildPrismPaletteCommands();
+      window.STORM_PRISM.CommandPalette.register(cmds);
+      window.STORM_PRISM.CommandPalette.open(cmds);
+      return;
+    }
     const inp = document.getElementById("cmdPaletteInput");
     if (inp) inp.value = "";
     cmdPaletteSelectedIdx = 0;
@@ -13667,6 +14027,7 @@
     }
     if (e.key === "F1") {
       e.preventDefault();
+      if (window.STORM_PRISM && window.STORM_PRISM.ContextHelp) window.STORM_PRISM.ContextHelp.show(tr("guide_sub", "Use Ctrl+K for Command Palette and Esc to close.")); 
       openGuideModal();
       return;
     }
@@ -13691,6 +14052,8 @@
       return;
     }
     if (e.key === "Escape") {
+      if (e._stormEscHandled) return;
+      if (window.STORM_PRISM && window.STORM_PRISM.CommandPalette && window.STORM_PRISM.CommandPalette.isOpen()) { window.STORM_PRISM.CommandPalette.close(); return; }
       if (stormUniversalCtx && stormUniversalCtx.isOpen()) {
         stormUniversalCtx.close();
         return;
@@ -13901,18 +14264,24 @@
   }
 
   window.addEventListener("resize", () => {
-    cachedCardsOffsetTop = -1;
-    clampVisibleModals();
-    requestAnimationFrame(() => syncWinMaxSnapRect());
-    measuredCardHeight = 0;
-    measuredTableRowHeight = 0;
-    if (appState) {
-      renderHeaderAndKpis();
-      renderDetailsDrawer();
-      if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) {
-        renderVirtualizedSliceOnly();
+    if (_resizeRafId) return;
+    _resizeRafId = requestAnimationFrame(() => {
+      _resizeRafId = 0;
+      cachedCardsOffsetTop = -1;
+      clampVisibleModals();
+      syncWinMaxSnapRect();
+      measuredCardHeight = 0;
+      measuredTableRowHeight = 0;
+      _lastSpeedChartFp = "";
+      _lastPieceMapFp = "";
+      if (appState) {
+        renderHeaderAndKpis();
+        renderDetailsDrawer();
+        if (lastFilteredTorrents.length > VIRTUAL_THRESHOLD) {
+          renderVirtualizedSliceOnly();
+        }
       }
-    }
+    });
   });
 
   // Initialize Custom Dropdowns, Tag Pickers, Resizable/Draggable Modals, Canvas Observers & Hover
@@ -13984,7 +14353,7 @@
     }, delayMs);
   });
 
-  // STORM MONOLITH: Modal Focus Trap, Keyboard List Navigation & Radial Energy Ripple
+  // STORM PRISM: Modal Focus Trap, Keyboard List Navigation & Radial Energy Ripple
   document.addEventListener("keydown", (e) => {
     if (e.key === "Tab") {
       const topModal = getTopmostVisibleModal();
@@ -14045,7 +14414,7 @@
     setTimeout(() => rip.remove(), 460);
   }, { passive: true });
 
-  // STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+  // STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
   // Universal 13-theme right-click context menu engine using flat multicolor var(--ico-*) SVGs
   const StormContextMenu = (function () {
     const ICONS = {
@@ -14091,7 +14460,7 @@
       function close() {
         if (menuEl.hidden) return;
         menuEl.hidden = true;
-        menuEl.innerHTML = "";
+        setSafeHtml(menuEl, "");
         if (typeof cfg.onClose === "function") cfg.onClose();
         if (lastTriggerEl && typeof lastTriggerEl.focus === "function" && lastTriggerEl.isConnected) {
           try {
@@ -14104,9 +14473,9 @@
       }
 
       function openAt(x, y, spec) {
-        const payload = spec && Array.isArray(spec.items) ? spec : { header: "STORM MONOLITH", items: [] };
+        const payload = spec && Array.isArray(spec.items) ? spec : { header: "STORM PRISM", items: [] };
         menuEl.setAttribute("aria-label", trEx("ctx_menu_aria", "Context menu"));
-        menuEl.innerHTML = "";
+        setSafeHtml(menuEl, "");
         if (payload.header) {
           const hd = document.createElement("div");
           hd.className = "storm-ctx-header";
@@ -14129,7 +14498,7 @@
           if (it.disabled) btn.disabled = true;
           const ico = document.createElement("span");
           ico.className = "storm-ctx-ico";
-          ico.innerHTML = ICONS[it.icon] || ICONS.info;
+          setSafeHtml(ico, ICONS[it.icon] || ICONS.info);
           const lbl = document.createElement("span");
           lbl.className = "storm-ctx-lbl";
           lbl.textContent = String(it.label || "");
@@ -14242,7 +14611,7 @@
   })();
 
   function cycleMonolithTheme() {
-    const cur = String((appState && appState.settings && appState.settings.theme) || "day").toLowerCase();
+    const cur = String((appState && appState.settings && appState.settings.theme) || "midnight").toLowerCase();
     const list = THEMES.length ? THEMES.map((t) => String(t.id || t.key || "").toLowerCase()).filter(Boolean) : [
       "day", "night", "midnight", "dream", "elements", "gothic", "energy", "blade", "electro", "fantasy", "cyberpunk_2077", "warhammer_40k", "city"
     ];
@@ -14367,7 +14736,7 @@
     const isAbout = Boolean(el && el.closest("#aboutSysCard, .about-ack-card, .about-hero"));
     const sel = String(window.getSelection ? window.getSelection() : "").trim();
     return {
-      header: isAbout ? trEx("ctx_zone_about", "About") : trEx("ctx_zone_workspace", "STORM MONOLITH"),
+      header: isAbout ? trEx("ctx_zone_about", "About") : trEx("ctx_zone_workspace", "STORM PRISM"),
       items: [
         { label: trEx("ctx_copy_selection", "Copy selection"), icon: "copy", kbd: "Ctrl+C", disabled: !sel, action: () => copyToClipboard(sel) },
         { label: trEx("ctx_add_torrent", "Add torrent"), icon: "add", action: () => openAddModal("magnet") },
@@ -14393,13 +14762,40 @@
   });
 
   window.StormContextMenu = StormContextMenu;
-  window.StormMonolith = {
-    DESIGN_SYSTEM_NAME: "STORM MONOLITH",
-    DESIGN_SYSTEM_VERSION: "4.0.0",
-    preset: "STORM MONOLITH",
+  window.StormMonolith = Object.assign(window.STORM_PRISM || {}, {
+    DESIGN_SYSTEM_NAME: "STORM PRISM",
+    DESIGN_SYSTEM_VERSION: "5.0.0",
+    preset: "STORM PRISM",
     bindStylizedRange: syncRangeFill,
     updateLevelMeter: updateSpeedLedMeter,
     ContextMenu: StormContextMenu
-  };
+  });
+  if (window.STORM_PRISM) {
+    if (window.StormModalStack && typeof window.StormModalStack.installGlobalEscapeListener === "function") window.StormModalStack.installGlobalEscapeListener();
+    if (window.STORM_PRISM.CrashShield) window.STORM_PRISM.CrashShield.install();
+    if (window.STORM_PRISM.EcoPerf) window.STORM_PRISM.EcoPerf.setTier("full");
+    if (window.STORM_PRISM.Tooltip) window.STORM_PRISM.Tooltip.bind(document);
+    if (window.STORM_PRISM.KeyboardNav) window.STORM_PRISM.KeyboardNav.ensureSkipLink("mainContent");
+    if (window.STORM_PRISM.SiteShield && typeof window.STORM_PRISM.SiteShield.init === "function") {
+      window.STORM_PRISM.SiteShield.init({ hostEl: document.documentElement, allowAppSave: false });
+    }
+    if (window.STORM_PRISM.CommandPalette) {
+      window.STORM_PRISM.CommandPalette.register(buildPrismPaletteCommands());
+    }
+    if (window.STORM_PRISM.Skeleton && !appState) {
+      const listEl = document.getElementById("torrentList");
+      if (listEl && listEl.children.length === 0) {
+        const sk = window.STORM_PRISM.Skeleton.create(4);
+        sk.className = "storm-skeleton-wrap";
+        listEl.appendChild(sk);
+      }
+    }
+  }
+  const setLangEl = document.getElementById("setLang");
+  if (setLangEl) setLangEl.addEventListener("change", syncDesktopLangFlag);
+  applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
+  syncDesktopLangFlag();
+  syncLiveDualStatus(true);
+  renderAboutPrismExtras("3.2.0");
 
 })();

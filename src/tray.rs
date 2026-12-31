@@ -95,6 +95,17 @@ struct TraySharedState {
 pub struct TrayHandle {
     hwnd: isize,
     shared: Arc<Mutex<TraySharedState>>,
+    destroyed: std::sync::atomic::AtomicBool,
+    done_rx: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    join_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+struct ThreadExitSignal(std::sync::mpsc::SyncSender<()>);
+
+impl Drop for ThreadExitSignal {
+    fn drop(&mut self) {
+        let _ = self.0.try_send(());
+    }
 }
 
 impl TrayHandle {
@@ -149,9 +160,34 @@ impl TrayHandle {
     }
 
     pub fn destroy(&self) {
+        if self.destroyed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         if self.hwnd != 0 {
             unsafe {
                 PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY_THREAD, 0, 0);
+            }
+        }
+        let is_self_thread = self
+            .join_handle
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|h| h.thread().id() == std::thread::current().id()))
+            .unwrap_or(false);
+        if is_self_thread {
+            return;
+        }
+        let rx_opt = self.done_rx.lock().ok().and_then(|mut g| g.take());
+        let exited_in_time = match rx_opt {
+            Some(rx) => match rx.recv_timeout(std::time::Duration::from_millis(500)) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => true,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            },
+            None => false,
+        };
+        if exited_in_time {
+            if let Some(jh) = self.join_handle.lock().ok().and_then(|mut g| g.take()) {
+                let _ = jh.join();
             }
         }
     }
@@ -503,10 +539,12 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
     }));
     let shared_clone = Arc::clone(&shared);
     let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
 
     let spawn_res = std::thread::Builder::new()
         .name("storm-torrent-tray".to_string())
         .spawn(move || unsafe {
+            let _exit_signal = ThreadExitSignal(done_tx);
             let hinstance = GetModuleHandleW(ptr::null());
             let class_name = to_wide("StormTorrentTrayClass");
             let menu_class_name = to_wide("StormTorrentMenuClass");
@@ -604,14 +642,20 @@ pub fn spawn_tray<F: Fn(TrayAction) + Send + Sync + 'static>(
             let _ = Box::from_raw(ctx_ptr);
         });
 
-    let hwnd = match spawn_res {
-        Ok(_) => rx.recv().unwrap_or(0),
+    let (hwnd, join_handle) = match spawn_res {
+        Ok(jh) => (rx.recv().unwrap_or(0), Some(jh)),
         Err(err) => {
             eprintln!("STORM TORRENT: failed to spawn tray thread: {err}");
-            0
+            (0, None)
         }
     };
-    TrayHandle { hwnd, shared }
+    TrayHandle {
+        hwnd,
+        shared,
+        destroyed: std::sync::atomic::AtomicBool::new(false),
+        done_rx: Mutex::new(join_handle.as_ref().map(|_| done_rx)),
+        join_handle: Mutex::new(join_handle),
+    }
 }
 
 fn write_tip(nid: &mut NOTIFYICONDATAW, text: &str) {
@@ -1025,8 +1069,8 @@ unsafe extern "system" fn tray_wnd_proc(
         WM_ENDSESSION => {
             if wparam != 0 && !ctx_ptr.is_null() {
                 let ctx = &*ctx_ptr;
-                (ctx.on_action)(TrayAction::SystemShutdown);
                 Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
+                (ctx.on_action)(TrayAction::SystemShutdown);
             }
             0
         }

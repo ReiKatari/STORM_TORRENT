@@ -20,14 +20,19 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.view.WindowInsets
@@ -64,7 +69,7 @@ class MainActivity : Activity() {
         private const val PREF_LANG = "lang_code"
 
         fun normalizeMonolithTheme(raw: String?): String {
-            val k = (raw ?: "day").trim().lowercase(Locale.ROOT).replace("-", "_")
+            val k = (raw ?: "midnight").trim().lowercase(Locale.ROOT).replace("-", "_")
             return when (k) {
                 "day", "t01", "storm_day" -> "day"
                 "night", "t02", "storm_night" -> "night"
@@ -79,7 +84,14 @@ class MainActivity : Activity() {
                 "cyberpunk_2077", "cyberpunk", "t11", "storm_cyberpunk_2077" -> "cyberpunk_2077"
                 "warhammer_40k", "warhammer", "t12", "storm_warhammer_40k" -> "warhammer_40k"
                 "city", "t13", "storm_city" -> "city"
-                else -> "day"
+                else -> "midnight"
+            }
+        }
+
+        fun isLightTheme(themeId: String): Boolean {
+            return when (normalizeMonolithTheme(themeId)) {
+                "day", "dream", "elements", "city" -> true
+                else -> false
             }
         }
 
@@ -98,18 +110,28 @@ class MainActivity : Activity() {
                 "cyberpunk_2077" -> Color.parseColor("#08070C")
                 "warhammer_40k" -> Color.parseColor("#0B0908")
                 "city" -> Color.parseColor("#B9C3D1")
-                else -> Color.parseColor("#F8FAFD")
+                else -> Color.parseColor("#0A091C")
             }
         }
     }
 
-    private var currentThemeId: String = "day"
+    private var currentThemeId: String = "midnight"
     private var currentAccentHex: String = "#8B5CF6"
     private var currentLangCode: String = "en"
 
     private lateinit var webView: WebView
+    private var splashView: View? = null
+    private var splashStatusView: TextView? = null
+    @Volatile
     private var serverPort: Int = 0
+    @Volatile
     private var sessionToken: String = ""
+    @Volatile
+    private var serverReady: Boolean = false
+    @Volatile
+    private var foregroundActive: Boolean = false
+    private val pendingExternalUris = ArrayList<Uri>()
+    private val pendingLock = Any()
     private var storagePromoted: Boolean = false
     private var requestedPermsOnce: Boolean = false
     private var backCallback: OnBackInvokedCallback? = null
@@ -180,24 +202,26 @@ class MainActivity : Activity() {
         }
         enablePhoneGameBoosterIntegration()
 
-        storagePromoted = hasAllFilesAccess()
-        val dataDir = activeDataDir()
-        val endpoint = RustCore.startServer(
-            dataDir.absolutePath,
-            filesDir.absolutePath,
-            detectOsLanguage()
-        )
-        val parts = endpoint.split(":", limit = 2)
-        serverPort = parts.getOrNull(0)?.toIntOrNull() ?: 0
-        sessionToken = parts.getOrNull(1) ?: ""
-
         val prefs = getSharedPreferences(MONOLITH_PREFS, Context.MODE_PRIVATE)
-        currentThemeId = normalizeMonolithTheme(prefs.getString(PREF_THEME, "day"))
+        currentThemeId = normalizeMonolithTheme(prefs.getString(PREF_THEME, "midnight"))
         currentAccentHex = prefs.getString(PREF_ACCENT, "#8B5CF6") ?: "#8B5CF6"
         currentLangCode = prefs.getString(PREF_LANG, detectOsLanguage()) ?: detectOsLanguage()
 
+        val initialBg = resolveMonolithBgColor(currentThemeId)
+        val initialFg = if (isLightTheme(currentThemeId)) Color.BLACK else Color.WHITE
+        val accentColor = try {
+            if (Regex("^#[0-9a-fA-F]{6}$").matches(currentAccentHex)) Color.parseColor(currentAccentHex) else Color.parseColor("#8B5CF6")
+        } catch (e: Exception) {
+            Log.d("StormTorrent", "accent parse fallback: ${e.message}")
+            Color.parseColor("#8B5CF6")
+        }
+
+        val rootFrame = FrameLayout(this).apply {
+            setBackgroundColor(initialBg)
+        }
+
         webView = WebView(this)
-        webView.setBackgroundColor(resolveMonolithBgColor(currentThemeId))
+        webView.setBackgroundColor(initialBg)
         val ws = webView.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
@@ -218,36 +242,87 @@ class MainActivity : Activity() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(webView, false)
 
-        val originPrefix = "http://127.0.0.1:$serverPort/"
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
-                if (u.startsWith(originPrefix) || u == "about:blank") return false
+                val curOrigin = if (serverPort > 0) "http://127.0.0.1:$serverPort/" else ""
+                if ((curOrigin.isNotEmpty() && u.startsWith(curOrigin)) || u == "about:blank") return false
                 if (u.startsWith("https://") || u.startsWith("http://")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
+                        .onFailure { e -> Log.d("StormTorrent", "open external url failed: ${e.message}") }
                 }
                 return true
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                view?.evaluateJavascript("document.documentElement.classList.add('is-android');", null)
-                pushSafeInsets()
+                if (url != null && url.startsWith("http://127.0.0.1:")) {
+                    view?.evaluateJavascript("document.documentElement.classList.add('is-android');", null)
+                    pushSafeInsets()
+                    splashView?.visibility = View.GONE
+                }
             }
         }
         webView.addJavascriptInterface(StormAndroidBridge(), "StormAndroid")
-        setContentView(webView)
-        applyImmersiveFullscreen()
-        window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
+        rootFrame.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
-        webView.setOnApplyWindowInsetsListener { _, insets ->
-            pushSafeInsets(insets)
-            insets
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(initialBg)
+            val title = TextView(this@MainActivity).apply {
+                text = "STORM TORRENT"
+                setTextColor(accentColor)
+                textSize = 22f
+                letterSpacing = 0.08f
+                gravity = Gravity.CENTER
+            }
+            val status = TextView(this@MainActivity).apply {
+                text = "3.2.0"
+                setTextColor(initialFg)
+                textSize = 13f
+                alpha = 0.72f
+                gravity = Gravity.CENTER
+                setPadding(0, 12, 0, 24)
+            }
+            splashStatusView = status
+            val spinner = ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            }
+            addView(title)
+            addView(status)
+            addView(spinner)
+        }
+        splashView = splash
+        rootFrame.addView(
+            splash,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        setContentView(rootFrame)
+        applyImmersiveFullscreen()
+        applySystemBarsAppearance(currentThemeId)
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                applyImmersiveFullscreen()
+                applySystemBarsAppearance(currentThemeId)
+            }
         }
 
-        if (serverPort > 0) {
-            webView.loadUrl("http://127.0.0.1:$serverPort/?token=$sessionToken")
+        rootFrame.setOnApplyWindowInsetsListener { _, insets ->
+            pushSafeInsets(insets)
+            insets
         }
 
         if (!requestedPermsOnce) {
@@ -264,6 +339,51 @@ class MainActivity : Activity() {
         }
         acquireMulticastLockBriefly(15_000L)
         handleIncomingIntent(intent)
+
+        storagePromoted = hasAllFilesAccess()
+        val privatePath = filesDir.absolutePath
+        val osLang = detectOsLanguage()
+        thread(name = "StormCoreStart") {
+            val hadAccess = hasAllFilesAccess()
+            val dataDir = activeDataDir()
+            val endpoint = runCatching {
+                RustCore.startServer(dataDir.absolutePath, privatePath, osLang)
+            }.onFailure { e ->
+                Log.e("StormTorrent", "startServer failed: ${e.message}")
+            }.getOrDefault("")
+            val parts = endpoint.split(":", limit = 2)
+            val port = parts.getOrNull(0)?.toIntOrNull() ?: 0
+            val token = parts.getOrNull(1) ?: ""
+            // Promote immediately if storage permission was granted mid-startup
+            if (port > 0 && !hadAccess && hasAllFilesAccess()) {
+                val root = stormRoot
+                ensureSubdirs(root)
+                runCatching { RustCore.updateStoragePaths(root.absolutePath, privatePath, osLang) }
+                    .onFailure { e -> Log.w("StormTorrent", "mid-start storage promote failed: ${e.message}") }
+                storagePromoted = true
+            }
+            serverPort = port
+            sessionToken = token
+            serverReady = port > 0
+            val queued = synchronized(pendingLock) {
+                val copy = ArrayList(pendingExternalUris)
+                pendingExternalUris.clear()
+                copy
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (port > 0) {
+                    webView.loadUrl("http://127.0.0.1:$port/?token=$token")
+                } else {
+                    splashStatusView?.text = "Failed to start core engine"
+                }
+            }
+            if (port > 0) {
+                for (u in queued) {
+                    processExternalUriAsync(u)
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -276,19 +396,33 @@ class MainActivity : Activity() {
         window.decorView.post {
             if (!isFinishing && !isDestroyed && !isKeyboardVisible()) {
                 applyImmersiveFullscreen()
+                applySystemBarsAppearance(currentThemeId)
             }
         }
         acquireMulticastLockBriefly(12_000L)
         if (!storagePromoted && hasAllFilesAccess()) {
             storagePromoted = true
+            val rootPath = stormRoot.absolutePath
+            val privatePath = filesDir.absolutePath
+            val lang = detectOsLanguage()
             ensureSubdirs(stormRoot)
-            if (::webView.isInitialized) {
-                val escaped = JSONObject.quote(stormRoot.absolutePath)
-                webView.post {
-                    webView.evaluateJavascript(
-                        "window.__stormStorageReady && window.__stormStorageReady($escaped);",
-                        null
-                    )
+            thread(name = "StormStoragePromote") {
+                val ok = runCatching {
+                    RustCore.updateStoragePaths(rootPath, privatePath, lang)
+                }.onFailure { e ->
+                    Log.w("StormTorrent", "updateStoragePaths failed: ${e.message}")
+                }.getOrDefault(false)
+                Log.i("StormTorrent", "Storage promoted to $rootPath (ok=$ok)")
+                if (::webView.isInitialized) {
+                    val escaped = JSONObject.quote(rootPath)
+                    webView.post {
+                        if (!isFinishing && !isDestroyed) {
+                            webView.evaluateJavascript(
+                                "window.__stormStorageReady && window.__stormStorageReady($escaped);",
+                                null
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -300,14 +434,28 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         releaseMulticastLock()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { cb ->
                 runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb) }
+                    .onFailure { e -> Log.d("StormTorrent", "unregister back callback: ${e.message}") }
             }
         }
-        if (isFinishing) {
+        if (::webView.isInitialized) {
+            runCatching {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.stopLoading()
+                webView.removeJavascriptInterface("StormAndroid")
+                webView.loadUrl("about:blank")
+                webView.clearHistory()
+                webView.destroy()
+            }.onFailure { e -> Log.d("StormTorrent", "webView destroy: ${e.message}") }
+        }
+        if (isFinishing && !isChangingConfigurations && !foregroundActive) {
+            TorrentForegroundService.setActive(this, false, "")
             runCatching { RustCore.stopServer() }
+                .onFailure { e -> Log.d("StormTorrent", "stopServer in onDestroy: ${e.message}") }
         }
         super.onDestroy()
     }
@@ -392,6 +540,39 @@ class MainActivity : Activity() {
                     View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                     View.SYSTEM_UI_FLAG_FULLSCREEN
             )
+        }
+        applySystemBarsAppearance(currentThemeId)
+    }
+
+    private fun applySystemBarsAppearance(themeId: String) {
+        val decor = window.peekDecorView() ?: return
+        val light = isLightTheme(themeId)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                (decor.windowInsetsController ?: window.insetsController)
+                    ?.setSystemBarsAppearance(if (light) mask else 0, mask)
+            }.onFailure { e -> Log.d("StormTorrent", "setSystemBarsAppearance: ${e.message}") }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            @Suppress("DEPRECATION")
+            var flags = decor.systemUiVisibility
+            @Suppress("DEPRECATION")
+            flags = if (light) {
+                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            } else {
+                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                @Suppress("DEPRECATION")
+                flags = if (light) {
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                } else {
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                }
+            }
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility = flags
         }
     }
 
@@ -493,11 +674,22 @@ class MainActivity : Activity() {
     private fun handleIncomingIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
+        if (!serverReady) {
+            synchronized(pendingLock) {
+                pendingExternalUris.add(uri)
+            }
+            return
+        }
+        processExternalUriAsync(uri)
+    }
+
+    private fun processExternalUriAsync(uri: Uri) {
         val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: ""
         if (scheme == "magnet") {
             val magnetStr = uri.toString()
             thread {
                 runCatching { RustCore.addExternalUri(magnetStr) }
+                    .onFailure { e -> Log.d("StormTorrent", "addExternalUri magnet: ${e.message}") }
                 deliverExternalUriToWeb(magnetStr)
             }
             return
@@ -506,6 +698,7 @@ class MainActivity : Activity() {
             val local = copyUriToTorrentsDir(uri)
             if (local != null) {
                 runCatching { RustCore.addExternalUri(local.absolutePath) }
+                    .onFailure { e -> Log.d("StormTorrent", "addExternalUri file: ${e.message}") }
                 deliverExternalUriToWeb(local.absolutePath)
             }
         }
@@ -567,7 +760,8 @@ class MainActivity : Activity() {
                 }
             } ?: return null
             out
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.d("StormTorrent", "copyUriToTorrentsDir failed: ${e.message}")
             null
         }
     }
@@ -609,8 +803,48 @@ class MainActivity : Activity() {
             }
             REQ_PICK_FOLDER -> {
                 val uri = data.data ?: return
-                deliverPickedFolderToWeb(uri.path ?: activeDataDir().absolutePath)
+                runCatching {
+                    val takeFlags = data.flags and (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                    if (takeFlags != 0) {
+                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                    }
+                }.onFailure { e ->
+                    Log.d("StormTorrent", "takePersistableUriPermission: ${e.message}")
+                }
+                val resolved = resolveTreeUriToPath(uri)
+                if (resolved != null) {
+                    deliverPickedFolderToWeb(resolved)
+                } else {
+                    showBuiltinFolderBrowser()
+                }
             }
+        }
+    }
+
+    private fun resolveTreeUriToPath(uri: Uri): String? {
+        return try {
+            if (uri.scheme.equals("file", ignoreCase = true)) {
+                return uri.path?.takeIf { it.isNotBlank() }
+            }
+            val docId = DocumentsContract.getTreeDocumentId(uri) ?: return null
+            val parts = docId.split(":", limit = 2)
+            val vol = parts.getOrNull(0)?.trim().orEmpty()
+            val rel = parts.getOrNull(1)?.trim('/') .orEmpty()
+            if (rel.split('/').any { it == ".." }) return null
+            val base = when {
+                vol.equals("primary", ignoreCase = true) -> Environment.getExternalStorageDirectory().absolutePath
+                vol.equals("home", ignoreCase = true) -> File(Environment.getExternalStorageDirectory(), "Documents").absolutePath
+                vol.isNotEmpty() && !vol.contains("/") && !vol.contains("\\") && !vol.contains("..") -> "/storage/$vol"
+                else -> return null
+            }
+            val candidate = if (rel.isEmpty()) base else "$base/$rel"
+            val f = File(candidate)
+            if (f.exists() || f.parentFile?.exists() == true) f.absolutePath else null
+        } catch (e: Exception) {
+            Log.d("StormTorrent", "resolveTreeUriToPath failed: ${e.message}")
+            null
         }
     }
 
@@ -653,9 +887,10 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(openDoc, REQ_PICK_TORRENT)
             return
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Log.d("StormTorrent", "ACTION_OPEN_DOCUMENT unavailable: ${e.message}")
             // Fallback 1: ACTION_GET_CONTENT for MIUI/Redmi ROMs lacking DocumentsUI (Law 67)
-        } catch (e: Throwable) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
+        } catch (e: Throwable) { Log.d("StormTorrent", e.message ?: "ignored") }
         val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -663,7 +898,8 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(Intent.createChooser(getContent, "STORM TORRENT"), REQ_PICK_TORRENT)
             return
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.d("StormTorrent", "ACTION_GET_CONTENT unavailable: ${e.message}")
             // Fallback 2: Built-in native file browser for No-SAF devices
         }
         showBuiltinFileBrowser(forQrImage = false)
@@ -893,6 +1129,7 @@ class MainActivity : Activity() {
                 if (::webView.isInitialized) {
                     webView.setBackgroundColor(resolveMonolithBgColor(normTheme))
                 }
+                applySystemBarsAppearance(normTheme)
             }
         }
 
@@ -1001,15 +1238,18 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun exitApp() {
             runOnUiThread {
+                foregroundActive = false
                 TorrentForegroundService.setActive(this@MainActivity, false, "")
                 releaseMulticastLock()
                 runCatching { RustCore.stopServer() }
+                    .onFailure { e -> Log.d("StormTorrent", "stopServer exitApp: ${e.message}") }
                 finishAffinity()
             }
         }
 
         @JavascriptInterface
         fun setForegroundActive(active: Boolean, text: String) {
+            foregroundActive = active
             runOnUiThread {
                 TorrentForegroundService.setActive(this@MainActivity, active, text)
             }

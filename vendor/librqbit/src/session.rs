@@ -121,6 +121,7 @@ pub struct Session {
     reqwest_client: reqwest::Client,
     udp_tracker_client: UdpTrackerClient,
     proxy_active: bool,
+    udp_blocked_on_bind_ipv4: bool,
     disable_trackers: bool,
 
     // Lifecycle management
@@ -629,20 +630,46 @@ impl Session {
                 None
             };
 
+            let udp_blocked_on_bind_ipv4 =
+                opts.bind_local_ipv4.is_some() && bind_device.is_none();
+
             let dht = if let Some(dht_config) = opts.dht.take() {
                 let dht = if let Some(persistence_config) = dht_config.persistence {
-                    PersistentDht::create(
-                        persistence_config,
-                        dht_config.port,
-                        opts.ipv4_only,
-                        dht_config.bootstrap_addrs,
-                        Some(token.clone()),
-                        bind_device.as_ref(),
-                    )
-                    .await
-                    .context("error initializing persistent DHT")?
+                    if let (true, Some(bind_ip)) = (udp_blocked_on_bind_ipv4, opts.bind_local_ipv4) {
+                        let listen_addr = SocketAddr::from((
+                            std::net::IpAddr::V4(bind_ip),
+                            dht_config.port.unwrap_or(0),
+                        ));
+                        DhtBuilder::with_config(DhtConfig {
+                            bootstrap_addrs: dht_config.bootstrap_addrs,
+                            cancellation_token: Some(token.child_token()),
+                            bind_device: None,
+                            listen_addr: Some(listen_addr),
+                            ..Default::default()
+                        })
+                        .await
+                        .context("error initializing interface-bound DHT")?
+                    } else {
+                        PersistentDht::create(
+                            persistence_config,
+                            dht_config.port,
+                            opts.ipv4_only,
+                            dht_config.bootstrap_addrs,
+                            Some(token.clone()),
+                            bind_device.as_ref(),
+                        )
+                        .await
+                        .context("error initializing persistent DHT")?
+                    }
                 } else {
-                    let listen_addr = dht_listen_addr(dht_config.port, None, opts.ipv4_only);
+                    let listen_addr = if let Some(bind_ip) = opts.bind_local_ipv4 {
+                        SocketAddr::from((
+                            std::net::IpAddr::V4(bind_ip),
+                            dht_config.port.unwrap_or(0),
+                        ))
+                    } else {
+                        dht_listen_addr(dht_config.port, None, opts.ipv4_only)
+                    };
                     DhtBuilder::with_config(DhtConfig {
                         bootstrap_addrs: dht_config.bootstrap_addrs,
                         cancellation_token: Some(token.child_token()),
@@ -801,7 +828,7 @@ impl Session {
                 .context("error creating UDP tracker client")?;
 
             let lsd = {
-                if opts.disable_local_service_discovery {
+                if opts.disable_local_service_discovery || udp_blocked_on_bind_ipv4 {
                     None
                 } else {
                     LocalServiceDiscovery::new(LocalServiceDiscoveryOptions {
@@ -840,6 +867,7 @@ impl Session {
                 global_peer_semaphore: Arc::new(tokio::sync::Semaphore::new(500)),
                 udp_tracker_client,
                 proxy_active,
+                udp_blocked_on_bind_ipv4,
                 ratelimits: Limits::new(opts.ratelimits),
                 ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers,
@@ -1661,7 +1689,7 @@ impl Session {
             info_hash,
             session: self.clone(),
         };
-        if self.proxy_active {
+        if self.proxy_active || self.udp_blocked_on_bind_ipv4 {
             trackers.retain(|u| !u.scheme().eq_ignore_ascii_case("udp"));
         }
         let tracker_rx = TrackerComms::start(

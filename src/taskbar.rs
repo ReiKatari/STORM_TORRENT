@@ -3,9 +3,10 @@ use std::os::windows::ffi::OsStrExt;
 use std::ptr;
 
 use windows_sys::core::{GUID, HRESULT, PCWSTR};
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, S_FALSE, S_OK};
 use windows_sys::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
 };
 
 // {56FDF344-FD6D-11d0-958A-006097C9A090}
@@ -38,36 +39,56 @@ struct ComObject {
 pub struct TaskbarProgress {
     hwnd: isize,
     ptr: *mut ComObject,
+    com_initialized: bool,
+}
+
+unsafe fn create_taskbar_list3() -> *mut ComObject {
+    let mut raw: *mut c_void = ptr::null_mut();
+    let hr = CoCreateInstance(
+        &CLSID_TASKBAR_LIST,
+        ptr::null_mut(),
+        CLSCTX_INPROC_SERVER,
+        &IID_ITASKBAR_LIST3,
+        &mut raw,
+    );
+    if hr >= 0 && !raw.is_null() {
+        let obj = raw as *mut ComObject;
+        // ITaskbarList::HrInit is slot 3
+        let hr_init: unsafe extern "system" fn(*mut c_void) -> HRESULT =
+            std::mem::transmute(*(*obj).vtbl.add(3));
+        if hr_init(raw) >= 0 {
+            return obj;
+        }
+        let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+            std::mem::transmute(*(*obj).vtbl.add(2));
+        release(raw);
+    }
+    ptr::null_mut()
 }
 
 impl TaskbarProgress {
     pub fn new(hwnd: isize) -> Self {
         unsafe {
-            let _ = CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
-            let mut raw: *mut c_void = ptr::null_mut();
-            let hr = CoCreateInstance(
-                &CLSID_TASKBAR_LIST,
-                ptr::null_mut(),
-                CLSCTX_INPROC_SERVER,
-                &IID_ITASKBAR_LIST3,
-                &mut raw,
-            );
-            if hr >= 0 && !raw.is_null() {
-                let obj = raw as *mut ComObject;
-                // ITaskbarList::HrInit is slot 3
-                let hr_init: unsafe extern "system" fn(*mut c_void) -> HRESULT =
-                    std::mem::transmute(*(*obj).vtbl.add(3));
-                if hr_init(raw) >= 0 {
-                    return Self { hwnd, ptr: obj };
-                }
-                let release: unsafe extern "system" fn(*mut c_void) -> u32 =
-                    std::mem::transmute(*(*obj).vtbl.add(2));
-                release(raw);
-            }
+            let co_hr = CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            let com_initialized = co_hr == S_OK || co_hr == S_FALSE;
+            let obj = create_taskbar_list3();
             Self {
                 hwnd,
-                ptr: ptr::null_mut(),
+                ptr: obj,
+                com_initialized,
             }
+        }
+    }
+
+    pub fn rebind(&mut self) {
+        unsafe {
+            if !self.ptr.is_null() {
+                let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                    std::mem::transmute(*(*self.ptr).vtbl.add(2));
+                release(self.ptr as *mut c_void);
+                self.ptr = ptr::null_mut();
+            }
+            self.ptr = create_taskbar_list3();
         }
     }
 
@@ -118,13 +139,17 @@ impl TaskbarProgress {
 
 impl Drop for TaskbarProgress {
     fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            unsafe {
+        unsafe {
+            if !self.ptr.is_null() {
                 let release: unsafe extern "system" fn(*mut c_void) -> u32 =
                     std::mem::transmute(*(*self.ptr).vtbl.add(2));
                 release(self.ptr as *mut c_void);
+                self.ptr = ptr::null_mut();
             }
-            self.ptr = ptr::null_mut();
+            if self.com_initialized {
+                CoUninitialize();
+                self.com_initialized = false;
+            }
         }
     }
 }

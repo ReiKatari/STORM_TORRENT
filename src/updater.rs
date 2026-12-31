@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -373,9 +372,23 @@ pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> 
         if !target.is_empty() && !lower.contains(&target) {
             continue;
         }
-        for tok in line.split(|c: char| !c.is_ascii_hexdigit()) {
-            if tok.len() == 64 {
-                return Some(tok.to_ascii_lowercase());
+        // Require standalone 64-hex-digit token bounded by non-alphanumeric chars.
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i].is_ascii_hexdigit() {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                    i += 1;
+                }
+                let end = i;
+                let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+                let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+                if end - start == 64 && left_ok && right_ok {
+                    return Some(line[start..end].to_ascii_lowercase());
+                }
+            } else {
+                i += 1;
             }
         }
     }
@@ -664,6 +677,22 @@ pub fn verify_authenticode(path: &std::path::Path) -> bool {
     }
 }
 
+pub(crate) fn sanitize_update_asset_name(asset_name: &str) -> String {
+    if asset_name.trim().is_empty() {
+        return "STORM_TORRENT_Setup.exe".to_string();
+    }
+    let filtered: String = asset_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '_' | '-' | '.'))
+        .collect();
+    let trimmed = filtered.trim_matches('.');
+    if trimmed.is_empty() || filtered == "." || filtered == ".." || filtered.contains("..") {
+        "STORM_TORRENT_Setup.exe".to_string()
+    } else {
+        filtered
+    }
+}
+
 pub async fn download_installer<F>(
     client: &reqwest::Client,
     url: &str,
@@ -678,19 +707,7 @@ where
     if !is_allowed_download_url(clean_url) {
         return Err("Blocked untrusted update download URL".to_string());
     }
-    let safe_name: String = if asset_name.trim().is_empty() {
-        "STORM_TORRENT_Setup.exe".to_string()
-    } else {
-        let filtered: String = asset_name
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '_' | '-' | '.'))
-            .collect();
-        if filtered.is_empty() {
-            "STORM_TORRENT_Setup.exe".to_string()
-        } else {
-            filtered
-        }
-    };
+    let safe_name = sanitize_update_asset_name(asset_name);
     let dest = crate::storage::updates_dir().join(safe_name);
 
     let mut resp = client
@@ -711,19 +728,21 @@ where
 
     let mut hasher = Sha256::new();
     let total = resp.content_length().unwrap_or(0);
-    let mut file =
-        std::fs::File::create(&dest).map_err(|e| format!("Cannot create update file: {e}"))?;
+    let mut file = tokio::fs::File::create(&dest)
+        .await
+        .map_err(|e| format!("Cannot create update file: {e}"))?;
     let mut downloaded: u64 = 0;
     let mut last_pct: u8 = 255;
 
     while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Stream error: {e}"))? {
         if downloaded.saturating_add(chunk.len() as u64) > MAX_DOWNLOAD_BYTES {
             drop(file);
-            let _ = std::fs::remove_file(&dest);
+            let _ = tokio::fs::remove_file(&dest).await;
             return Err("Update package exceeds 300 MB safety cap".to_string());
         }
         hasher.update(&chunk);
-        file.write_all(&chunk)
+        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
+            .await
             .map_err(|e| format!("Write error: {e}"))?;
         downloaded += chunk.len() as u64;
         let pct = if total > 0 {
@@ -736,20 +755,26 @@ where
             on_progress(downloaded, total, pct);
         }
     }
-    file.flush().map_err(|e| e.to_string())?;
+    tokio::io::AsyncWriteExt::flush(&mut file)
+        .await
+        .map_err(|e| e.to_string())?;
     drop(file);
 
     let actual_hex = sha256_hex(&hasher.finalize());
     let Some(expected_hex) = extract_expected_sha256(notes, asset_name) else {
-        let _ = std::fs::remove_file(&dest);
+        let _ = tokio::fs::remove_file(&dest).await;
         return Err("Missing expected SHA-256 hash in release metadata (fail-closed)".to_string());
     };
     if actual_hex != expected_hex {
-        let _ = std::fs::remove_file(&dest);
+        let _ = tokio::fs::remove_file(&dest).await;
         return Err("SHA-256 verification failed for downloaded update".to_string());
     }
-    if !verify_authenticode(&dest) {
-        let _ = std::fs::remove_file(&dest);
+    let verify_path = dest.clone();
+    let sig_ok = tokio::task::spawn_blocking(move || verify_authenticode(&verify_path))
+        .await
+        .unwrap_or(false);
+    if !sig_ok {
+        let _ = tokio::fs::remove_file(&dest).await;
         return Err("Authenticode signature verification failed for downloaded update".to_string());
     }
 
@@ -851,5 +876,41 @@ mod tests {
             "https://stormgamesworld.ru/files/STORM_TORRENT_9.9.9_Setup.exe"
         );
         assert_eq!(info.sgw_asset_size, 64000000);
+    }
+
+    #[test]
+    fn extract_expected_sha256_requires_exact_64_hex_boundary() {
+        let valid_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let line = format!("STORM_TORRENT_3.2.0_Setup.exe sha256:{valid_hash}");
+        assert_eq!(
+            extract_expected_sha256(&line, "STORM_TORRENT_3.2.0_Setup.exe").as_deref(),
+            Some(valid_hash)
+        );
+        // Embedded inside a longer alphanumeric token must not match.
+        let glued = format!("STORM_TORRENT_3.2.0_Setup.exe x{valid_hash}z");
+        assert_eq!(
+            extract_expected_sha256(&glued, "STORM_TORRENT_3.2.0_Setup.exe"),
+            None
+        );
+        // Wrong asset line must not match.
+        assert_eq!(
+            extract_expected_sha256(&line, "OTHER_Setup.exe"),
+            None
+        );
+    }
+
+    #[test]
+    fn sanitize_update_asset_name_rejects_traversal() {
+        assert_eq!(sanitize_update_asset_name(""), "STORM_TORRENT_Setup.exe");
+        assert_eq!(sanitize_update_asset_name("."), "STORM_TORRENT_Setup.exe");
+        assert_eq!(sanitize_update_asset_name(".."), "STORM_TORRENT_Setup.exe");
+        assert_eq!(
+            sanitize_update_asset_name("../evil.exe"),
+            "STORM_TORRENT_Setup.exe"
+        );
+        assert_eq!(
+            sanitize_update_asset_name("STORM_TORRENT_3.2.0_Setup.exe"),
+            "STORM_TORRENT_3.2.0_Setup.exe"
+        );
     }
 }

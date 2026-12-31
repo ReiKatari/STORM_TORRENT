@@ -309,6 +309,41 @@ impl ManagedTorrent {
         }
     }
 
+    /// Update per-torrent rate limits immediately when live.
+    pub fn set_ratelimits(
+        &self,
+        download_bps: Option<std::num::NonZeroU32>,
+        upload_bps: Option<std::num::NonZeroU32>,
+    ) {
+        if let Some(live) = self.live() {
+            live.set_ratelimits(download_bps, upload_bps);
+        }
+    }
+
+    /// Pause a live torrent synchronously so file handles can be safely moved/renamed.
+    /// Returns true if the torrent was live (running) before pausing.
+    pub fn pause_sync(&self) -> bool {
+        let mut g = self.locked.write();
+        match &g.state {
+            ManagedTorrentState::Live(_) => {
+                if let ManagedTorrentState::Live(live) = g.state.take() {
+                    match live.pause() {
+                        Ok(paused) => {
+                            g.state = ManagedTorrentState::Paused(paused);
+                            return true;
+                        }
+                        Err(err) => {
+                            g.state = ManagedTorrentState::Error(err);
+                            return false;
+                        }
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
     // Get live torrent but wait a bit until it's initialized if it is
     pub(crate) async fn live_wait_initializing(
         &self,

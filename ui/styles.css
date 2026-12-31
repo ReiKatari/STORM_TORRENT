@@ -4,7 +4,7 @@
   --border: rgba(15, 23, 42, 0.18);
   --border-strong: rgba(var(--accent-rgb), 0.55);
 
-  /* STORM MONOLITH Velvet & Thin 1px Facet Tokens */
+  /* STORM PRISM Velvet & Thin 1px Facet Tokens */
   --s-border: rgba(15, 23, 42, 0.16);
   --s-border-hi: rgba(15, 23, 42, 0.28);
   --s-hi: rgba(255, 255, 255, 0.72);
@@ -47,7 +47,7 @@
 }
 
 /* =========================================================================
-   STORM MONOLITH (4.0.0) - 13 Canonical STORM Themes (Law 79 SSOT)
+   STORM PRISM (5.0.0) - 13 Canonical STORM Themes (Law 79 SSOT)
    Pure #000000 Light | Pure #ffffff Dark | Zero dim gray | Zero capsules
    ========================================================================= */
 body.theme-day {
@@ -324,7 +324,7 @@ body.theme-city {
   --scroll-track: #a9b6c7; --scroll-thumb: #52637a; --scroll-thumb-hover: #334155;
 }
 
-/* Legacy Theme Class Aliases -> Canonical 13 STORM MONOLITH Themes */
+/* Legacy Theme Class Aliases -> Canonical 13 STORM PRISM Themes */
 body.theme-dark { --bg: #0f1216; --bg-2: #181c22; --surface: rgba(31, 37, 45, 0.92); --surface-2: rgba(41, 49, 59, 0.84); --surface-solid: #1f252d; --hover: #343e4b; --text: #ffffff; --muted: #ffffff; --label: #ffffff; color-scheme: dark; }
 body.theme-storm { --bg: #09121e; --bg-2: #101e30; --surface: rgba(21, 39, 62, 0.92); --surface-2: rgba(29, 53, 84, 0.84); --surface-solid: #15273e; --hover: #26456c; --text: #ffffff; --muted: #ffffff; --label: #ffffff; color-scheme: dark; }
 body.theme-elemental { --bg: #efede4; --bg-2: #e4e1d5; --surface: rgba(252, 251, 247, 0.96); --surface-2: rgba(237, 234, 224, 0.94); --surface-solid: #fcfbf7; --hover: #e3dfd2; --text: #000000; --muted: #000000; --label: #000000; color-scheme: light; }
@@ -539,7 +539,7 @@ body.theme-day .titlebar {
 .tb-icon-btn {
   width: 32px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -547,7 +547,7 @@ body.theme-day .titlebar {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease;
 }
 
 .tb-icon-btn svg {
@@ -586,7 +586,7 @@ body.theme-day .titlebar {
   flex-shrink: 0;
 }
 
-/* Unified Framed STORM MONOLITH Desktop Window Controls (Law 11 / Law 70 / Law 79 / DEF-014 / DEF-015) */
+/* Unified Framed STORM PRISM Desktop Window Controls (Law 11 / Law 70 / Law 79 / DEF-014 / DEF-015) */
 .win-btn {
   width: 34px;
   height: 28px;
@@ -600,7 +600,7 @@ body.theme-day .titlebar {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .win-btn {
@@ -654,7 +654,7 @@ body.theme-day .titlebar {
   padding: 12px 14px 12px;
   gap: 10px;
   overflow-y: auto;
-  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.22s cubic-bezier(0.22, 1, 0.36, 1), padding 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body.theme-day .sidebar {
@@ -671,7 +671,7 @@ body.theme-day .sidebar {
 .brand-logo-wrap {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: 8px;
   overflow: hidden;
   box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.25);
   flex-shrink: 0;
@@ -714,7 +714,7 @@ body.theme-day .sidebar {
   gap: 10px;
   height: 33px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -722,7 +722,7 @@ body.theme-day .sidebar {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease;
   text-align: left;
 }
 
@@ -792,7 +792,7 @@ body.theme-day .sidebar {
 }
 
 .sidebar-status-card {
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   padding: 8px 10px;
@@ -823,7 +823,7 @@ body.theme-day .sidebar {
   gap: 8px;
   height: 38px;
   padding: 0 16px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: inherit;
   font-size: 12.5px;
@@ -831,7 +831,7 @@ body.theme-day .sidebar {
   color: var(--text);
   cursor: pointer;
   white-space: nowrap;
-  transition: transform 0.14s ease, box-shadow 0.18s ease, filter 0.16s ease;
+  transition: transform 0.14s ease, filter 0.16s ease;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.22);
 }
 
@@ -883,7 +883,7 @@ body.theme-day .sidebar {
   height: 32px;
   padding: 0 12px;
   font-size: 12px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .btn-subtle {
@@ -894,7 +894,7 @@ body.theme-day .sidebar {
   font-size: 11.5px;
   font-weight: 600;
   padding: 6px;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
   transition: color 0.15s ease, background 0.15s ease;
 }
@@ -911,7 +911,7 @@ body.theme-day .sidebar {
 .btn-icon-sm {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -1129,14 +1129,14 @@ body.theme-day .pill-cyan { color: #0369a1; }
 .storm-input, .storm-select {
   height: 38px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
   font-family: inherit;
   font-size: 13px;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .storm-select {
@@ -1190,7 +1190,7 @@ input::-webkit-caps-lock-indicator {
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 12px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   backdrop-filter: blur(12px);
@@ -1245,14 +1245,14 @@ input::-webkit-caps-lock-indicator {
   width: 100%;
   height: 34px;
   padding: 0 30px 0 34px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
   font-family: inherit;
   font-size: 12.5px;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .search-input:focus {
@@ -1291,7 +1291,7 @@ input::-webkit-caps-lock-indicator {
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
 }
@@ -1299,7 +1299,7 @@ input::-webkit-caps-lock-indicator {
 .view-btn {
   height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -1311,7 +1311,7 @@ input::-webkit-caps-lock-indicator {
   gap: 6px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .view-btn svg {
@@ -1350,7 +1350,7 @@ input::-webkit-caps-lock-indicator {
   white-space: nowrap;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.16s ease;
 }
 
 .speed-limit-pill svg {
@@ -1438,10 +1438,10 @@ body.theme-day .speed-limit-pill.active {
   transform: translate(-50%, -50%);
   width: 44px;
   height: 3px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.28);
   opacity: 0.45;
-  transition: width 0.14s ease, opacity 0.14s ease, background-color 0.14s ease;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
 }
 
 .block-resizer-h:hover::before,
@@ -1479,7 +1479,7 @@ body.theme-day .speed-limit-pill.active {
 
 .stat-card {
   position: relative;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   padding: 13px 15px;
@@ -1492,7 +1492,7 @@ body.theme-day .speed-limit-pill.active {
 .stat-icon {
   width: 40px;
   height: 40px;
-  border-radius: 11px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.16);
   border: 1px solid var(--border);
   color: var(--accent);
@@ -1558,7 +1558,7 @@ body.theme-day .speed-limit-pill.active {
 /* Collapsible Live Speed Spline Chart Card */
 .speed-chart-card {
   position: relative;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   padding: 12px 16px;
@@ -1637,7 +1637,7 @@ body.theme-day .speed-limit-pill.active {
 
 .torrent-card {
   position: relative;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   padding: 13px 16px;
@@ -1681,7 +1681,7 @@ body.theme-day .speed-limit-pill.active {
 .torrent-icon {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.16);
   border: 1px solid var(--border);
   color: var(--accent);
@@ -1886,7 +1886,7 @@ body.theme-day .torrent-progress-track {
 
 /* Compact Table View (strict column alignment, full words, zero clipping) */
 .torrent-table-wrap {
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   overflow-x: auto;
@@ -2068,7 +2068,7 @@ body.density-spacious .torrent-table tbody tr:not(.virtual-spacer) {
   background: var(--surface-solid);
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.28);
   flex-shrink: 0;
-  transition: height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .details-drawer.is-resizing {
@@ -2112,10 +2112,10 @@ body.density-spacious .torrent-table tbody tr:not(.virtual-spacer) {
   transform: translate(-50%, -50%);
   width: 48px;
   height: 3px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.32);
   opacity: 0.65;
-  transition: background-color 0.14s ease, width 0.14s ease, opacity 0.14s ease;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
 }
 
 .details-resizer:hover::before,
@@ -2163,7 +2163,7 @@ body.theme-day .details-header {
   min-height: 30px;
   height: auto;
   padding: 5px 13px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -2175,7 +2175,7 @@ body.theme-day .details-header {
   white-space: nowrap;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .details-tab:hover,
@@ -2254,7 +2254,7 @@ body.theme-day .details-header {
 }
 
 .detail-kv {
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   padding: 8px 11px;
@@ -2279,7 +2279,7 @@ body.theme-day .details-header {
 
 .piece-map-wrap {
   position: relative;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   padding: 10px 12px;
@@ -2322,7 +2322,7 @@ body.theme-day .piece-map-canvas {
   align-items: center;
   gap: 10px;
   padding: 8px 11px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 12px;
@@ -2404,7 +2404,7 @@ body.theme-day .file-progress-track {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--emerald));
-  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
 }
 
 .file-priority-select {
@@ -2450,7 +2450,7 @@ body.theme-day .file-progress-track {
   flex: 1 1 auto;
   height: 100%;
   min-height: 140px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   padding: 10px;
@@ -2464,7 +2464,7 @@ body.theme-day .file-progress-track {
 
 /* Log Viewer */
 .log-viewer {
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.28);
   padding: 10px 12px;
@@ -2508,7 +2508,7 @@ body.theme-day .log-viewer {
   z-index: 250;
   min-width: 220px;
   padding: 6px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   backdrop-filter: blur(14px);
@@ -2581,7 +2581,7 @@ body.theme-day .log-viewer {
   width: 100%;
   max-width: 460px;
   padding: 34px 28px;
-  border-radius: 20px;
+  border-radius: 8px;
   border: 2px dashed var(--accent);
   background: var(--surface-solid);
   text-align: center;
@@ -2595,7 +2595,7 @@ body.theme-day .log-viewer {
 .drop-overlay-icon {
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.20);
   color: var(--accent);
   display: flex;
@@ -2750,7 +2750,7 @@ body.theme-day .log-viewer {
   min-height: 32px;
   height: auto;
   padding: 5px 13px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: var(--bg-2);
   color: var(--muted);
@@ -2762,7 +2762,7 @@ body.theme-day .log-viewer {
   white-space: nowrap;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .settings-tab:hover {
@@ -2850,7 +2850,7 @@ body.theme-day .log-viewer {
 .theme-chip {
   height: 30px;
   padding: 0 9px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
@@ -2861,7 +2861,7 @@ body.theme-day .log-viewer {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .theme-chip.active {
@@ -2914,7 +2914,7 @@ body.theme-day .log-viewer {
   min-height: 32px;
   height: auto;
   padding: 5px 12px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
@@ -2925,7 +2925,7 @@ body.theme-day .log-viewer {
   flex-shrink: 0;
   box-sizing: border-box;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .font-pill:hover {
@@ -2974,7 +2974,7 @@ body.theme-day .log-viewer {
   background: var(--bg-2);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .toggle-label input[type="checkbox"]:hover,
@@ -3016,7 +3016,7 @@ body.theme-day .log-viewer {
   align-items: center;
   gap: 18px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
 }
@@ -3025,7 +3025,7 @@ body.theme-day .log-viewer {
   background: #ffffff;
   color: #000000;
   padding: 14px;
-  border-radius: 14px;
+  border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   display: inline-flex;
   align-items: center;
@@ -3051,7 +3051,7 @@ body.theme-day .log-viewer {
 
 /* MINERVA Live Connection Card */
 .minerva-card {
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background:
     radial-gradient(360px 160px at 90% 10%, rgba(var(--accent-rgb), 0.16), transparent 70%),
@@ -3094,7 +3094,7 @@ body.theme-day .log-viewer {
   border: 1px solid rgba(16, 185, 129, 0.48);
   background: rgba(16, 185, 129, 0.16);
   color: #34d399;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .minerva-status-badge::before {
@@ -3153,7 +3153,7 @@ body.theme-day .minerva-status-badge.error {
   font-family: var(--mono-family);
   font-size: 12px;
   padding: 8px 11px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.22);
   color: var(--text);
@@ -3183,7 +3183,7 @@ body.theme-day .minerva-endpoint {
 .add-preview-list {
   max-height: 210px;
   overflow-y: auto;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   padding: 8px;
@@ -3230,7 +3230,7 @@ body.theme-day .minerva-endpoint {
 /* Empty State */
 .empty-state {
   margin: auto 0;
-  border-radius: 16px;
+  border-radius: 8px;
   border: 1px dashed var(--border-strong);
   background: var(--surface);
   padding: 36px 24px;
@@ -3244,7 +3244,7 @@ body.theme-day .minerva-endpoint {
 .empty-state-icon {
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.16);
   color: var(--accent);
   display: flex;
@@ -3278,7 +3278,7 @@ body.theme-day .minerva-endpoint {
 
 .toast {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   color: var(--text);
@@ -3393,7 +3393,7 @@ body.is-maximized .win-resize-edge {
   cursor: ew-resize;
   position: relative;
   background: transparent;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
+  transition: background 0.16s ease;
   z-index: 12;
 }
 
@@ -3408,7 +3408,7 @@ body.is-maximized .win-resize-edge {
   border-radius: 999px;
   background: rgba(var(--accent-rgb), 0.25);
   opacity: 0;
-  transition: opacity 0.16s ease, height 0.16s ease;
+  transition: opacity 0.16s ease;
 }
 
 .sidebar-resizer:hover,
@@ -3542,7 +3542,7 @@ body.compact-mode .sidebar-resizer {
   width: 100%;
   height: 38px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
@@ -3556,13 +3556,13 @@ body.compact-mode .sidebar-resizer {
   cursor: pointer;
   outline: none;
   text-align: left;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .toolbar .storm-dd-trigger,
 .storm-dd.compact .storm-dd-trigger {
   height: 34px;
-  border-radius: 9px;
+  border-radius: 6px;
   font-size: 12px;
 }
 
@@ -3608,7 +3608,7 @@ body.compact-mode .sidebar-resizer {
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 6px;
   max-height: 260px;
   overflow-y: auto;
@@ -3635,7 +3635,7 @@ body.compact-mode .sidebar-resizer {
   min-height: 34px;
   padding: 6px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   font-family: inherit;
@@ -3689,7 +3689,7 @@ body.compact-mode .sidebar-resizer {
   min-height: 34px;
   padding: 6px 10px;
   border: 1px dashed rgba(var(--accent-rgb), 0.45);
-  border-radius: 8px;
+  border-radius: 6px;
   background: rgba(var(--accent-rgb), 0.12);
   color: var(--accent);
   font-family: inherit;
@@ -3713,7 +3713,7 @@ body.compact-mode .sidebar-resizer {
   align-items: center;
   gap: 6px;
   padding: 6px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   margin-top: 4px;
@@ -3725,14 +3725,14 @@ body.compact-mode .sidebar-resizer {
   height: 30px;
   padding: 0 9px;
   font-size: 12px;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 .storm-dd-inline-form .btn-3d {
   height: 30px;
   padding: 0 10px;
   font-size: 11.5px;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 /* Light Theme & OLED Night Contrast Adjustments for Custom Dropdowns */
@@ -3785,7 +3785,7 @@ body.theme-night .storm-dd-menu {
   justify-content: space-between;
   gap: 8px;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .tag-picker-trigger:hover {
@@ -3918,7 +3918,7 @@ body.theme-night .storm-dd-menu {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .tag-option:hover {
@@ -4015,7 +4015,7 @@ body.theme-day .tag-option.selected {
   height: 32px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .file-filter-row .btn-3d,
@@ -4030,7 +4030,7 @@ body.theme-day .tag-option.selected {
   flex-direction: column;
   gap: 6px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
 }
@@ -4063,7 +4063,7 @@ body.theme-day .disk-space-track {
   height: 100%;
   border-radius: 999px;
   background: var(--emerald);
-  transition: width 0.25s ease, background 0.2s ease;
+  transition: background 0.2s ease;
 }
 
 .disk-space-bar.ok {
@@ -4133,7 +4133,7 @@ body.theme-day .disk-space-bar.danger .disk-space-status { color: #be123c; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .recent-path-chip:hover {
@@ -4170,7 +4170,7 @@ body.theme-day .disk-space-bar.danger .disk-space-status { color: #be123c; }
 }
 
 .delete-source-card {
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid rgba(245, 158, 11, 0.42);
   background: rgba(245, 158, 11, 0.08);
   padding: 10px 12px;
@@ -4249,7 +4249,7 @@ body.theme-day .delete-source-card {
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .home-quick-link:hover {
@@ -4296,7 +4296,7 @@ body.theme-day .delete-source-card {
   align-items: center;
   gap: 4px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   flex-wrap: wrap;
@@ -4306,7 +4306,7 @@ body.theme-day .delete-source-card {
   min-height: 28px;
   height: auto;
   padding: 4px 11px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -4322,7 +4322,7 @@ body.theme-day .delete-source-card {
   white-space: nowrap;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .speed-profile-pill:hover {
@@ -4359,7 +4359,7 @@ body.density-compact .torrent-list {
 body.density-compact .torrent-card {
   padding: 9px 12px;
   gap: 6px;
-  border-radius: 11px;
+  border-radius: 8px;
 }
 
 body.density-compact .torrent-icon {
@@ -4673,7 +4673,7 @@ body.theme-day .add-v2-head {
   width: 2px;
   border-radius: 2px;
   background: var(--border);
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease;
 }
 
 .add-v2-splitter:hover::after,
@@ -4769,7 +4769,7 @@ body.theme-day .add-v2-head {
 
 .add-path-preview-card {
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   display: flex;
@@ -4829,7 +4829,7 @@ body.theme-day .add-recheck-hint.emerald {
   flex-direction: column;
   gap: 6px;
   padding: 10px 11px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   font-size: 11.5px;
@@ -4891,7 +4891,7 @@ body.theme-day .add-recheck-hint.emerald {
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   flex-shrink: 0;
@@ -4909,7 +4909,7 @@ body.theme-day .add-recheck-hint.emerald {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .add-source-tab:hover {
@@ -4973,7 +4973,7 @@ body.theme-day .add-recheck-hint.emerald {
   height: 30px;
   padding: 0 26px 0 10px;
   font-size: 12px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .add-selected-pill {
@@ -5008,7 +5008,7 @@ body.theme-day .add-selected-pill {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.34);
   background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.10), rgba(56, 189, 248, 0.04));
   backdrop-filter: blur(10px);
@@ -5110,7 +5110,7 @@ body.theme-day .rom-savings-badge {
   flex-shrink: 0;
   box-sizing: border-box;
   cursor: pointer;
-  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .region-chip:hover {
@@ -5146,7 +5146,7 @@ body.theme-day .rom-savings-badge {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-2);
   flex-shrink: 0;
@@ -5191,7 +5191,7 @@ body.theme-day .rom-savings-badge {
   min-height: 160px;
   display: flex;
   flex-direction: column;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   overflow: hidden;
@@ -5342,7 +5342,7 @@ body.theme-day .vfile-row.unchecked {
   cursor: pointer;
   flex-shrink: 0;
   opacity: 0.72;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .vfile-row:hover .vfile-rename-btn,
@@ -5403,7 +5403,7 @@ body.theme-day .vfile-row.unchecked {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
 }
 
 .vfile-prio-btn:hover {
@@ -5603,7 +5603,7 @@ body.theme-day .meta-status-pill.loading {
   width: 100%;
   margin-top: 2px;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
@@ -5614,7 +5614,7 @@ body.theme-day .meta-status-pill.loading {
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
-  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
 .sidebar-footer .minerva-footer-pill:hover,
@@ -5764,7 +5764,7 @@ body .mini-chip {
 
 .stat-card,
 .kpi-card {
-  transition: border-color 0.28s ease, box-shadow 0.28s ease, transform 0.2s ease;
+  transition: border-color 0.28s ease, transform 0.2s ease;
 }
 
 .kpi-card.is-transferring,
@@ -5856,7 +5856,7 @@ body.theme-day .title-stat-ul {
   pointer-events: none;
   z-index: 20;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.35;
@@ -6088,7 +6088,7 @@ body.theme-day .detail-graph-stats .stat-ul strong { color: #047857; }
   flex-shrink: 0;
   box-sizing: border-box;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
 .log-filter-btn:hover {
@@ -6161,7 +6161,7 @@ body.theme-day .tracker-status-pill.error { color: #be123c; }
 /* Settings -> STORM MINERVA Diagnostics Box */
 .minerva-error-box {
   padding: 10px 13px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.22);
   color: var(--text);
@@ -6296,7 +6296,7 @@ body.theme-day .minerva-error-box.is-err {
   flex-shrink: 0;
   box-sizing: border-box;
   font-variant-numeric: tabular-nums;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .runtime-pill.is-game {
@@ -6408,7 +6408,7 @@ body.theme-day .runtime-pill.is-schedule.is-turbo {
 .sidebar-footer .disk-io-stat {
   width: 100%;
   justify-content: space-between;
-  border-radius: 9px;
+  border-radius: 8px;
   padding: 5px 10px;
 }
 
@@ -6496,7 +6496,7 @@ body.theme-day .state-badge.state-forced {
   align-items: center;
   gap: 4px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   flex-shrink: 0;
@@ -6509,7 +6509,7 @@ body.theme-day .state-badge.state-forced {
   gap: 5px;
   min-height: 26px;
   padding: 4px 10px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -6547,7 +6547,7 @@ body.theme-day .files-view-toggle button.is-active {
   align-items: center;
   gap: 10px;
   padding: 7px 11px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 12px;
@@ -6565,7 +6565,7 @@ body.theme-day .files-view-toggle button.is-active {
   align-items: center;
   gap: 10px;
   padding: 8px 11px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.30);
   background: rgba(var(--accent-rgb), 0.08);
   font-size: 12.2px;
@@ -6663,7 +6663,7 @@ body.theme-day .tree-folder-icon {
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -6718,7 +6718,7 @@ body.theme-day .tree-folder-icon {
   width: 26px;
   height: 26px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
@@ -6751,7 +6751,7 @@ body.theme-day .tracker-row-actions button.is-danger:hover {
   flex-wrap: wrap;
   padding: 10px 12px;
   margin-top: 10px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -6762,7 +6762,7 @@ body.theme-day .tracker-row-actions button.is-danger:hover {
   gap: 8px;
   margin-top: 14px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -6773,7 +6773,7 @@ body.theme-day .tracker-row-actions button.is-danger:hover {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   font-size: 12px;
@@ -6875,7 +6875,7 @@ body.theme-day .web-seed-status.checking {
   flex-shrink: 0;
   box-sizing: border-box;
   cursor: pointer;
-  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .schedule-brush-btn::before {
@@ -6946,7 +6946,7 @@ body.theme-day .web-seed-status.checking {
   width: 100%;
   overflow-x: auto;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   user-select: none;
@@ -6992,7 +6992,7 @@ body.theme-day .web-seed-status.checking {
   cursor: crosshair;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .sched-cell:hover {
@@ -7082,7 +7082,7 @@ body.theme-day .sched-cell.m-3 {
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.36);
   background: var(--surface-2);
   font-size: 12px;
@@ -7106,7 +7106,7 @@ body.theme-day .creator-progress-bar {
   width: 0%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--cyan), var(--emerald));
-  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
 /* 7. RSS Feeds & Auto-Download Modal (.rss-modal) */
@@ -7150,11 +7150,11 @@ body.theme-day .creator-progress-bar {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .rss-feed-card:hover {
@@ -7184,7 +7184,7 @@ body.theme-day .creator-progress-bar {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   transition: background-color 0.15s ease, border-color 0.15s ease;
@@ -7200,7 +7200,7 @@ body.theme-day .creator-progress-bar {
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   transition: border-color 0.15s ease, background-color 0.15s ease;
@@ -7239,7 +7239,7 @@ body.theme-day .rss-badge-dl {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.35);
   background: var(--bg-2);
 }
@@ -7271,7 +7271,7 @@ body.theme-day .rss-badge-dl {
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
@@ -7282,7 +7282,7 @@ body.theme-day .rss-badge-dl {
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -7291,7 +7291,7 @@ body.theme-day .rss-badge-dl {
   display: block;
   width: 100%;
   height: 220px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.18);
 }
 
@@ -7310,7 +7310,7 @@ body.theme-day #statsDailyChart {
   flex-direction: column;
   gap: 6px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 12px;
@@ -7358,7 +7358,7 @@ body.theme-day .stats-cat-bar-track {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--cyan));
-  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
 /* 9. Customizable Table Columns & Drag Resizer */
@@ -7380,7 +7380,7 @@ body.theme-day .stats-cat-bar-track {
   flex-direction: column;
   gap: 4px;
   padding: 10px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
@@ -7494,7 +7494,7 @@ body.theme-day .col-picker-popover {
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -7560,7 +7560,7 @@ body.theme-day .port-diag-badge.offline { color: #475569; }
   justify-content: space-between;
   gap: 10px;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 12.5px;
@@ -7697,7 +7697,7 @@ body.theme-warhammer .torrent-table tbody td {
   min-width: 140px;
   height: 26px;
   padding: 2px 8px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--accent);
   background: var(--surface-solid);
   color: var(--text);
@@ -7754,7 +7754,7 @@ body.theme-warhammer .torrent-table tbody td {
   flex-direction: column;
   gap: 3px;
   padding: 7px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(var(--accent-rgb), 0.14);
@@ -7814,7 +7814,7 @@ body.theme-day .inline-cat-popover {
 #btnToggleSidebar {
   width: 30px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -7887,7 +7887,7 @@ body.sidebar-collapsed .main-area {
   overflow-y: auto;
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: 8px;
   box-shadow: 0 22px 52px rgba(0, 0, 0, 0.54), 0 0 0 1px rgba(var(--accent-rgb), 0.14);
   backdrop-filter: none;
 }
@@ -7987,7 +7987,7 @@ body.theme-day .col-picker-popover.is-fixed-portal {
 #btnToggleChart {
   height: 30px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--muted);
@@ -8003,7 +8003,7 @@ body.theme-day .col-picker-popover.is-fixed-portal {
   flex-shrink: 0;
   box-shadow: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 #btnToggleGraph svg,
@@ -8058,7 +8058,7 @@ body.theme-day #btnToggleChart.active {
   gap: 6px;
   min-height: 27px;
   padding: 3px 9px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -8069,7 +8069,7 @@ body.theme-day #btnToggleChart.active {
   cursor: pointer;
   user-select: none;
   box-sizing: border-box;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .one-g-one-r-opt:hover {
@@ -8124,7 +8124,7 @@ body.theme-day .one-g-one-r-opt:has(input[type="checkbox"]:checked) {
   flex-shrink: 0;
   box-sizing: border-box;
   cursor: pointer;
-  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .one-gar-region-chip:hover {
@@ -8165,7 +8165,7 @@ body.theme-day .one-gar-region-chip.active {
   justify-content: center;
   min-height: 30px;
   padding: 0 12px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
@@ -8207,7 +8207,7 @@ body.theme-day .stats-period-btn.active {
   flex-direction: column;
   gap: 3px;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   min-width: 0;
@@ -8233,7 +8233,7 @@ body.theme-day .stats-status-bar {
 .stats-status-bar > div {
   height: 100%;
   min-width: 0;
-  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
 .stats-status-legend {
@@ -8273,7 +8273,7 @@ body.theme-day .stats-status-bar {
   justify-content: flex-start;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 12px;
@@ -8325,11 +8325,11 @@ body.theme-day .stats-status-bar {
   justify-content: space-between;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   min-width: 0;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .rss-rec-card:hover {
@@ -8386,7 +8386,7 @@ body.theme-day .rss-rec-card {
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 8px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
@@ -8637,7 +8637,7 @@ body.compact-mode .main-scroll {
 body.compact-mode .toolbar {
   padding: 5px 7px;
   gap: 4px;
-  border-radius: 10px;
+  border-radius: 8px;
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
@@ -8707,7 +8707,7 @@ body.compact-mode .search-input {
   height: 28px;
   padding: 0 24px 0 28px;
   font-size: 11.5px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 body.compact-mode .search-box svg {
@@ -8730,7 +8730,7 @@ body.compact-mode .stats-grid > .stat-card:nth-child(4) {
 body.compact-mode .stat-card {
   padding: 7px 9px;
   gap: 7px;
-  border-radius: 10px;
+  border-radius: 8px;
   min-width: 0;
 }
 
@@ -8771,7 +8771,7 @@ body.compact-mode .torrent-list {
 body.compact-mode .torrent-card {
   padding: 8px 10px;
   gap: 5px;
-  border-radius: 10px;
+  border-radius: 8px;
   min-width: 0;
 }
 
@@ -8827,7 +8827,7 @@ body.compact-mode .torrent-meta-val {
 body.compact-mode .torrent-table-wrap {
   max-width: 100%;
   overflow-x: auto;
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 body.compact-mode .details-drawer.collapsed {
@@ -8842,7 +8842,7 @@ body.compact-mode .details-drawer.collapsed {
   min-height: 76px;
   max-height: 160px;
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
@@ -8853,7 +8853,7 @@ body.compact-mode .details-drawer.collapsed {
   outline: none;
   user-select: text;
   box-sizing: border-box;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .add-magnet-textarea:focus {
@@ -8912,7 +8912,7 @@ body.compact-mode .compact-ribbon > div {
   flex-direction: column;
   gap: 2px;
   padding: 7px 9px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   min-width: 0;
@@ -9005,7 +9005,7 @@ body.compact-mode #settingsModal .modal-card.modal-xl {
   color: var(--text);
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .vfile-root.is-drop-target,
@@ -9108,7 +9108,7 @@ body.theme-day .vfile-add-folder-btn:hover {
   box-sizing: border-box;
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.12s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+  transition: background-color 0.12s ease, opacity 0.14s ease;
 }
 
 body.theme-day .vfile-folder-row {
@@ -9414,7 +9414,7 @@ body.theme-day .add-drag-ghost {
   gap: 10px;
   min-height: 28px;
   padding: 4px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.45);
   background: rgba(var(--accent-rgb), 0.14);
   color: var(--text);
@@ -9471,7 +9471,7 @@ body.theme-day .add-multi-sel-bar button:hover {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--accent-rgb), 0.30);
   background: var(--surface-2);
   box-sizing: border-box;
@@ -9569,7 +9569,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   align-items: center;
   gap: 6px;
   padding: 4px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   align-self: flex-start;
@@ -9579,7 +9579,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
 .snapshot-tab {
   height: 32px;
   padding: 0 14px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -9589,7 +9589,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   line-height: 1.15;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .snapshot-tab:hover {
@@ -9617,7 +9617,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
@@ -9642,7 +9642,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   max-height: 180px;
   overflow-y: auto;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
 }
@@ -9653,7 +9653,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
 }
@@ -9689,14 +9689,14 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   min-width: 0;
   height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
   font-family: var(--mono-family);
   font-size: 12px;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .snapshot-remap-input:focus {
@@ -9713,7 +9713,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   max-height: 300px;
   overflow-y: auto;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
 }
@@ -9724,7 +9724,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   transition: background-color 0.14s ease, border-color 0.14s ease;
@@ -9822,7 +9822,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   flex-wrap: wrap;
   gap: 10px 14px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -9834,7 +9834,7 @@ body.theme-cyberpunk .vfile-folder-del-btn {
   flex-wrap: wrap;
   gap: 8px 12px;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
@@ -9947,7 +9947,7 @@ input[type="range"]::-webkit-slider-thumb {
   border: 2.5px solid var(--accent);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(var(--accent-rgb), 0.22);
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease;
 }
 
 input[type="range"]::-webkit-slider-thumb:hover {
@@ -9975,7 +9975,7 @@ body.theme-day input[type="range"]::-webkit-slider-thumb {
   width: 30px;
   height: 30px;
   min-width: 30px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -10222,7 +10222,7 @@ html[dir="rtl"] input[type="range"] {
 .storm-upd-icon-box {
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: 8px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -10284,7 +10284,7 @@ html[dir="rtl"] input[type="range"] {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
@@ -10376,7 +10376,7 @@ html[dir="rtl"] .storm-upd-ver-col.right {
 .upd-md {
   background: var(--bg-2);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 8px;
   padding: 13px 16px;
   min-height: 96px;
   max-height: 225px;
@@ -10448,7 +10448,7 @@ html[dir="rtl"] .upd-md li::before {
 
 .storm-upd-mirror {
   height: 36px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--muted);
@@ -10472,7 +10472,7 @@ html[dir="rtl"] .upd-md li::before {
 
 .storm-upd-prog {
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--bg-2);
   border: 1px solid var(--border-strong);
 }
@@ -10489,7 +10489,7 @@ html[dir="rtl"] .upd-md li::before {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), #38bdf8);
-  transition: width 0.2s ease;
+  transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
 .storm-upd-cta {
@@ -10523,7 +10523,7 @@ html[dir="rtl"] .upd-md li::before {
   font-size: 12px;
   font-weight: 700;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -10575,7 +10575,7 @@ html[dir="rtl"] .upd-md li::before {
 
 .guide-tab {
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -10583,7 +10583,7 @@ html[dir="rtl"] .upd-md li::before {
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: transform 0.16s ease, opacity 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .guide-tab:hover {
@@ -10614,7 +10614,7 @@ html[dir="rtl"] .upd-md li::before {
   position: relative;
   width: 100%;
   min-height: 260px;
-  border-radius: 14px;
+  border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   background: var(--bg-2);
@@ -10661,7 +10661,7 @@ html[dir="rtl"] .upd-md li::before {
   border-radius: 8px;
   background: rgba(var(--accent-rgb), 0.10);
   pointer-events: none;
-  transition: opacity 0.15s ease, box-shadow 0.15s ease;
+  transition: opacity 0.15s ease;
   opacity: 0.45;
 }
 
@@ -10687,7 +10687,7 @@ html[dir="rtl"] .upd-md li::before {
   cursor: pointer;
   z-index: 4;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(var(--accent-rgb), 0.35);
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.14s ease;
 }
 
 .guide-pin:hover,
@@ -10708,11 +10708,11 @@ html[dir="rtl"] .upd-md li::before {
   align-items: flex-start;
   gap: 10px;
   padding: 11px 12px;
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: transform 0.16s ease, opacity 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .guide-step-card:hover,
@@ -10846,7 +10846,7 @@ html[dir="rtl"] .guide-card-num {
 
 /* Section Cards */
 .settings-section-card {
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   padding: 11px 14px;
@@ -10921,7 +10921,7 @@ html[dir="rtl"] .guide-card-num {
   --prev-accent-rgb: 139, 92, 246;
   --prev-accent-fg: #ffffff;
   --prev-font: var(--font-family);
-  border-radius: 11px;
+  border-radius: 8px;
   border: 1px solid var(--prev-border);
   background:
     radial-gradient(240px 120px at 14% -10%, rgba(var(--prev-accent-rgb), 0.24), transparent 65%),
@@ -11047,7 +11047,7 @@ html[dir="rtl"] .guide-card-num {
 }
 
 .ap-main {
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--prev-border);
   background: var(--prev-surface);
   padding: 9px 11px;
@@ -11214,7 +11214,7 @@ html[dir="rtl"] .guide-card-num {
   border: 1.5px solid var(--border-strong);
   background: var(--bg-2);
   flex-shrink: 0;
-  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 
 .storm-dd-item.active .ss-mark,
@@ -11234,7 +11234,7 @@ html[dir="rtl"] .guide-card-num {
 .about-icon {
   width: 64px;
   height: 64px;
-  border-radius: 14px;
+  border-radius: 8px;
   flex-shrink: 0;
   object-fit: cover;
   box-shadow: 0 10px 28px rgba(var(--accent-rgb), 0.28);
@@ -11287,7 +11287,7 @@ html[dir="rtl"] .guide-card-num {
 .about-icon {
   width: 64px;
   height: 64px;
-  border-radius: 14px;
+  border-radius: 8px;
   flex-shrink: 0;
 }
 
@@ -11310,7 +11310,7 @@ html[dir="rtl"] .guide-card-num {
   gap: 2px;
   min-width: 0;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
@@ -11334,7 +11334,7 @@ html[dir="rtl"] .guide-card-num {
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 12px;
@@ -11448,7 +11448,7 @@ html[dir="rtl"] .guide-card-num {
 }
 
 /* ============================================================================
-   STORM MONOLITH - Approved Canonical Ecosystem Layer (Team 48)
+   STORM PRISM - Approved Canonical Ecosystem Layer (Team 48)
    HYPER COMPACT PRO density + VELVET NEUMORPH highlights + Thin 1px Bevels
    + Bold Field/Column Labels + Harmonized #ffffff Buttons + 3-Line Icon Grid
    ============================================================================ */
@@ -11614,7 +11614,7 @@ body.theme-day .appearance-preview-card .ap-eyebrow {
     -2px -2px 5px var(--s-hi),
     2.5px 2.5px 7px var(--s-shadow-soft),
     inset 0 1px 0 var(--s-hi-strong);
-  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1)
               box-shadow 0.14s ease,
               border-color 0.14s ease,
               background 0.14s ease;
@@ -11624,7 +11624,7 @@ body.theme-day .appearance-preview-card .ap-eyebrow {
   height: 30px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 .hv-btn:hover,
@@ -11895,7 +11895,7 @@ input[type="checkbox"]:not(.hv-switch-input):not(.storm-switch),
   cursor: pointer;
   vertical-align: middle;
   flex-shrink: 0;
-  transition: background-color 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
+  transition: background-color 0.13s ease, border-color 0.13s ease;
 }
 
 .hv-check:hover,
@@ -11963,7 +11963,7 @@ input[type="checkbox"].storm-switch {
   vertical-align: middle;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .hv-switch::after,
@@ -11972,10 +11972,12 @@ input[type="checkbox"].hv-switch-input::after,
 input[type="checkbox"].storm-switch::after {
   content: "";
   position: absolute;
-  top: 2px;
+  top: 50%;
   left: 2px;
   width: 13px;
   height: 13px;
+  box-sizing: border-box;
+  transform: translateY(-50%);
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.45);
@@ -11996,7 +11998,7 @@ input[type="checkbox"].storm-switch:checked {
 .storm-switch:checked::after,
 input[type="checkbox"].hv-switch-input:checked::after,
 input[type="checkbox"].storm-switch:checked::after {
-  transform: translateX(15px);
+  transform: translate(15px, -50%);
 }
 
 body.theme-day .hv-switch:not(.on),
@@ -12026,7 +12028,7 @@ input[type="radio"] {
   cursor: pointer;
   vertical-align: middle;
   flex-shrink: 0;
-  transition: all 0.13s ease;
+  transition: transform 0.16s ease, opacity 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .hv-radio::after,
@@ -12081,7 +12083,7 @@ select:not(.hv-raw),
   border-left-color: var(--f-left);
   border-right-color: var(--f-right);
   border-bottom-color: var(--f-bot);
-  border-radius: 7px;
+  border-radius: 6px;
   box-shadow:
     inset 0 1px 0 var(--f-in-top),
     inset 0 -1px 0 var(--f-in-bot),
@@ -12100,7 +12102,7 @@ select:not(.hv-raw) option,
 .storm-dd-trigger {
   height: 30px;
   min-height: 30px;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 .tree-folder-prio {
@@ -12126,7 +12128,7 @@ select:not(.hv-raw) option,
   border-left-color: var(--f-right);
   border-right-color: var(--f-left);
   border-bottom-color: var(--f-top);
-  border-radius: 7px;
+  border-radius: 6px;
   box-shadow:
     inset 2.5px 2.5px 6px var(--s-shadow-soft),
     inset -1.5px -1.5px 4px var(--s-hi),
@@ -12325,7 +12327,7 @@ table:not(.hv-plain) td:last-child,
 
 
 /* =========================================================================
-   STORM MONOLITH (4.0.0) MASTER LAYER (Laws 70-79 / DEF-001..DEF-029)
+   STORM PRISM (5.0.0) MASTER LAYER (Laws 70-79 / DEF-001..DEF-029)
    ========================================================================= */
 .app-shell {
   background: var(--t-pattern, none), linear-gradient(165deg, var(--bg), var(--bg-2)) !important;
@@ -12534,7 +12536,7 @@ body.theme-city .titlebar {
 .rss-rule-editor,
 .stats-kpi-box,
 .stats-chart-wrap {
-  border-radius: 8px !important;
+  border-radius: 6px !important;
 }
 
 /* Zero-clip selection & focus outline buffer (>= 4px, DEF-010) */
@@ -12775,26 +12777,14 @@ body[data-icon-only="1"] .hyp-horiz-nav .nav-pill {
 /* =========================================================================
    5 ICON PACKS + 4 LAYOUT VIEWS + REDUCED MOTION
    ========================================================================= */
-body[data-icon-pack="minimal"] .storm-ico,
-body[data-icon-pack="minimal"] .storm-ico * {
-  fill: none !important;
-  filter: none !important;
-}
-body[data-icon-pack="minimal"] .storm-ico {
-  stroke-width: 1.75 !important;
-}
-body[data-icon-pack="studio_3d"] .storm-ico {
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.24));
-}
-body[data-icon-pack="neon_prism"] .storm-ico {
-  filter: saturate(1.45) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55));
-}
-body[data-icon-pack="jewel_craft"] .storm-ico {
-  filter: saturate(1.3) contrast(1.12);
-}
-body[data-icon-pack="aurora_glass"] .storm-ico {
-  filter: brightness(1.08) drop-shadow(0 2px 4px rgba(56, 189, 248, 0.28));
-}
+body[data-icon-pack="prism_crystal_3d"] .storm-ico { filter: drop-shadow(0 1px 1.5px rgba(56, 189, 248, 0.28)); }
+body[data-icon-pack="isometric_diorama_3d"] .storm-ico { filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.32)); }
+body[data-icon-pack="candy_lacquer_studio"] .storm-ico { filter: saturate(1.22) contrast(1.06); }
+body[data-icon-pack="stained_glass_facets"] .storm-ico { filter: contrast(1.12) saturate(1.18); }
+body[data-icon-pack="cyber_hologram_tube"] .storm-ico { filter: saturate(1.38) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.50)); }
+body[data-icon-pack="tactile_clay_soft3d"] .storm-ico { filter: brightness(1.04) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.22)); }
+body[data-icon-pack="horology_microgear"] .storm-ico { filter: contrast(1.10) drop-shadow(0 1px 1.5px rgba(251, 191, 36, 0.26)); }
+body[data-icon-pack="obsidian_plasma_core"] .storm-ico { filter: contrast(1.14) saturate(1.25) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.42)); }
 
 body[data-layout-view="compact"] .main-scroll {
   padding: 10px 12px 12px;
@@ -13093,7 +13083,7 @@ body.reduced-motion .virtual-spacer-inner,
 }
 
 /* =========================================================================
-   STORM MONOLITH (4.0.0, Law 79 / G-STORM-MONOLITH / DEF-029)
+   STORM PRISM (5.0.0, Law 79 / G-STORM-PRISM / DEF-029)
    Frosted Obsidian & Crystal Porcelain Glass | 22x22 px Optical Dot-Field
    Machined Hardware Controls | 12-Seg LED Meter | Sunken Bezel Segments
    Fluid @container Queries | Zero Native White Sliders or Checkboxes
@@ -13382,7 +13372,7 @@ body.theme-city .titlebar {
   border: 1px solid var(--st-line-hi);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.12) 100%), var(--st-control-bg);
   box-shadow: inset 0 1px 0 var(--st-rim-top), 0 4px 12px -8px rgba(0, 0, 0, 0.72);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color 0.14s ease;
 }
 .st-slider-card:hover,
 .st-slider-card:focus-within {
@@ -13467,7 +13457,7 @@ input[type="range"]::-webkit-slider-thumb {
     linear-gradient(90deg, transparent 41%, #ffffff 42%, #ffffff 58%, transparent 59%),
     linear-gradient(180deg, #3b465c 0%, #1d2433 55%, #111622 100%) !important;
   box-shadow: 0 0 12px -1px rgba(var(--accent-rgb), 0.82), 0 2px 6px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
-  transition: transform 0.1s ease, box-shadow 0.12s ease;
+  transition: transform 0.1s ease;
 }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.st-range, input[type="range"])::-webkit-slider-thumb {
   background:
@@ -13615,7 +13605,7 @@ html[dir="rtl"] input[type="checkbox"].storm-switch:checked::after {
   transform: translate(-20px, -50%) !important;
 }
 
-/* Isolated Toggle Card (DEF-012 + MONOLITH sheen) */
+/* Isolated Toggle Card (DEF-012 + PRISM sheen) */
 .st-toggle-card,
 .hyp-switch-card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.10) 100%), var(--st-control-bg);
@@ -13651,7 +13641,7 @@ html[dir="rtl"] input[type="checkbox"].storm-switch:checked::after {
   height: 11px;
   border-radius: 2px;
   background: rgba(148, 163, 184, 0.22);
-  transition: background 0.12s ease, box-shadow 0.12s ease;
+  transition: background 0.12s ease;
 }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .st-meter {
   background: rgba(255, 255, 255, 0.86);
@@ -13682,7 +13672,7 @@ body[data-layout-view="cybergrid"] :is(.btn-3d, .nav-pill, .stat-card, .speed-ch
 }
 
 
-/* STORM MONOLITH - Proportional 90% Modals, Frosted Backdrop & Centered Table (3.1.1) */
+/* STORM PRISM - Proportional 90% Modals, Frosted Backdrop & Centered Table (3.1.1) */
 /* 1. Lush Frosted Blurred Backdrop Behind Every Opening Window (dark + 4 light themes) */
 .modal-backdrop,
 .modal-overlay {
@@ -13822,7 +13812,7 @@ body.compact-mode #settingsModal .modal-card.modal-xl:not(.is-custom-sized),
   margin: 0 2px;
 }
 
-/* STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+/* STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
    & DEF-033 Button-to-Block Clearance */
 .storm-action-bar,
 .about-head-actions,
@@ -13976,4 +13966,70 @@ html[dir="rtl"] .storm-ctx-item {
 }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-sep {
   background: rgba(15, 23, 42, 0.14);
+}
+
+/* Mobile 390px/430px polish: zero clipped title/tabs/version pill */
+@media (max-width: 520px) {
+  .titlebar {
+    gap: 4px;
+    padding: 0 4px 0 6px;
+  }
+  .titlebar-left {
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+  .titlebar-drag {
+    display: none;
+  }
+  .titlebar-left .title-text,
+  .titlebar-left .live-pill,
+  .titlebar-left #btnToggleSidebar {
+    display: none !important;
+  }
+  .titlebar-left .prism-badge-pair {
+    flex-shrink: 0;
+  }
+  .titlebar-left .title-icon {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .titlebar-actions {
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+  .titlebar-actions .tb-search-btn,
+  .titlebar-actions #btnTitleAltSpeed,
+  .titlebar-actions #btnToggleMiniWidget,
+  .titlebar-actions #btnOpenGuide,
+  .titlebar-actions #btnCompact {
+    display: none !important;
+  }
+  .titlebar-actions .tb-icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+  .win-btn {
+    width: 28px;
+    height: 24px;
+  }
+  .detail-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .detail-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .detail-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .speed-card-head,
+  .speed-card-controls,
+  .speed-legend {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }

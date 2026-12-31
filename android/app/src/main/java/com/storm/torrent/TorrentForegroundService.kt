@@ -10,13 +10,18 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
 
 class TorrentForegroundService : Service() {
 
     companion object {
+        private const val TAG = "StormTorrent"
         private const val CHANNEL_ID = "storm_torrent_transfers"
         private const val CHANNEL_NAME = "STORM TORRENT"
         private const val NOTIF_ID = 3001
+        private const val WAKE_LOCK_TAG = "storm_torrent:transfer_wakelock"
+        private const val WAKE_LOCK_MAX_MS = 4L * 60L * 60L * 1000L
         const val ACTION_START = "com.storm.torrent.action.FG_START"
         const val ACTION_UPDATE = "com.storm.torrent.action.FG_UPDATE"
         const val ACTION_STOP = "com.storm.torrent.action.FG_STOP"
@@ -26,6 +31,8 @@ class TorrentForegroundService : Service() {
             if (!active) {
                 runCatching {
                     context.stopService(Intent(context, TorrentForegroundService::class.java))
+                }.onFailure { e ->
+                    Log.d(TAG, "stopService failed: ${e.message}")
                 }
                 return
             }
@@ -39,9 +46,26 @@ class TorrentForegroundService : Service() {
                 } else {
                     context.startService(intent)
                 }
+            }.onFailure { e ->
+                Log.w(TAG, "startForegroundService failed: ${e.message}")
+            }
+        }
+
+        fun updateSummary(context: Context, summaryText: String) {
+            val intent = Intent(context, TorrentForegroundService::class.java).apply {
+                action = ACTION_UPDATE
+                putExtra(EXTRA_TEXT, summaryText)
+            }
+            runCatching {
+                context.startService(intent)
+            }.onFailure { e ->
+                Log.d(TAG, "ACTION_UPDATE startService failed: ${e.message}")
             }
         }
     }
+
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var isForegroundStarted: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +74,7 @@ class TorrentForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            releaseWakeLock()
             stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
@@ -60,15 +85,27 @@ class TorrentForegroundService : Service() {
             ?.takeIf { it.isNotEmpty() }
             ?: "Background torrent transfers active"
         val notification = buildNotification(summary)
+        acquireWakeLockBounded()
+        if (intent?.action == ACTION_UPDATE && isForegroundStarted) {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (nm != null) {
+                runCatching { nm.notify(NOTIF_ID, notification) }
+                    .onFailure { e -> Log.d(TAG, "notify update failed: ${e.message}") }
+            }
+            return START_STICKY
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIF_ID, notification)
         }
+        isForegroundStarted = true
         return START_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        releaseWakeLock()
         stopForegroundCompat()
         stopSelf(startId)
     }
@@ -76,11 +113,38 @@ class TorrentForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        releaseWakeLock()
         stopForegroundCompat()
         super.onDestroy()
     }
 
+    private fun acquireWakeLockBounded() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                    setReferenceCounted(false)
+                }
+            }
+            wakeLock?.acquire(WAKE_LOCK_MAX_MS)
+        }.onFailure { e ->
+            Log.w(TAG, "wakeLock acquire failed: ${e.message}")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }.onFailure { e ->
+            Log.d(TAG, "wakeLock release failed: ${e.message}")
+        }
+        wakeLock = null
+    }
+
     private fun stopForegroundCompat() {
+        isForegroundStarted = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

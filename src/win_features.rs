@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -177,6 +177,17 @@ pub struct FloatingWidgetHandle {
     hwnd: isize,
     visible: Arc<AtomicBool>,
     shared: Arc<Mutex<WidgetSharedState>>,
+    closed: AtomicBool,
+    done_rx: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    join_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+struct WidgetExitSignal(std::sync::mpsc::SyncSender<()>);
+
+impl Drop for WidgetExitSignal {
+    fn drop(&mut self) {
+        let _ = self.0.try_send(());
+    }
 }
 
 struct WidgetThreadCtx {
@@ -855,10 +866,12 @@ impl FloatingWidgetHandle {
         let shared_clone = Arc::clone(&shared);
         let visible_clone = Arc::clone(&visible);
         let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
+        let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
 
         let spawn_res = std::thread::Builder::new()
             .name("storm-torrent-widget".to_string())
             .spawn(move || unsafe {
+                let _exit_signal = WidgetExitSignal(done_tx);
                 let hinstance = GetModuleHandleW(ptr::null());
                 let class_name = to_wide("STORM_TORRENT_FLOATING_WIDGET");
 
@@ -1007,15 +1020,21 @@ impl FloatingWidgetHandle {
                 let _ = Box::from_raw(ctx_ptr);
             });
 
-        if let Err(err) = spawn_res {
-            append_widget_diag_log("spawn_thread", &format!("failed err={err}"));
-            visible.store(false, Ordering::Relaxed);
-            return Self {
-                hwnd: 0,
-                visible,
-                shared,
-            };
-        }
+        let join_handle = match spawn_res {
+            Ok(jh) => jh,
+            Err(err) => {
+                append_widget_diag_log("spawn_thread", &format!("failed err={err}"));
+                visible.store(false, Ordering::Relaxed);
+                return Self {
+                    hwnd: 0,
+                    visible,
+                    shared,
+                    closed: AtomicBool::new(true),
+                    done_rx: Mutex::new(None),
+                    join_handle: Mutex::new(None),
+                };
+            }
+        };
 
         let hwnd = rx.recv().unwrap_or(0);
         if hwnd == 0 {
@@ -1026,6 +1045,9 @@ impl FloatingWidgetHandle {
             hwnd,
             visible,
             shared,
+            closed: AtomicBool::new(false),
+            done_rx: Mutex::new(Some(done_rx)),
+            join_handle: Mutex::new(Some(join_handle)),
         }
     }
 
@@ -1080,9 +1102,34 @@ impl FloatingWidgetHandle {
 
     pub fn close(&self) {
         self.visible.store(false, Ordering::SeqCst);
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
         if self.hwnd != 0 {
             unsafe {
                 PostMessageW(self.hwnd as HWND, WM_WIDGET_CLOSE, 0, 0);
+            }
+        }
+        let is_self_thread = self
+            .join_handle
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|h| h.thread().id() == std::thread::current().id()))
+            .unwrap_or(false);
+        if is_self_thread {
+            return;
+        }
+        let rx_opt = self.done_rx.lock().ok().and_then(|mut g| g.take());
+        let exited_in_time = match rx_opt {
+            Some(rx) => match rx.recv_timeout(std::time::Duration::from_millis(500)) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => true,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            },
+            None => false,
+        };
+        if exited_in_time {
+            if let Some(jh) = self.join_handle.lock().ok().and_then(|mut g| g.take()) {
+                let _ = jh.join();
             }
         }
     }
@@ -2691,6 +2738,59 @@ pub fn build_toast_xml(
     )
 }
 
+const TOAST_QUEUE_CAPACITY: usize = 8;
+
+fn run_windows_toast_ps(xml_b64: &str) {
+    let ps_script = format!(
+        "$ErrorActionPreference='SilentlyContinue';\
+[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null;\
+[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]|Out-Null;\
+$x=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{xml_b64}'));\
+$d=New-Object Windows.Data.Xml.Dom.XmlDocument;\
+$d.LoadXml($x);\
+$t=[Windows.UI.Notifications.ToastNotification]::new($d);\
+$a=if(Test-Path 'HKCU:\\Software\\Classes\\AppUserModelId\\STORM.TORRENT'){{'STORM.TORRENT'}}else{{'{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'}};\
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($a).Show($t)"
+    );
+
+    if let Err(err) = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &ps_script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW_BELOW_NORMAL)
+        .output()
+    {
+        append_widget_diag_log("toast_ps_exec", &format!("failed err={err}"));
+    }
+}
+
+fn toast_sender() -> Option<&'static std::sync::mpsc::SyncSender<String>> {
+    static TOAST_TX: OnceLock<Option<std::sync::mpsc::SyncSender<String>>> = OnceLock::new();
+    TOAST_TX
+        .get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<String>(TOAST_QUEUE_CAPACITY);
+            match std::thread::Builder::new()
+                .name("storm-win-toast-worker".to_string())
+                .spawn(move || {
+                    while let Ok(xml_b64) = rx.recv() {
+                        run_windows_toast_ps(&xml_b64);
+                    }
+                }) {
+                Ok(_) => Some(tx),
+                Err(err) => {
+                    append_widget_diag_log("toast_worker_spawn", &format!("failed err={err}"));
+                    None
+                }
+            }
+        })
+        .as_ref()
+}
+
 pub fn send_windows_toast(
     title: &str,
     body: &str,
@@ -2709,33 +2809,17 @@ pub fn send_windows_toast(
     );
     let xml_b64 = B64.encode(xml.as_bytes());
 
-    let _ = std::thread::Builder::new()
-        .name("storm-win-toast".to_string())
-        .spawn(move || {
-            let ps_script = format!(
-                "$ErrorActionPreference='SilentlyContinue';\
-[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null;\
-[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]|Out-Null;\
-$x=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{xml_b64}'));\
-$d=New-Object Windows.Data.Xml.Dom.XmlDocument;\
-$d.LoadXml($x);\
-$t=[Windows.UI.Notifications.ToastNotification]::new($d);\
-$a=if(Test-Path 'HKCU:\\Software\\Classes\\AppUserModelId\\STORM.TORRENT'){{'STORM.TORRENT'}}else{{'{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'}};\
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($a).Show($t)"
-            );
-
-            let _ = Command::new("powershell.exe")
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                    &ps_script,
-                ])
-                .creation_flags(CREATE_NO_WINDOW_BELOW_NORMAL)
-                .output();
-        });
+    if let Some(tx) = toast_sender() {
+        match tx.try_send(xml_b64) {
+            Ok(()) => {}
+            Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                append_widget_diag_log("toast_queue", "dropped toast because queue is full");
+            }
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                append_widget_diag_log("toast_queue", "toast worker channel disconnected");
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]

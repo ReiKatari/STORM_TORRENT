@@ -549,8 +549,9 @@ impl PairingStore {
             token_hash,
         };
 
-        let snapshot = {
+        let (prev_snapshot, snapshot) = {
             let mut list = self.devices.write().unwrap_or_else(|e| e.into_inner());
+            let prev = list.clone();
             while list.len() >= MAX_PAIRED_DEVICES {
                 if let Some((idx, _)) = list
                     .iter()
@@ -563,11 +564,15 @@ impl PairingStore {
                 }
             }
             list.push(device.clone());
-            list.clone()
+            (prev, list.clone())
         };
 
         if self.persist_to_disk {
-            storage::save_paired_devices(&snapshot)?;
+            if let Err(err) = storage::save_paired_devices(&snapshot) {
+                let mut list = self.devices.write().unwrap_or_else(|e| e.into_inner());
+                *list = prev_snapshot;
+                return Err(err);
+            }
         }
         Ok((token, device))
     }
@@ -601,7 +606,13 @@ impl PairingStore {
                 list.clone()
             };
             if self.persist_to_disk {
-                let _ = storage::save_paired_devices(&snapshot);
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    handle.spawn_blocking(move || {
+                        let _ = storage::save_paired_devices(&snapshot);
+                    });
+                } else {
+                    let _ = storage::save_paired_devices(&snapshot);
+                }
             }
         }
         true
@@ -620,18 +631,25 @@ impl PairingStore {
     }
 
     pub fn revoke_all_devices(&self) -> Result<usize, String> {
-        {
+        let prev_code = {
             let mut code_guard = self.active_code.lock().unwrap_or_else(|e| e.into_inner());
-            *code_guard = None;
-        }
-        let count = {
+            code_guard.take()
+        };
+        let (prev_list, count) = {
             let mut list = self.devices.write().unwrap_or_else(|e| e.into_inner());
+            let prev = list.clone();
             let count = list.len();
             list.clear();
-            count
+            (prev, count)
         };
         if self.persist_to_disk {
-            storage::save_paired_devices(&[])?;
+            if let Err(err) = storage::save_paired_devices(&[]) {
+                let mut list = self.devices.write().unwrap_or_else(|e| e.into_inner());
+                *list = prev_list;
+                let mut code_guard = self.active_code.lock().unwrap_or_else(|e| e.into_inner());
+                *code_guard = prev_code;
+                return Err(err);
+            }
         }
         Ok(count)
     }
@@ -658,8 +676,9 @@ impl PairingStore {
         profile.has_pin = !profile.pin_enc.is_empty();
         profile.has_password = !profile.password_enc.is_empty();
 
-        let (saved, snapshot) = {
+        let (prev_snapshot, saved, snapshot) = {
             let mut list = self.remote_pcs.write().unwrap_or_else(|e| e.into_inner());
+            let prev_all = list.clone();
             let existing_idx = list.iter().position(|p| {
                 p.id == profile.id
                     || (!profile.instance_id.is_empty() && p.instance_id == profile.instance_id)
@@ -689,25 +708,34 @@ impl PairingStore {
             } else {
                 list.push(profile.clone());
             }
-            (profile.redacted_for_ui(), list.clone())
+            (prev_all, profile.redacted_for_ui(), list.clone())
         };
 
         if self.persist_to_disk {
-            storage::save_remote_pcs(&snapshot)?;
+            if let Err(err) = storage::save_remote_pcs(&snapshot) {
+                let mut list = self.remote_pcs.write().unwrap_or_else(|e| e.into_inner());
+                *list = prev_snapshot;
+                return Err(err);
+            }
         }
         Ok(saved)
     }
 
     pub fn delete_remote_pc(&self, id: &str) -> Result<bool, String> {
         let clean = id.trim();
-        let (removed, snapshot) = {
+        let (prev_snapshot, removed, snapshot) = {
             let mut list = self.remote_pcs.write().unwrap_or_else(|e| e.into_inner());
+            let prev = list.clone();
             let before = list.len();
             list.retain(|p| p.id != clean);
-            (list.len() < before, list.clone())
+            (prev, list.len() < before, list.clone())
         };
         if removed && self.persist_to_disk {
-            storage::save_remote_pcs(&snapshot)?;
+            if let Err(err) = storage::save_remote_pcs(&snapshot) {
+                let mut list = self.remote_pcs.write().unwrap_or_else(|e| e.into_inner());
+                *list = prev_snapshot;
+                return Err(err);
+            }
         }
         Ok(removed)
     }

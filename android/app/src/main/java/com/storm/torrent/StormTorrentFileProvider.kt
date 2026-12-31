@@ -11,23 +11,31 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Locale
 
 class StormTorrentFileProvider : ContentProvider() {
 
     companion object {
+        private fun allowedRoots(context: Context): List<File> {
+            val stormRoot = File(Environment.getExternalStorageDirectory(), "STORM TORRENT")
+            return listOfNotNull(
+                stormRoot,
+                File(stormRoot, "Downloads"),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                File(context.filesDir, "storm_torrent_fallback"),
+                File(context.filesDir, "exports"),
+                context.cacheDir,
+                context.externalCacheDir
+            )
+        }
+
         fun getUriForFile(context: Context, file: File): Uri {
             val authority = "${context.packageName}.provider"
             val rel = try {
-                val roots = listOf(
-                    File(Environment.getExternalStorageDirectory(), "STORM TORRENT"),
-                    context.filesDir,
-                    context.cacheDir,
-                    context.externalCacheDir
-                )
+                val roots = allowedRoots(context)
                 val canon = file.canonicalPath
                 var matched: String? = null
                 for (root in roots) {
-                    if (root == null) continue
                     val rc = root.canonicalPath
                     if (canon.startsWith(rc + File.separator)) {
                         matched = canon.substring(rc.length + 1).replace(File.separatorChar, '/')
@@ -35,7 +43,8 @@ class StormTorrentFileProvider : ContentProvider() {
                     }
                 }
                 matched ?: file.name
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.d("StormTorrent", "getUriForFile canonicalize failed: ${e.message}")
                 file.name
             }
             val b = Uri.Builder()
@@ -57,14 +66,7 @@ class StormTorrentFileProvider : ContentProvider() {
                 if (s.isBlank() || s == "." || s == ".." || s.contains('/') || s.contains('\\')) return null
             }
             val rel = segs.joinToString(File.separator)
-            val roots = listOfNotNull(
-                File(Environment.getExternalStorageDirectory(), "STORM TORRENT"),
-                File(Environment.getExternalStorageDirectory(), "STORM TORRENT/Downloads"),
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                context.filesDir,
-                context.cacheDir,
-                context.externalCacheDir
-            )
+            val roots = allowedRoots(context)
             for (root in roots) {
                 try {
                     val rc = root.canonicalPath
@@ -73,12 +75,9 @@ class StormTorrentFileProvider : ContentProvider() {
                     if (cc.startsWith(rc + File.separator) && cand.exists() && cand.isFile) {
                         return cand
                     }
-                    val flat = File(root, segs.last())
-                    val fc = flat.canonicalPath
-                    if (fc.startsWith(rc + File.separator) && flat.exists() && flat.isFile) {
-                        return flat
-                    }
-                } catch (e: Exception) { android.util.Log.d("StormTorrent", e.message ?: "ignored") }
+                } catch (e: Exception) {
+                    android.util.Log.d("StormTorrent", "resolveFile skipped root: ${e.message}")
+                }
             }
             return null
         }
@@ -137,6 +136,10 @@ class StormTorrentFileProvider : ContentProvider() {
     override fun getType(uri: Uri): String = mimeForName(uri.lastPathSegment ?: "")
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val normMode = mode.trim().lowercase(Locale.ROOT)
+        if (normMode.isEmpty() || !normMode.contains('r') || normMode.any { it == 'w' || it == 'a' || it == 't' }) {
+            throw SecurityException("Read-only file provider rejected mode: $mode")
+        }
         val ctx = context ?: throw FileNotFoundException("No context")
         val file = resolveFile(ctx, uri) ?: throw FileNotFoundException("File not found: $uri")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
