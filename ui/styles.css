@@ -1025,7 +1025,7 @@ body.theme-day .sidebar {
 /* Cards */
 .card {
   position: relative;
-  border-radius: 16px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
   padding: 16px 18px;
@@ -2642,7 +2642,7 @@ body.theme-day .log-viewer {
   max-width: calc(100vw / var(--ui-scale, 1) - 24px);
   max-height: calc(100vh / var(--ui-scale, 1) - 24px);
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   padding: 22px;
@@ -3774,7 +3774,7 @@ body.theme-night .storm-dd-menu {
   width: 100%;
   min-height: 38px;
   padding: 5px 10px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text);
@@ -3881,7 +3881,7 @@ body.theme-night .storm-dd-menu {
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 10px;
   max-height: 270px;
   overflow-y: auto;
@@ -3973,14 +3973,14 @@ body.theme-night .storm-dd-menu {
   height: 32px;
   font-size: 12px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .tag-picker-create .btn-3d {
   height: 32px;
   padding: 0 12px;
   font-size: 12px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 body.theme-day .tag-picker-menu {
@@ -4196,7 +4196,7 @@ body.theme-day .delete-source-card {
   margin: auto 0;
   position: relative;
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background:
     radial-gradient(520px 220px at 15% 0%, rgba(var(--accent-rgb), 0.18), transparent 70%),
@@ -10200,7 +10200,7 @@ html[dir="rtl"] input[type="range"] {
 .modal-card.storm-upd-modal {
   width: min(580px, calc(100vw / var(--ui-scale, 1) - 32px));
   max-height: calc(100vh / var(--ui-scale, 1) - 24px);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 0;
   gap: 0;
 }
@@ -11469,7 +11469,7 @@ html[dir="rtl"] .guide-card-num {
 .hv-panel {
   background: var(--bg-2);
   border: 1px solid var(--s-border);
-  border-radius: 9px;
+  border-radius: 8px;
   box-shadow:
     -3px -3px 8px var(--s-hi),
     4px 4px 12px var(--s-shadow-soft),
@@ -11510,7 +11510,7 @@ html[dir="rtl"] .guide-card-num {
 .about-sys-tile,
 .about-ack-card,
 .torrent-card {
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 body.theme-day .hv-facet-field,
@@ -11593,7 +11593,7 @@ body.theme-day .appearance-preview-card .ap-eyebrow {
 .storm-dd-trigger,
 .tag-picker-trigger {
   min-height: 30px;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 .hv-btn,
@@ -11604,7 +11604,7 @@ body.theme-day .appearance-preview-card .ap-eyebrow {
   height: 30px;
   min-height: 30px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
   line-height: 1;

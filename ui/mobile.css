@@ -938,7 +938,7 @@ body.theme-day .progress-track {
 .panel-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: 8px;
   padding: 15px;
   display: flex;
   flex-direction: column;
@@ -3315,7 +3315,7 @@ html.is-android .resize-grip {
 
 .hv-panel,
 .panel-card {
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 .hv-facet-field,
