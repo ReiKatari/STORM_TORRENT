@@ -27,6 +27,10 @@ fn default_ui_density() -> String {
     "comfortable".to_string()
 }
 
+fn default_theme() -> String {
+    "midnight".to_string()
+}
+
 fn default_window_width() -> u32 {
     1280
 }
@@ -197,6 +201,7 @@ pub struct TableColumnConfig {
 #[serde(default)]
 pub struct AppSettings {
     pub language: String,
+    #[serde(default = "default_theme")]
     pub theme: String,
     pub accent: String,
     pub font: String,
@@ -1951,6 +1956,8 @@ mod tests {
     #[test]
     fn default_theme_is_midnight_and_icon_packs_are_monolith_5() {
         assert_eq!(AppSettings::default().theme, "midnight");
+        let empty_parsed: AppSettings = serde_json::from_str("{}").expect("empty json");
+        assert_eq!(empty_parsed.theme, "midnight");
         assert_eq!(AppSettings::default().icon_pack, "studio_3d");
         assert_eq!(normalize_theme_name(""), "midnight");
         assert_eq!(normalize_theme_name("unknown_theme"), "midnight");

@@ -531,7 +531,7 @@
 
   function normalizeMobileTheme(raw) {
     if (window.STORM_NORMALIZE_THEME) return window.STORM_NORMALIZE_THEME(raw);
-    return String(raw || "day").trim().toLowerCase() || "midnight";
+    return String(raw || "midnight").trim().toLowerCase() || "midnight";
   }
 
   function mobileThemeCssClass(raw) {
@@ -2131,7 +2131,7 @@
       return;
     }
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8B5CF6";
-    const isLight = isLightMobileTheme(document.body.getAttribute("data-theme-id") || "day");
+    const isLight = isLightMobileTheme(document.body.getAttribute("data-theme-id") || "midnight");
     const emptyColor = isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.09)";
     const activeColor = String(mode || "").toLowerCase().includes("checking") ? "#f59e0b" : "#38bdf8";
     const doneGrad = ctx.createLinearGradient(0, 0, cw, ch);
@@ -3827,7 +3827,7 @@
       "day", "night", "midnight", "dream", "elements", "gothic", "energy", "blade", "electro", "fantasy", "cyberpunk_2077", "warhammer_40k", "city"
     ];
     const idx = themes.indexOf(cur);
-    const next = themes[(idx + 1 + themes.length) % themes.length] || "day";
+    const next = themes[(idx + 1 + themes.length) % themes.length] || "midnight";
     const accent = (state.appState && state.appState.settings && state.appState.settings.accent) || "#8B5CF6";
     if (state.appState && state.appState.settings) state.appState.settings.theme = next;
     applyThemeAndAccent(next, accent);

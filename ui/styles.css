@@ -1,19 +1,20 @@
 :root {
-  --bg: #f8fafd; --bg-2: #edf2f8; --surface: rgba(255, 255, 255, 0.96); --surface-2: rgba(241, 245, 251, 0.96); --surface-solid: #ffffff; --hover: #e6edf7; --text: #000000; --muted: #000000; --f-width: 1px; --f-top: #ffffff; --f-left: #f8fafc; --f-right: rgba(15, 23, 42, 0.24); --f-bot: rgba(15, 23, 42, 0.36); --f-outer: rgba(15, 23, 42, 0.16); --t-bg: #f8fafd; --t-bg2: #edf2f8; --t-surf: #ffffff; --t-surf2: #f1f5fb; --t-elev: #e6edf7; --t-fg: #000000; --t-border: rgba(15, 23, 42, 0.18); --t-border-hi: rgba(15, 23, 42, 0.44);
-  --label: #000000;
-  --border: rgba(15, 23, 42, 0.18);
-  --border-strong: rgba(var(--accent-rgb), 0.55);
+  --bg: #0a091c; --bg-2: #121030; --surface: rgba(24, 22, 62, 0.92); --surface-2: rgba(34, 31, 84, 0.82); --surface-solid: #18163e; --hover: #2d296b; --text: #ffffff; --muted: #ffffff; --f-width: 1px; --f-top: rgba(186, 198, 255, 0.30); --f-left: rgba(186, 198, 255, 0.22); --f-right: rgba(5, 3, 14, 0.72); --f-bot: rgba(4, 2, 12, 0.84); --f-outer: rgba(186, 198, 255, 0.14); --t-bg: #0a091c; --t-bg2: #121030; --t-surf: #18163e; --t-surf2: #221f54; --t-elev: #2d296b; --t-fg: #ffffff; --t-border: rgba(186, 198, 255, 0.26); --t-border-hi: rgba(212, 220, 255, 0.52);
+  color-scheme: dark;
+  --label: #ffffff;
+  --border: rgba(186, 198, 255, 0.26);
+  --border-strong: rgba(212, 220, 255, 0.52);
 
   /* STORM PRISM Velvet & Thin 1px Facet Tokens */
-  --s-border: rgba(15, 23, 42, 0.16);
-  --s-border-hi: rgba(15, 23, 42, 0.28);
-  --s-hi: rgba(255, 255, 255, 0.72);
-  --s-hi-strong: rgba(255, 255, 255, 0.92);
-  --s-shadow: rgba(15, 23, 42, 0.14);
-  --s-shadow-soft: rgba(15, 23, 42, 0.08);
-  --f-in-top: rgba(255, 255, 255, 0.75);
-  --f-in-bot: rgba(15, 23, 42, 0.08);
-  --t-pattern: none;
+  --s-border: rgba(186, 198, 255, 0.26);
+  --s-border-hi: rgba(212, 220, 255, 0.52);
+  --s-hi: rgba(255, 255, 255, 0.065);
+  --s-hi-strong: rgba(255, 255, 255, 0.13);
+  --s-shadow: rgba(0, 0, 0, 0.56);
+  --s-shadow-soft: rgba(0, 0, 0, 0.36);
+  --f-in-top: rgba(255, 255, 255, 0.11);
+  --f-in-bot: rgba(0, 0, 0, 0.34);
+  --t-pattern: radial-gradient(circle at 18% 10%, rgba(99, 102, 241, 0.18), transparent 45%);
 
   /* Default Violet Accent + Harmonized WCAG-AA Primary Button Gradient */
   --accent: #8b5cf6;
@@ -24,17 +25,17 @@
   --s-btn-top: #7c3aed;
   --s-btn-bot: #6d28d9;
 
-  --emerald: #047857;
-  --amber: #b45309;
-  --rose: #dc2626;
-  --cyan: #0e7490;
-  --slider-track: rgba(15, 23, 42, 0.14);
+  --emerald: #34d399;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --cyan: #22d3ee;
+  --slider-track: rgba(255, 255, 255, 0.16);
   --sidebar-width: 268px;
   --sidebar-min-width: 224px;
   --sidebar-max-width: 560px;
-  --scroll-track: #e6ecf5;
-  --scroll-thumb: #94a3b8;
-  --scroll-thumb-hover: #64748b;
+  --scroll-track: #0e0c26;
+  --scroll-thumb: #312d72;
+  --scroll-thumb-hover: #4e47ab;
   --font-family: "Century Gothic", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -6239,7 +6240,7 @@ body.theme-day .minerva-error-box.is-err {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -6276,7 +6277,7 @@ body.theme-day .minerva-error-box.is-err {
 }
 
 .modal-card {
-  animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: modalPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .modal-backdrop.is-closing,
@@ -10081,25 +10082,32 @@ body.theme-day .storm-popup-backdrop {
 
 .storm-dd-menu.is-centered-popup,
 #addDatMenu.is-centered-popup,
-#contextMenu.is-centered-popup {
+#contextMenu.is-centered-popup,
+.tag-picker-menu.is-centered-popup,
+.inline-cat-popover.is-centered-popup {
   position: fixed !important;
   top: 50% !important;
   left: 50% !important;
   right: auto !important;
   bottom: auto !important;
   transform: translate(-50%, -50%) !important;
-  width: min(92vw, 380px) !important;
-  min-width: min(280px, 90vw) !important;
-  max-width: calc(100vw - 24px) !important;
-  max-height: min(78vh, 540px) !important;
+  width: calc(90vw / var(--ui-scale, 1)) !important;
+  height: calc(90vh / var(--ui-scale, 1)) !important;
+  min-width: min(320px, calc(90vw / var(--ui-scale, 1))) !important;
+  min-height: min(240px, calc(90vh / var(--ui-scale, 1))) !important;
+  max-width: calc(90vw / var(--ui-scale, 1)) !important;
+  max-height: calc(90vh / var(--ui-scale, 1)) !important;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
+  box-sizing: border-box !important;
   z-index: 9650 !important;
-  border-radius: 8px !important;
+  border-radius: 6px !important;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
   box-shadow: 0 26px 64px rgba(0, 0, 0, 0.66) !important;
-  padding: 10px !important;
-  animation: stormPopupModalIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  padding: 12px !important;
+  animation: stormPopupModalIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Spacious, interface-scaled, draggable & 8-way resizable Table Columns Dialog (P0-805) */
@@ -13765,6 +13773,9 @@ body[data-layout-view="cybergrid"] :is(.btn-3d, .nav-pill, .stat-card, .speed-ch
 /* 1. Lush Frosted Blurred Backdrop Behind Every Opening Window (dark + 4 light themes) */
 .modal-backdrop,
 .modal-overlay {
+  width: 100%;
+  height: 100%;
+  inset: 0;
   padding: 0 !important;
 }
 .modal-backdrop,
@@ -13800,21 +13811,34 @@ body.compact-mode #settingsModal .modal-card.modal-xl:not(.is-custom-sized),
 .modal-card.modal-xl:not(.is-custom-sized) {
   width: 90% !important;
   height: 90% !important;
-  max-width: calc(100% - 16px) !important;
-  max-height: calc(100% - 16px) !important;
+  max-width: 90% !important;
+  max-height: 90% !important;
   min-width: min(320px, 90%) !important;
   min-height: min(240px, 90%) !important;
   box-sizing: border-box !important;
 }
 
+.storm-dd-menu.is-centered-popup:not(.is-custom-sized),
+#addDatMenu.is-centered-popup:not(.is-custom-sized),
+#contextMenu.is-centered-popup:not(.is-custom-sized),
+.tag-picker-menu.is-centered-popup:not(.is-custom-sized),
+.inline-cat-popover.is-centered-popup:not(.is-custom-sized),
 #colPickerPopover.is-centered-popup:not(.is-custom-sized) {
   width: calc(90vw / var(--ui-scale, 1)) !important;
   height: calc(90vh / var(--ui-scale, 1)) !important;
-  max-width: calc(100vw / var(--ui-scale, 1) - 16px) !important;
-  max-height: calc(100vh / var(--ui-scale, 1) - 16px) !important;
+  max-width: calc(90vw / var(--ui-scale, 1)) !important;
+  max-height: calc(90vh / var(--ui-scale, 1)) !important;
   min-width: min(320px, calc(90vw / var(--ui-scale, 1))) !important;
   min-height: min(240px, calc(90vh / var(--ui-scale, 1))) !important;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box !important;
+}
+:is(.storm-dd-menu, #addDatMenu, #contextMenu, .tag-picker-menu, .inline-cat-popover, #colPickerPopover).is-centered-popup > :is(.storm-dd-list, .tag-picker-list, .col-picker-list, .modal-body-scroll) {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none !important;
+  overflow-y: auto;
 }
 
 .modal-card,

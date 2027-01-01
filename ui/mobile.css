@@ -1,19 +1,20 @@
 :root {
-  --bg: #f8fafd; --bg-2: #edf2f8; --surface: rgba(255, 255, 255, 0.96); --surface-2: rgba(241, 245, 251, 0.96); --surface-solid: #ffffff; --hover: #e6edf7; --text: #000000; --muted: #000000; --f-width: 1px; --f-top: #ffffff; --f-left: #f8fafc; --f-right: rgba(15, 23, 42, 0.24); --f-bot: rgba(15, 23, 42, 0.36); --f-outer: rgba(15, 23, 42, 0.16); --t-bg: #f8fafd; --t-bg2: #edf2f8; --t-surf: #ffffff; --t-surf2: #f1f5fb; --t-elev: #e6edf7; --t-fg: #000000; --t-border: rgba(15, 23, 42, 0.18); --t-border-hi: rgba(15, 23, 42, 0.44);
-  --label: #000000;
-  --border: rgba(15, 23, 42, 0.18);
-  --border-strong: rgba(var(--accent-rgb), 0.55);
+  --bg: #0a091c; --bg-2: #121030; --surface: rgba(24, 22, 62, 0.92); --surface-2: rgba(34, 31, 84, 0.82); --surface-solid: #18163e; --hover: #2d296b; --text: #ffffff; --muted: #ffffff; --f-width: 1px; --f-top: rgba(186, 198, 255, 0.30); --f-left: rgba(186, 198, 255, 0.22); --f-right: rgba(5, 3, 14, 0.72); --f-bot: rgba(4, 2, 12, 0.84); --f-outer: rgba(186, 198, 255, 0.14); --t-bg: #0a091c; --t-bg2: #121030; --t-surf: #18163e; --t-surf2: #221f54; --t-elev: #2d296b; --t-fg: #ffffff; --t-border: rgba(186, 198, 255, 0.26); --t-border-hi: rgba(212, 220, 255, 0.52);
+  color-scheme: dark;
+  --label: #ffffff;
+  --border: rgba(186, 198, 255, 0.26);
+  --border-strong: rgba(212, 220, 255, 0.52);
 
   /* STORM PRISM Material & Thin 1px Facet Tokens */
-  --s-border: rgba(15, 23, 42, 0.16);
-  --s-border-hi: rgba(15, 23, 42, 0.28);
-  --s-hi: rgba(255, 255, 255, 0.72);
-  --s-hi-strong: rgba(255, 255, 255, 0.92);
-  --s-shadow: rgba(15, 23, 42, 0.14);
-  --s-shadow-soft: rgba(15, 23, 42, 0.08);
-  --f-in-top: rgba(255, 255, 255, 0.75);
-  --f-in-bot: rgba(15, 23, 42, 0.08);
-  --t-pattern: none;
+  --s-border: rgba(186, 198, 255, 0.26);
+  --s-border-hi: rgba(212, 220, 255, 0.52);
+  --s-hi: rgba(255, 255, 255, 0.065);
+  --s-hi-strong: rgba(255, 255, 255, 0.13);
+  --s-shadow: rgba(0, 0, 0, 0.56);
+  --s-shadow-soft: rgba(0, 0, 0, 0.36);
+  --f-in-top: rgba(255, 255, 255, 0.11);
+  --f-in-bot: rgba(0, 0, 0, 0.34);
+  --t-pattern: radial-gradient(circle at 18% 10%, rgba(99, 102, 241, 0.18), transparent 45%);
 
   /* Default Violet Accent + Harmonized WCAG-AA Primary Button Gradient */
   --accent: #8b5cf6;
@@ -24,17 +25,17 @@
   --s-btn-top: #7c3aed;
   --s-btn-bot: #6d28d9;
 
-  --emerald: #047857;
-  --amber: #b45309;
-  --rose: #dc2626;
-  --cyan: #0e7490;
-  --slider-track: rgba(15, 23, 42, 0.14);
+  --emerald: #34d399;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --cyan: #22d3ee;
+  --slider-track: rgba(255, 255, 255, 0.16);
   --sidebar-width: 268px;
   --sidebar-min-width: 224px;
   --sidebar-max-width: 420px;
-  --scroll-track: #e6ecf5;
-  --scroll-thumb: #94a3b8;
-  --scroll-thumb-hover: #64748b;
+  --scroll-track: #0e0c26;
+  --scroll-thumb: #312d72;
+  --scroll-thumb-hover: #4e47ab;
   --font-family: "Century Gothic", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -4254,10 +4255,14 @@ body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .s
 }
 
 
-/* STORM PRISM - Proportional 90% Modals & Lush Blurred Backdrop (3.1.1) */
+/* STORM PRISM - Proportional 90% Modals & Lush Blurred Backdrop (3.2.6) */
 .pc-modal-backdrop,
 .sheet-backdrop,
 .login-overlay {
+  padding: 0 !important;
+  display: flex;
+  align-items: center !important;
+  justify-content: center !important;
   background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.42) 0%, rgba(4, 6, 12, 0.74) 100%) !important;
   backdrop-filter: blur(20px) saturate(160%) brightness(0.88) !important;
   -webkit-backdrop-filter: blur(20px) saturate(160%) brightness(0.88) !important;
@@ -4268,12 +4273,27 @@ body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .s
   -webkit-backdrop-filter: blur(20px) saturate(160%) brightness(0.97) !important;
 }
 .pc-modal-card,
-.pc-modal-card.pc-modal-sm {
+.pc-modal-card.pc-modal-sm,
+.sheet-backdrop > .bottom-sheet,
+.login-overlay > .login-card {
   width: 90vw !important;
   height: 90dvh !important;
   max-width: 90vw !important;
   max-height: 90dvh !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
   box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+.sheet-backdrop > .bottom-sheet .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.login-overlay > .login-card {
+  justify-content: center;
+  overflow-y: auto;
 }
 .pc-modal-body {
   flex: 1 1 auto;

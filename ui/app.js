@@ -150,7 +150,7 @@
       { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
       { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
       { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
-      { label: "About STORM TORRENT 3.2.5", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "About STORM TORRENT 3.2.6", cat: "Nav", run: () => openSettingsModal("about") },
       { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
     ];
     THEMES.forEach((th) => {
@@ -1711,9 +1711,15 @@
       ensurePopupHead(el, txtVal, () => closeCenteredPopupElement(el), icoHtml);
     }
     document.body.appendChild(el);
+    el.classList.remove("is-custom-sized");
+    el.classList.remove("is-custom-positioned");
     el.style.left = "";
     el.style.top = "";
+    el.style.width = "";
+    el.style.height = "";
     el.style.maxHeight = "";
+    el.style.margin = "";
+    el.style.transform = "";
     el.classList.remove("hidden");
     el.classList.add("is-centered-popup");
     activeCenteredPopup = { el, backdrop, onClose };
@@ -2794,12 +2800,7 @@
       resetBtn.addEventListener("click", () => {
         const card = document.querySelector("#addModal .modal-card");
         if (card) {
-          card.style.position = "";
-          card.style.margin = "";
-          card.style.left = "";
-          card.style.top = "";
-          card.style.width = "";
-          card.style.height = "";
+          restoreModalSize("addModal", card);
         }
         applyAddSidebarWidth(296);
         try {
@@ -3445,6 +3446,7 @@
     lastAppearanceKey = appearanceKey;
 
     document.body.className = `${cssTheme}${compact ? " compact-mode" : ""}${dense ? " density-compact" : ""}${spacious ? " density-spacious" : ""}${sbCollapsed ? " sidebar-collapsed" : ""}${reducedMotion ? " reduced-motion" : ""}${!glassEnabled ? " st-no-glass" : ""}${!dotGridEnabled ? " st-no-dots" : ""}${isMax ? " is-maximized" : ""}${isMobDrawer ? " mobile-drawer-open" : ""}`;
+    document.body.setAttribute("data-theme-id", theme);
     document.body.setAttribute("data-struct", navStruct);
     document.body.setAttribute("data-icon-pack", iconPack);
     document.body.setAttribute("data-layout-view", layoutView);
@@ -3494,7 +3496,7 @@
     metaScheme.content = lightMode ? "only light" : "only dark";
     let metaThemeColor = document.querySelector('meta[name="theme-color"]');
     if (metaThemeColor) {
-      metaThemeColor.content = lightMode ? "#f8fafd" : "#0b0e14";
+      metaThemeColor.content = lightMode ? "#f8fafd" : "#0a091c";
     }
 
     const fontEntry = FONTS.find((f) => f.id === activeFontId) || FONTS[0];
@@ -4003,7 +4005,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
@@ -6220,7 +6222,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6451,7 +6453,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6481,7 +6483,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
@@ -9257,7 +9259,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.2.5").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.6").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -13409,7 +13411,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.5").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.6").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -14611,7 +14613,7 @@
       "day", "night", "midnight", "dream", "elements", "gothic", "energy", "blade", "electro", "fantasy", "cyberpunk_2077", "warhammer_40k", "city"
     ];
     const idx = list.indexOf(cur);
-    const next = list[(idx + 1 + list.length) % list.length] || "day";
+    const next = list[(idx + 1 + list.length) % list.length] || "midnight";
     if (appState && appState.settings) {
       appState.settings.theme = next;
       applyAppearance(appState.settings);
@@ -14791,6 +14793,6 @@
   applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
   syncDesktopLangFlag();
   syncLiveDualStatus(true);
-  renderAboutPrismExtras("3.2.5");
+  renderAboutPrismExtras("3.2.6");
 
 })();

@@ -1360,9 +1360,34 @@ namespace StormTorrent.Installer
             return (int)Math.Round(px * dpi / 96f);
         }
 
+        internal sealed class StormPanel : Panel
+        {
+            public StormPanel()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint
+                    | ControlStyles.OptimizedDoubleBuffer
+                    | ControlStyles.ResizeRedraw
+                    | ControlStyles.UserPaint, true);
+                UpdateStyles();
+            }
+        }
+
+        private static readonly Dictionary<(int BgArgb, bool IsDay, int AccentArgb, int Step), (Bitmap Tile, TextureBrush Brush)> _dotGridCache = new();
+        private static int _openFormCount = 0;
+
+        private static void ClearDotGridCache()
+        {
+            foreach (var entry in _dotGridCache.Values)
+            {
+                try { entry.Brush.Dispose(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                try { entry.Tile.Dispose(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            }
+            _dotGridCache.Clear();
+        }
+
         internal static void PaintOpticalDotGrid(Graphics g, Control target, Color bg, bool isDay, Color accent)
         {
-            g.Clear(bg);
+            if (target.Width <= 0 || target.Height <= 0) return;
             int offX = 0;
             int offY = 0;
             Control? cur = target;
@@ -1373,28 +1398,46 @@ namespace StormTorrent.Installer
                 cur = cur.Parent;
             }
             int step = OpticalDotGridStepPx;
-            int startX = -((offX % step) + step) % step;
-            int startY = -((offY % step) + step) % step;
-            Color dotCol = isDay
-                ? Color.FromArgb(26, 15, 23, 42)
-                : Color.FromArgb(30, 226, 232, 240);
-            Color accentDotCol = Color.FromArgb(isDay ? 22 : 34, accent);
-            var oldSmooth = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var dotBrush = new SolidBrush(dotCol);
-            using var accBrush = new SolidBrush(accentDotCol);
-            int row = (offY + startY) / step;
-            for (int y = startY; y < target.Height + step; y += step, row++)
+            int tileSize = step * 8;
+            var key = (bg.ToArgb(), isDay, accent.ToArgb(), step);
+            if (!_dotGridCache.TryGetValue(key, out var cached))
             {
-                int col = (offX + startX) / step;
-                for (int x = startX; x < target.Width + step; x += step, col++)
+                var tile = new Bitmap(tileSize, tileSize, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (var gt = Graphics.FromImage(tile))
                 {
-                    if (x < -2 || y < -2 || x > target.Width + 2 || y > target.Height + 2) continue;
-                    bool isAccent = ((row + col) & 7) == 0;
-                    g.FillEllipse(isAccent ? accBrush : dotBrush, x - 1f, y - 1f, 2f, 2f);
+                    gt.Clear(bg);
+                    gt.SmoothingMode = SmoothingMode.AntiAlias;
+                    Color dotCol = isDay
+                        ? Color.FromArgb(26, 15, 23, 42)
+                        : Color.FromArgb(30, 226, 232, 240);
+                    Color accentDotCol = Color.FromArgb(isDay ? 22 : 34, accent);
+                    using var dotBrush = new SolidBrush(dotCol);
+                    using var accBrush = new SolidBrush(accentDotCol);
+                    for (int row = 0; row < 8; row++)
+                    {
+                        int y = row * step;
+                        for (int col = 0; col < 8; col++)
+                        {
+                            int x = col * step;
+                            bool isAccent = ((row + col) & 7) == 0;
+                            Brush b = isAccent ? accBrush : dotBrush;
+                            gt.FillEllipse(b, x - 1f, y - 1f, 2f, 2f);
+                            // Wrap dots that straddle tile edges so tiling is seamless
+                            if (x == 0) gt.FillEllipse(b, tileSize - 1f, y - 1f, 2f, 2f);
+                            if (y == 0) gt.FillEllipse(b, x - 1f, tileSize - 1f, 2f, 2f);
+                            if (x == 0 && y == 0) gt.FillEllipse(b, tileSize - 1f, tileSize - 1f, 2f, 2f);
+                        }
+                    }
                 }
+                var brush = new TextureBrush(tile, WrapMode.Tile);
+                cached = (tile, brush);
+                _dotGridCache[key] = cached;
             }
-            g.SmoothingMode = oldSmooth;
+            int shiftX = ((offX % tileSize) + tileSize) % tileSize;
+            int shiftY = ((offY % tileSize) + tileSize) % tileSize;
+            cached.Brush.ResetTransform();
+            cached.Brush.TranslateTransform(-shiftX, -shiftY);
+            g.FillRectangle(cached.Brush, 0, 0, target.Width, target.Height);
         }
 
         private const string AppDisplayName = "STORM TORRENT";
@@ -1416,14 +1459,16 @@ namespace StormTorrent.Installer
             var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(info))
                 return info.Split('+')[0].TrimStart('v', 'V');
-            return "3.2.5";
+            return "3.2.6";
         }
 
         private static readonly LangPack[] Languages = BuildLanguages();
 
-        private Panel headerPanel = null!;
-        private Panel bodyPanel = null!;
-        private Panel bottomPanel = null!;
+        private StormPanel headerPanel = null!;
+        private StormPanel bodyPanel = null!;
+        private StormPanel bottomPanel = null!;
+        private System.Windows.Forms.Timer? _openFadeTimer;
+        private Stopwatch? _openFadeWatch;
         private Label lblTitle = null!;
         private Label lblSubtitle = null!;
         private Label lblModeTitle = null!;
@@ -1649,6 +1694,16 @@ namespace StormTorrent.Installer
                                     if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
                                     return;
                                 }
+                                // Retry without LOGON_WITH_PROFILE before falling back to explorer.exe
+                                if (CreateProcessWithTokenW(
+                                        hPrimaryToken, 0, exePath, $"\"{exePath}\"", 0,
+                                        IntPtr.Zero, string.IsNullOrWhiteSpace(workingDir) ? Path.GetDirectoryName(exePath) : workingDir,
+                                        ref si, out pi))
+                                {
+                                    if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+                                    if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+                                    return;
+                                }
                             }
                         }
                     }
@@ -1693,6 +1748,38 @@ namespace StormTorrent.Installer
         private const uint WM_COPYGLOBALDATA = 0x0049;
         private const int SHCNE_ASSOCCHANGED = 0x08000000;
         private const int SHCNF_IDLIST = 0x0000;
+        private const int SHCNF_FLUSHNOWAIT = 0x2000;
+        private const int WS_EX_COMPOSITED = 0x02000000;
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_BORDER_COLOR = 34;
+        private const int DWMWA_CAPTION_COLOR = 35;
+
+        private static int ToColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
+
+        private void ApplyDwmChrome()
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                int dark = isDayTheme ? 0 : 1;
+                DwmSetWindowAttribute(this.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+                int cap = ToColorRef(headerPanel != null ? headerPanel.BackColor : Color.FromArgb(18, 16, 48));
+                DwmSetWindowAttribute(this.Handle, DWMWA_CAPTION_COLOR, ref cap, sizeof(int));
+                int border = ToColorRef(currentAccent);
+                DwmSetWindowAttribute(this.Handle, DWMWA_BORDER_COLOR, ref border, sizeof(int));
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_COMPOSITED;
+                return cp;
+            }
+        }
 
         private static LangPack[] BuildLanguages() => new[]
         {
@@ -2164,21 +2251,55 @@ namespace StormTorrent.Installer
 
         public InstallerForm()
         {
+            _openFormCount++;
             try { SetCurrentProcessExplicitAppUserModelID("STORM.TORRENT.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-            try
-            {
-                var selfPath = Environment.ProcessPath;
-                if (!string.IsNullOrEmpty(selfPath))
-                    DeleteFileW(selfPath + ":Zone.Identifier");
-            }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            this.DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
+            this.SuspendLayout();
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
             ApplyTheme("STORM MIDNIGHT", isPreview: false);
             ApplyAccent(0, isPreview: false);
+            this.ResumeLayout(true);
+            if (!string.Equals(Environment.GetEnvironmentVariable("STORM_QA_SILENT_BG"), "1", StringComparison.Ordinal))
+            {
+                this.Opacity = 0.0;
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            this.PerformLayout();
+            this.Update();
+            if (this.Opacity < 1.0 && !IsDisposed)
+            {
+                _openFadeWatch = Stopwatch.StartNew();
+                _openFadeTimer = new System.Windows.Forms.Timer { Interval = 16 };
+                _openFadeTimer.Tick += (_, _) =>
+                {
+                    if (IsDisposed || _openFadeWatch == null)
+                    {
+                        _openFadeTimer?.Stop();
+                        return;
+                    }
+                    double t = Math.Clamp(_openFadeWatch.Elapsed.TotalMilliseconds / 160.0, 0.0, 1.0);
+                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    this.Opacity = eased;
+                    if (t >= 1.0)
+                    {
+                        this.Opacity = 1.0;
+                        _openFadeTimer?.Stop();
+                        _openFadeTimer?.Dispose();
+                        _openFadeTimer = null;
+                        _openFadeWatch = null;
+                    }
+                };
+                _openFadeTimer.Start();
+            }
         }
 
         private static readonly Color[] AccentPalette =
@@ -2323,10 +2444,20 @@ namespace StormTorrent.Installer
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && _appIcon != null)
+            if (disposing)
             {
-                try { this.Icon = null; }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                if (_openFadeTimer != null)
+                {
+                    _openFadeTimer.Stop();
+                    _openFadeTimer.Dispose();
+                    _openFadeTimer = null;
+                }
+                _openFadeWatch = null;
+                if (_appIcon != null)
+                {
+                    try { this.Icon = null; }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                }
             }
             base.Dispose(disposing);
             if (disposing)
@@ -2341,6 +2472,11 @@ namespace StormTorrent.Installer
                 {
                     _appIcon.Dispose();
                     _appIcon = null;
+                }
+                _openFormCount = Math.Max(0, _openFormCount - 1);
+                if (_openFormCount == 0)
+                {
+                    ClearDotGridCache();
                 }
             }
         }
@@ -2438,8 +2574,7 @@ namespace StormTorrent.Installer
             base.OnHandleCreated(e);
             try
             {
-                int dark = isDayTheme ? 0 : 1;
-                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+                ApplyDwmChrome();
                 try { RevokeDragDrop(this.Handle); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
                 DragAcceptFiles(this.Handle, true);
                 ChangeWindowMessageFilterEx(this.Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
@@ -2530,7 +2665,7 @@ namespace StormTorrent.Installer
             var initFontSpec = ResolveFontSpec("Century Gothic");
             this.Font = GetOrCreateFont(initFontSpec, 9.3f, FontStyle.Regular);
 
-            headerPanel = new Panel
+            headerPanel = new StormPanel
             {
                 Location = new Point(0, 0),
                 Size = new Size(840, 92),
@@ -2698,7 +2833,7 @@ namespace StormTorrent.Installer
             headerPanel.Controls.Add(cmbFont);
             this.Controls.Add(headerPanel);
 
-            bodyPanel = new Panel
+            bodyPanel = new StormPanel
             {
                 Location = new Point(22, 102),
                 Size = new Size(796, 408 + extraH),
@@ -2796,7 +2931,7 @@ namespace StormTorrent.Installer
             };
             this.Controls.Add(bodyPanel);
 
-            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
+            bottomPanel = new StormPanel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
             btnCancel = new VolumetricButton { Location = new Point(516, 13), Size = new Size(130, 38), ForeColor = Color.White };
             btnCancel.Click += (s, e) => this.Close();
             bottomPanel.Controls.Add(btnCancel);
@@ -2985,8 +3120,7 @@ namespace StormTorrent.Installer
             }
             if (IsHandleCreated)
             {
-                int dark = isDayTheme ? 0 : 1;
-                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                ApplyDwmChrome();
             }
             headerPanel.Invalidate();
             bodyPanel.Invalidate();
@@ -3474,10 +3608,11 @@ namespace StormTorrent.Installer
                 EnableWindowsLongPaths();
             }
 
+            bool assocChanged = false;
             if (opts.AssociateTorrent && !opts.Portable)
             {
                 onProgress?.Invoke(94, "associate");
-                RegisterTorrentAssociations(targetExe, targetIco);
+                assocChanged = RegisterTorrentAssociations(targetExe, targetIco);
             }
 
             if (opts.FirewallRules && !opts.Portable)
@@ -3486,7 +3621,10 @@ namespace StormTorrent.Installer
                 AddFirewallRules(targetExe, AppDisplayName);
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+            if (assocChanged)
+            {
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, IntPtr.Zero, IntPtr.Zero);
+            }
         }
 
         internal static void PerformUninstall(string installDir, bool silent)
@@ -3495,7 +3633,7 @@ namespace StormTorrent.Installer
             StopRunningProcesses();
 
             RemoveFirewallRules(AppDisplayName);
-            RemoveTorrentAssociations();
+            bool assocRemoved = RemoveTorrentAssociations();
             try
             {
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
@@ -3536,7 +3674,10 @@ namespace StormTorrent.Installer
                 try { Process.Start(psi); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+            if (assocRemoved)
+            {
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, IntPtr.Zero, IntPtr.Zero);
+            }
             if (!silent)
             {
                 MessageBox.Show(lp.UninstDone, lp.UninstTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -3553,8 +3694,18 @@ namespace StormTorrent.Installer
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
-        private static void RegisterTorrentAssociations(string targetExe, string targetIco)
+        private static bool SetRegistryValueIfChanged(RegistryKey? key, string name, string expected)
         {
+            if (key == null) return false;
+            var cur = key.GetValue(name) as string;
+            if (string.Equals(cur, expected, StringComparison.Ordinal)) return false;
+            key.SetValue(name, expected);
+            return true;
+        }
+
+        private static bool RegisterTorrentAssociations(string targetExe, string targetIco)
+        {
+            bool changed = false;
             try
             {
                 string iconVal = File.Exists(targetIco) ? $"{targetIco},0" : $"{targetExe},0";
@@ -3562,41 +3713,43 @@ namespace StormTorrent.Installer
 
                 using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\magnet"))
                 {
-                    k?.SetValue("", "URL:Magnet Protocol");
-                    k?.SetValue("URL Protocol", "");
+                    changed |= SetRegistryValueIfChanged(k, "", "URL:Magnet Protocol");
+                    changed |= SetRegistryValueIfChanged(k, "URL Protocol", "");
                 }
                 using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\magnet\DefaultIcon"))
                 {
-                    k?.SetValue("", iconVal);
+                    changed |= SetRegistryValueIfChanged(k, "", iconVal);
                 }
                 using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\magnet\shell\open\command"))
                 {
-                    k?.SetValue("", cmdVal);
+                    changed |= SetRegistryValueIfChanged(k, "", cmdVal);
                 }
 
                 const string progId = "STORMTORRENT.Torrent";
                 using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.torrent"))
                 {
-                    k?.SetValue("", progId);
+                    changed |= SetRegistryValueIfChanged(k, "", progId);
                 }
                 using (var k = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{progId}"))
                 {
-                    k?.SetValue("", "STORM TORRENT File");
+                    changed |= SetRegistryValueIfChanged(k, "", "STORM TORRENT File");
                 }
                 using (var k = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{progId}\DefaultIcon"))
                 {
-                    k?.SetValue("", iconVal);
+                    changed |= SetRegistryValueIfChanged(k, "", iconVal);
                 }
                 using (var k = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{progId}\shell\open\command"))
                 {
-                    k?.SetValue("", cmdVal);
+                    changed |= SetRegistryValueIfChanged(k, "", cmdVal);
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            return changed;
         }
 
-        private static void RemoveTorrentAssociations()
+        private static bool RemoveTorrentAssociations()
         {
+            bool changed = false;
             const string progId = "STORMTORRENT.Torrent";
             try
             {
@@ -3604,13 +3757,21 @@ namespace StormTorrent.Installer
                 {
                     var cur = k?.GetValue("") as string;
                     if (string.Equals(cur, progId, StringComparison.OrdinalIgnoreCase))
+                    {
                         k?.DeleteValue("", throwOnMissingValue: false);
+                        changed = true;
+                    }
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
             {
-                Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{progId}", throwOnMissingSubKey: false);
+                using var exists = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{progId}");
+                if (exists != null)
+                {
+                    Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{progId}", throwOnMissingSubKey: false);
+                    changed = true;
+                }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             try
@@ -3623,9 +3784,13 @@ namespace StormTorrent.Installer
                         ours = true;
                 }
                 if (ours)
+                {
                     Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\magnet", throwOnMissingSubKey: false);
+                    changed = true;
+                }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            return changed;
         }
 
         private static void RunNetsh(params string[] args)
