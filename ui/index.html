@@ -1038,7 +1038,7 @@
     }
   </style>
 </head>
-<body class="theme-midnight" data-struct="s1" data-icon-pack="prism_crystal_3d" data-layout-view="flagship">
+<body class="theme-midnight" data-struct="s1" data-icon-pack="studio_3d" data-layout-view="flagship">
   <a class="storm-skip-link" href="#mainContent">Skip to content</a>
   <canvas id="storm-canvas" aria-hidden="true"></canvas>
 
@@ -1059,7 +1059,7 @@
         </button>
         <img id="titleIcon" class="title-icon tb-icon" src="/icon.png" alt="STORM TORRENT"/>
         <span class="title-text" id="titleText">STORM TORRENT</span>
-        <span class="prism-badge-pair"><span class="storm-version-badge" data-app-version="3.2.2">3.2.2</span></span>
+        <span class="prism-badge-pair"><span class="storm-version-badge" data-app-version="3.2.3">3.2.3</span></span>
         <span class="live-pill" id="livePill">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -1074,7 +1074,7 @@
 
         <button class="pill-tag pill-emerald update-pill-btn hidden" id="btnUpdatePill" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 16V8" stroke="var(--ico-lime)"/><path d="M8.5 11.5L12 8l3.5 3.5" stroke="var(--ico-lime)"/></svg>
-          <span id="updatePillText">3.2.2</span>
+          <span id="updatePillText">3.2.3</span>
         </button>
 
         <button class="tb-search-btn" id="btnCmdPalette" type="button" data-i18n-title="cmd_palette_tip" data-storm-tip="Умный поиск и команды (Ctrl+K)" aria-label="Smart Search">
@@ -1795,7 +1795,7 @@
       <div class="sb-zone sb-right tabular" id="sbTelemetry"></div>
     </footer>
     <footer class="storm-legal-footer" id="stormLegalFooter" role="contentinfo" aria-label="STORM TEAM">
-      <span class="storm-legal-copy">STORM TEAM | STORM PRISM 5.0.0 | &#169; 2026 STORM TEAM. Все права защищены.</span>
+      <span class="storm-legal-copy">STORM TORRENT 3.2.3 | Разработано STORM TEAM | &#169; 2026 STORM TEAM. Все права защищены.</span>
     </footer>
   </div>
 
@@ -2398,7 +2398,7 @@
               </span>
               <span class="preview-state-badge" id="previewStateBadge">STORM MIDNIGHT - #8B5CF6 - Century Gothic</span>
             </div>
-            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="midnight">
+            <div class="appearance-preview-card hidden" id="appearancePreview" data-preview-theme="midnight" hidden>
               <div class="ap-titlebar">
                 <div class="ap-tb-left">
                   <span class="ap-logo-dot"></span>
@@ -2431,7 +2431,7 @@
                 </div>
               </div>
             </div>
-            <div id="stormLivePreviewHost" class="storm-live-preview-host" style="margin-top:10px;"></div>
+            <div id="stormLivePreviewHost" class="storm-live-preview-host"></div>
           </div>
 
           <div class="settings-section-card">
@@ -2494,7 +2494,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/></svg>
                 <span data-i18n="setting_icon_pack">Комплект иконок</span>
               </label>
-              <div class="hyp-option-grid hyp-grid-8" id="iconPackGrid"></div>
+              <div class="hyp-option-grid hyp-grid-5" id="iconPackGrid"></div>
             </div>
             <div class="form-row">
               <label class="form-label settings-pane-label">
@@ -3320,7 +3320,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="9" y="9" width="6" height="6" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.26"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
-              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.2.2</span>
+              <span class="pill-tag" id="badgeSystemVersion">STORM TORRENT 3.2.3</span>
             </div>
             <div class="settings-grid">
               <label class="toggle-label">
@@ -3528,7 +3528,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM TORRENT" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> TORRENT</div>
-              <div class="about-ver-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div class="about-ver tabular" id="aboutVersion">3.2.2</div><span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span></div>
+              <div class="about-ver-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div class="about-ver tabular" id="aboutVersion">3.2.3</div><span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span></div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Сверхлегкий и быстрый BitTorrent-клиент для Windows и Android на Rust и librqbit с шифрованием MSE/PE, фильтрацией 1G1R/DAT, RAM-кэшем записи и Mobile PWA.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
@@ -3542,7 +3542,7 @@
 
           <div class="about-ack-card">
             <strong data-i18n="ack_title">Благодарности и экосистема</strong>
-            <p data-i18n="ack_summary">Rust, librqbit, Tokio, Axum, tao/wry, ClrMamePro / No-Intro / Redump DAT, STORM LIMITS, STORM READER, STORM MINERVA - STORM PRISM (STORM AURORA FLUID).</p>
+            <p data-i18n="ack_summary">Rust, librqbit, Tokio, Axum, tao/wry, ClrMamePro / No-Intro / Redump DAT, STORM LIMITS, STORM READER, STORM MINERVA - STORM PRISM (STORM PRISM 5.0.0).</p>
           </div>
         </div>
         </div>
@@ -3715,7 +3715,7 @@
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateComment">Комментарий</label>
-              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.2.2"/>
+              <input class="storm-input" id="createComment" type="text" placeholder="Created with STORM TORRENT 3.2.3"/>
             </div>
             <div class="form-row">
               <label class="form-label" id="lblCreateTrackers">Трекеры (по одному в строке)</label>

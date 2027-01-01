@@ -44,7 +44,7 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "prism_crystal_3d".to_string()
+    "studio_3d".to_string()
 }
 
 fn default_layout_view() -> String {
@@ -594,15 +594,13 @@ pub fn normalize_nav_structure(raw: &str) -> String {
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "prism_crystal_3d" => "prism_crystal_3d",
-        "isometric_diorama_3d" => "isometric_diorama_3d",
-        "candy_lacquer_studio" => "candy_lacquer_studio",
-        "stained_glass_facets" => "stained_glass_facets",
-        "cyber_hologram_tube" => "cyber_hologram_tube",
-        "tactile_clay_soft3d" => "tactile_clay_soft3d",
-        "horology_microgear" => "horology_microgear",
-        "obsidian_plasma_core" => "obsidian_plasma_core",
-        _ => "prism_crystal_3d",
+        "minimal" => "minimal",
+        "studio_3d" => "studio_3d",
+        "neo_enamel" => "neo_enamel",
+        "vector_ink" => "vector_ink",
+        "duotone_pro" => "duotone_pro",
+        // Legacy prism_* / sovereign_3d packs normalize gracefully to studio_3d
+        _ => "studio_3d",
     }
     .to_string()
 }
@@ -1788,7 +1786,7 @@ mod tests {
         assert_eq!(parsed.sidebar_width, 268);
         assert!(parsed.ecosystem_profile_sync);
         assert_eq!(parsed.nav_structure, "s1");
-        assert_eq!(parsed.icon_pack, "prism_crystal_3d");
+        assert_eq!(parsed.icon_pack, "studio_3d");
         assert_eq!(parsed.layout_view, "flagship");
         assert!(!parsed.icon_only_nav);
         assert!(!parsed.reduced_motion);
@@ -1951,13 +1949,21 @@ mod tests {
     }
 
     #[test]
-    fn default_theme_is_midnight_and_icon_packs_are_prism_only() {
+    fn default_theme_is_midnight_and_icon_packs_are_monolith_5() {
         assert_eq!(AppSettings::default().theme, "midnight");
+        assert_eq!(AppSettings::default().icon_pack, "studio_3d");
         assert_eq!(normalize_theme_name(""), "midnight");
         assert_eq!(normalize_theme_name("unknown_theme"), "midnight");
-        assert_eq!(normalize_icon_pack("minimal"), "prism_crystal_3d");
-        assert_eq!(normalize_icon_pack("studio_3d"), "prism_crystal_3d");
         for pack in [
+            "minimal",
+            "studio_3d",
+            "neo_enamel",
+            "vector_ink",
+            "duotone_pro",
+        ] {
+            assert_eq!(normalize_icon_pack(pack), pack);
+        }
+        for legacy in [
             "prism_crystal_3d",
             "isometric_diorama_3d",
             "candy_lacquer_studio",
@@ -1966,8 +1972,10 @@ mod tests {
             "tactile_clay_soft3d",
             "horology_microgear",
             "obsidian_plasma_core",
+            "sovereign_3d",
+            "unknown_pack",
         ] {
-            assert_eq!(normalize_icon_pack(pack), pack);
+            assert_eq!(normalize_icon_pack(legacy), "studio_3d");
         }
     }
 }

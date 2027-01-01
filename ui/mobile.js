@@ -10,18 +10,15 @@
     el.textContent = "";
   }
   const APPROVED_ICON_PACKS = [
-    { id: "prism_crystal_3d", key: "pack_prism_crystal_3d" },
-    { id: "isometric_diorama_3d", key: "pack_isometric_diorama_3d" },
-    { id: "candy_lacquer_studio", key: "pack_candy_lacquer_studio" },
-    { id: "stained_glass_facets", key: "pack_stained_glass_facets" },
-    { id: "cyber_hologram_tube", key: "pack_cyber_hologram_tube" },
-    { id: "tactile_clay_soft3d", key: "pack_tactile_clay_soft3d" },
-    { id: "horology_microgear", key: "pack_horology_microgear" },
-    { id: "obsidian_plasma_core", key: "pack_obsidian_plasma_core" }
+    { id: "minimal", key: "pack_minimal" },
+    { id: "studio_3d", key: "pack_studio_3d" },
+    { id: "neo_enamel", key: "pack_neo_enamel" },
+    { id: "vector_ink", key: "pack_vector_ink" },
+    { id: "duotone_pro", key: "pack_duotone_pro" }
   ];
   function normalizeMobileIconPack(raw) {
-    const v = String(raw || "prism_crystal_3d").trim().toLowerCase();
-    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "prism_crystal_3d";
+    const v = String(raw || "studio_3d").trim().toLowerCase();
+    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "studio_3d";
   }
   function renderPrismIcon(key, size, packId) {
     const pk = normalizeMobileIconPack(packId || document.body.getAttribute("data-icon-pack"));
