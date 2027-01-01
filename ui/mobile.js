@@ -20,32 +20,31 @@
     const v = String(raw || "studio_3d").trim().toLowerCase();
     return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "studio_3d";
   }
-  function renderPrismIcon(key, size, packId) {
+  function renderPrismIcon(key, size, packId, onAccent) {
     const pk = normalizeMobileIconPack(packId || document.body.getAttribute("data-icon-pack"));
     if (window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.render === "function") {
-      return window.STORM_PRISM.PrismIcons.render(key, size || 18, pk);
+      return window.STORM_PRISM.PrismIcons.render(key, size || 18, pk, !!onAccent);
     }
     return "";
   }
+  function renderMonolithIcon(key, size, extraClass, onAccent) {
+    const svg = renderPrismIcon(key, size || 16, null, onAccent);
+    if (!svg || !extraClass) return svg;
+    return svg.replace('class="storm-ico ', `class="storm-ico ${escapeHtml(extraClass)} `);
+  }
   function applyMobilePrismIcons(packId) {
     const pk = normalizeMobileIconPack(packId || document.body.getAttribute("data-icon-pack"));
-    const navMap = { torrents: "layers", add: "download", stats: "chart", settings: "settings" };
-    document.querySelectorAll(".bottom-nav .nav-btn[data-tab]").forEach((btn) => {
-      const k = navMap[btn.getAttribute("data-tab")];
-      if (!k) return;
-      const oldSvg = btn.querySelector("svg");
-      const wrap = document.createElement("span");
-      setSafeHtml(wrap, renderPrismIcon(k, 22, pk));
-      if (oldSvg && wrap.firstChild) oldSvg.replaceWith(wrap.firstChild);
-    });
-    const pairMap = [["btn-mode-phone", "remote", 18], ["btn-mode-pc", "cpu", 18], ["btn-alt-speed", "sparkles", 20]];
-    pairMap.forEach(([id, key, sz]) => {
-      const btn = $(id);
-      if (!btn) return;
-      const oldSvg = btn.querySelector("svg");
-      const w = document.createElement("span");
-      setSafeHtml(w, renderPrismIcon(key, sz, pk));
-      if (oldSvg && w.firstChild) oldSvg.replaceWith(w.firstChild);
+    if (window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.upgradeDom === "function") {
+      window.STORM_PRISM.PrismIcons.upgradeDom(document, pk);
+    }
+    document.querySelectorAll("#mob-icon-pack-grid [data-mob-pack]").forEach((tile) => {
+      const tilePack = normalizeMobileIconPack(tile.getAttribute("data-mob-pack"));
+      const tileSvg = tile.querySelector("svg[data-monolith-icon], svg[data-storm-icon]");
+      if (tileSvg && tileSvg.getAttribute("data-storm-pack") !== tilePack) {
+        const w = document.createElement("span");
+        setSafeHtml(w, renderPrismIcon("torrent", 22, tilePack, false));
+        if (w.firstElementChild) tileSvg.replaceWith(w.firstElementChild);
+      }
     });
     const aboutHead = document.querySelector(".mobile-about-head");
     if (aboutHead) {
@@ -55,7 +54,7 @@
         badge.className = "storm-ico-prism-badge";
         aboutHead.appendChild(badge);
       }
-      setSafeHtml(badge, renderPrismIcon("torrent", 22, pk));
+      setSafeHtml(badge, renderPrismIcon("torrent", 22, pk, false));
     }
   }
   function syncMobileLangFlag() {
@@ -3612,21 +3611,24 @@
 
   // STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
   const StormContextMenu = (function () {
-    const ICONS = {
-      copy: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-cyan)"/></svg>',
-      paste: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
-      selectAll: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M8 12h8M12 8v8" stroke="var(--ico-indigo)"/></svg>',
-      refresh: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" stroke="var(--ico-sky)"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
-      theme: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="13.5" cy="6.5" r="1" fill="var(--ico-pink)" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="var(--ico-amber)" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="var(--ico-emerald)" stroke="none"/></svg>',
-      settings: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.18"/></svg>',
-      add: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>',
-      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12.5" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="4.5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
-      play: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4.5 18.6 12 6 19.5 6 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/></svg>',
-      pause: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>',
-      info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
-      close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>',
-      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="var(--ico-orange)"/><path d="M19 6l-1 13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 10.5v6.5M14 10.5v6.5" stroke="var(--ico-rose)"/></svg>'
+    const ICON_KEY_MAP = {
+      copy: "copy",
+      paste: "file_doc",
+      selectAll: "grid",
+      refresh: "sync",
+      theme: "palette",
+      settings: "settings",
+      add: "plus",
+      stats: "chart",
+      play: "play",
+      pause: "pause",
+      info: "info",
+      close: "close",
+      trash: "trash"
     };
+    function getCtxIcon(name) {
+      return renderMonolithIcon(ICON_KEY_MAP[name] || "info", 16);
+    }
 
     function safeCopy(text) {
       const val = String(text || "");
@@ -3708,7 +3710,7 @@
           if (it.disabled) btn.disabled = true;
           const ico = document.createElement("span");
           ico.className = "storm-ctx-ico";
-          setSafeHtml(ico, ICONS[it.icon] || ICONS.info);
+          setSafeHtml(ico, getCtxIcon(it.icon));
           const lbl = document.createElement("span");
           lbl.className = "storm-ctx-lbl";
           lbl.textContent = String(it.label || "");
@@ -3815,7 +3817,7 @@
       };
     }
 
-    return { ICONS, safeCopy, createContextMenu, bindUniversalContextMenus: createContextMenu };
+    return { getCtxIcon, ICONS: ICON_KEY_MAP, safeCopy, createContextMenu, bindUniversalContextMenus: createContextMenu };
   })();
 
   function cycleMobileTheme() {

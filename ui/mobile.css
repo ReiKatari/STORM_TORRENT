@@ -3136,6 +3136,11 @@ body.theme-day .pc-modal-foot {
   display: inline-block;
   vertical-align: middle;
   shape-rendering: geometricPrecision;
+  filter: none;
+}
+
+.action-btn .storm-ico[data-monolith-on-accent="1"] {
+  color: #ffffff;
 }
 
 .mode-pill svg[data-storm-icon] {

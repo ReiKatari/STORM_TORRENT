@@ -1416,7 +1416,7 @@ namespace StormTorrent.Installer
             var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(info))
                 return info.Split('+')[0].TrimStart('v', 'V');
-            return "3.2.4";
+            return "3.2.5";
         }
 
         private static readonly LangPack[] Languages = BuildLanguages();

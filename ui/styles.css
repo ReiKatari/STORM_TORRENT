@@ -10815,6 +10815,34 @@ html[dir="rtl"] .guide-card-num {
   display: inline-block;
   vertical-align: middle;
   shape-rendering: geometricPrecision;
+  filter: none;
+}
+
+.btn-primary .storm-ico[data-monolith-on-accent="1"],
+.btn-danger .storm-ico[data-monolith-on-accent="1"],
+.btn-emerald .storm-ico[data-monolith-on-accent="1"] {
+  color: #ffffff;
+}
+
+.storm-ico[data-storm-icon="chevron_up"],
+.storm-ico[data-storm-icon="chevron_down"] {
+  transition: transform 0.18s ease;
+}
+
+.empty-state-icon .storm-ico[data-storm-icon],
+.drop-overlay-icon .storm-ico[data-storm-icon] {
+  width: 36px;
+  height: 36px;
+}
+
+.stat-icon .storm-ico[data-storm-icon] {
+  width: 22px;
+  height: 22px;
+}
+
+.torrent-icon .storm-ico[data-storm-icon] {
+  width: 22px;
+  height: 22px;
 }
 
 #btnCmdPalette svg[data-storm-icon] {

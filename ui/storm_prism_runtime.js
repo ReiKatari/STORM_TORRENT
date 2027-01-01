@@ -1401,7 +1401,16 @@ const StormPrismIcons = (function () {
     tags: "#f59e0b", remote: "#3b82f6", archive: "#d97706", installer: "#6366f1",
     emulator: "#8b5cf6", vpn: "#0ea5e9", minerva: "#7c3aed", keys: "#eab308",
     terminal: "#10b981", database: "#0284c7", legal: "#d97706", bell: "#f59e0b",
-    trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899"
+    trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899",
+    upload: "#10b981", pause: "#f59e0b", force_start: "#f97316", magnet: "#ec4899",
+    file_plus: "#8b5cf6", check_circle: "#10b981", rss: "#f97316", camera: "#06b6d4",
+    grid: "#8b5cf6", table: "#0ea5e9", sort: "#6366f1", globe: "#0284c7",
+    zoom: "#3b82f6", droplet: "#ec4899", type_font: "#6366f1", layout: "#8b5cf6",
+    gauge: "#f59e0b", copy: "#0ea5e9", edit: "#f59e0b", folder_plus: "#f59e0b",
+    folder_open: "#fbbf24", file_doc: "#38bdf8", plus: "#10b981", close: "#ef4444",
+    info: "#0ea5e9", chevron_up: "#818cf8", chevron_down: "#818cf8", arrow_top: "#34d399",
+    arrow_bottom: "#fb923c", bolt: "#fbbf24", external: "#06b6d4", reset: "#6366f1",
+    filter: "#8b5cf6"
   };
 
   const ENAMEL_PAL = {
@@ -1436,7 +1445,40 @@ const StormPrismIcons = (function () {
     trash:     { bg: "#b91c1c", dark: "#7f1d1d", hi: "#fca5a5", a: "#e2e8f0" },
     sync:      { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
     download:  { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    sparkles:  { bg: "#9333ea", dark: "#581c87", hi: "#d8b4fe", a: "#fde047" }
+    sparkles:  { bg: "#9333ea", dark: "#581c87", hi: "#d8b4fe", a: "#fde047" },
+    upload:       { bg: "#059669", dark: "#065f46", hi: "#6ee7b7", a: "#fde047" },
+    pause:        { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#ffffff" },
+    force_start:  { bg: "#ea580c", dark: "#9a3412", hi: "#fdba74", a: "#fde047" },
+    magnet:       { bg: "#db2777", dark: "#831843", hi: "#f9a8d4", a: "#38bdf8" },
+    file_plus:    { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#34d399" },
+    check_circle: { bg: "#059669", dark: "#064e3b", hi: "#6ee7b7", a: "#fef08a" },
+    rss:          { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fef08a" },
+    camera:       { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#fde047" },
+    grid:         { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
+    table:        { bg: "#0284c7", dark: "#075985", hi: "#7dd3fc", a: "#34d399" },
+    sort:         { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#22d3ee" },
+    globe:        { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#34d399" },
+    zoom:         { bg: "#2563eb", dark: "#1e3a8a", hi: "#93c5fd", a: "#fde047" },
+    droplet:      { bg: "#e11d48", dark: "#881337", hi: "#fda4af", a: "#38bdf8" },
+    type_font:    { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fde047" },
+    layout:       { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#22d3ee" },
+    gauge:        { bg: "#d97706", dark: "#78350f", hi: "#fde68a", a: "#34d399" },
+    copy:         { bg: "#0284c7", dark: "#0c4a6e", hi: "#bae6fd", a: "#34d399" },
+    edit:         { bg: "#ca8a04", dark: "#713f12", hi: "#fef08a", a: "#38bdf8" },
+    folder_plus:  { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#34d399" },
+    folder_open:  { bg: "#ea580c", dark: "#9a3412", hi: "#fed7aa", a: "#38bdf8" },
+    file_doc:     { bg: "#0284c7", dark: "#0c4a6e", hi: "#bae6fd", a: "#fde047" },
+    plus:         { bg: "#059669", dark: "#065f46", hi: "#6ee7b7", a: "#fde047" },
+    close:        { bg: "#dc2626", dark: "#7f1d1d", hi: "#fca5a5", a: "#ffffff" },
+    info:         { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
+    chevron_up:   { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#22d3ee" },
+    chevron_down: { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fbbf24" },
+    arrow_top:    { bg: "#059669", dark: "#065f46", hi: "#6ee7b7", a: "#38bdf8" },
+    arrow_bottom: { bg: "#ea580c", dark: "#9a3412", hi: "#fdba74", a: "#fde047" },
+    bolt:         { bg: "#d97706", dark: "#78350f", hi: "#fde047", a: "#38bdf8" },
+    external:     { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
+    reset:        { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#34d399" },
+    filter:       { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#fbbf24" }
   };
 
   const ICON_PAL = {
@@ -1471,7 +1513,50 @@ const StormPrismIcons = (function () {
     trash:     ["#fb7185", "#475569", "#dc2626"],
     sync:      ["#34d399", "#0284c7", "#6366f1"],
     download:  ["#22d3ee", "#059669", "#38bdf8"],
-    sparkles:  ["#f472b6", "#6366f1", "#fde047"]
+    sparkles:  ["#f472b6", "#6366f1", "#fde047"],
+    upload:       ["#34d399", "#059669", "#fde047"],
+    pause:        ["#fbbf24", "#d97706", "#fde68a"],
+    force_start:  ["#fb923c", "#ea580c", "#fde047"],
+    magnet:       ["#ec4899", "#ef4444", "#38bdf8"],
+    file_plus:    ["#a78bfa", "#6366f1", "#34d399"],
+    check_circle: ["#34d399", "#059669", "#fef08a"],
+    rss:          ["#fb923c", "#ea580c", "#fde047"],
+    camera:       ["#22d3ee", "#0284c7", "#fde047"],
+    grid:         ["#a78bfa", "#6366f1", "#38bdf8"],
+    table:        ["#38bdf8", "#0284c7", "#34d399"],
+    sort:         ["#818cf8", "#4f46e5", "#22d3ee"],
+    globe:        ["#38bdf8", "#0284c7", "#34d399"],
+    zoom:         ["#60a5fa", "#2563eb", "#fde047"],
+    droplet:      ["#f43f5e", "#ec4899", "#38bdf8"],
+    type_font:    ["#818cf8", "#6366f1", "#fde047"],
+    layout:       ["#a78bfa", "#7c3aed", "#22d3ee"],
+    gauge:        ["#fbbf24", "#ea580c", "#34d399"],
+    copy:         ["#38bdf8", "#0284c7", "#a78bfa"],
+    edit:         ["#fde047", "#d97706", "#38bdf8"],
+    folder_plus:  ["#fbbf24", "#d97706", "#34d399"],
+    folder_open:  ["#fde047", "#ea580c", "#38bdf8"],
+    file_doc:     ["#38bdf8", "#2563eb", "#fde047"],
+    plus:         ["#34d399", "#059669", "#fde047"],
+    close:        ["#fb7185", "#dc2626", "#fecdd3"],
+    info:         ["#38bdf8", "#0284c7", "#fde047"],
+    chevron_up:   ["#818cf8", "#4f46e5", "#22d3ee"],
+    chevron_down: ["#818cf8", "#4f46e5", "#fbbf24"],
+    arrow_top:    ["#34d399", "#059669", "#38bdf8"],
+    arrow_bottom: ["#fb923c", "#ea580c", "#fde047"],
+    bolt:         ["#fde047", "#f59e0b", "#38bdf8"],
+    external:     ["#22d3ee", "#0284c7", "#34d399"],
+    reset:        ["#818cf8", "#4f46e5", "#34d399"],
+    filter:       ["#a78bfa", "#6366f1", "#fbbf24"]
+  };
+
+  const TORRENT_ICON_KEYS = {
+    upload: true, pause: true, force_start: true, magnet: true, file_plus: true,
+    check_circle: true, rss: true, camera: true, grid: true, table: true,
+    sort: true, globe: true, zoom: true, droplet: true, type_font: true,
+    layout: true, gauge: true, copy: true, edit: true, folder_plus: true,
+    folder_open: true, file_doc: true, plus: true, close: true, info: true,
+    chevron_up: true, chevron_down: true, arrow_top: true, arrow_bottom: true,
+    bolt: true, external: true, reset: true, filter: true
   };
 
   /* 5 RESTORED STORM MONOLITH PACKS (studio_3d default; prism_* / sovereign_3d normalized to studio_3d) */
@@ -1577,6 +1662,39 @@ const StormPrismIcons = (function () {
     sync: `<path d="M6.8 9.6A5.6 5.6 0 0 1 16.8 9M14 9h3V6M17.2 14.4A5.6 5.6 0 0 1 7.2 15M10 15H7v3" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
     download: `<path d="M12 4.5v10m0 0-3.6-3.6M12 14.5l3.6-3.6" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
     sparkles: `<g transform="translate(-1.00,0.05)"><path d="M12 3.8 13.8 9 19 10.8 13.8 12.6 12 17.8 10.2 12.6 5 10.8 10.2 9 12 3.8Z" fill="${col}"/><path d="M18.2 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="${col}"/></g>`,
+    upload: `<path d="M12 14.5v-10m0 0-3.6 3.6M12 4.5l3.6 3.6" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
+    pause: `<rect x="6" y="4.5" width="4.4" height="15" rx="1.6" fill="${col}"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.6" fill="${col}"/>`,
+    force_start: `<path d="M4.5 6 12.5 12 4.5 18V6Z" fill="${col}"/><path d="M12.5 6 20.5 12l-8 6V6Z" fill="${col}"/>`,
+    magnet: `<g transform="translate(0,1.00)"><path d="M6 5v6.5a6 6 0 0 0 12 0V5" fill="none" stroke="${col}" stroke-width="3.4" stroke-linecap="butt"/><rect x="4.3" y="4.5" width="3.4" height="3.2" rx="0.6" fill="${col}"/><rect x="16.3" y="4.5" width="3.4" height="3.2" rx="0.6" fill="${col}"/></g>`,
+    file_plus: `<path d="M6 3.5h8l4.5 4.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5Z" fill="${col}"/><path d="M12 10.5v5.6M9.2 13.3h5.6" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>`,
+    check_circle: `<circle cx="12" cy="12" r="8.4" fill="${col}"/><path d="m8.2 12.2 2.6 2.6 5.2-5.4" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    rss: `<circle cx="6.2" cy="17.8" r="2.1" fill="${col}"/><path d="M4.5 10.8a8.7 8.7 0 0 1 8.7 8.7M4.5 5.2A14.3 14.3 0 0 1 18.8 19.5" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    camera: `<rect x="3.5" y="6.8" width="17" height="12.4" rx="2.6" fill="${col}"/><path d="M8.4 6.8 9.8 4.4h4.4l1.4 2.4" fill="${col}"/><circle cx="12" cy="13" r="3.4" fill="#ffffff"/>`,
+    grid: `<rect x="4" y="4" width="6.8" height="6.8" rx="1.6" fill="${col}"/><rect x="13.2" y="4" width="6.8" height="6.8" rx="1.6" fill="${col}"/><rect x="4" y="13.2" width="6.8" height="6.8" rx="1.6" fill="${col}"/><rect x="13.2" y="13.2" width="6.8" height="6.8" rx="1.6" fill="${col}"/>`,
+    table: `<rect x="3.5" y="4.5" width="17" height="15" rx="2.4" fill="${col}"/><path d="M3.5 9.6h17M9.2 9.6v9.9" stroke="#ffffff" stroke-width="1.8"/>`,
+    sort: `<path d="M8.2 18.5V6m0 0-3 3M8.2 6l3 3M15.8 5.5V18m0 0-3-3m3 3 3-3" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    globe: `<circle cx="12" cy="12" r="8.2" fill="${col}"/><path d="M4.2 12h15.6M12 4.2c2.5 2.4 2.5 13.2 0 15.6M12 4.2c-2.5 2.4-2.5 13.2 0 15.6" stroke="#ffffff" stroke-width="1.35"/>`,
+    zoom: `<circle cx="10.6" cy="10.6" r="6.4" fill="${col}"/><path d="M10.6 7.8v5.6M7.8 10.6h5.6" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/><path d="m15.4 15.4 4.2 4.2" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`,
+    droplet: `<path d="M12 3.2c3.2 4.4 6.8 7.8 6.8 11.4a6.8 6.8 0 0 1-13.6 0c0-3.6 3.6-7 6.8-11.4Z" fill="${col}"/>`,
+    type_font: `<path d="M4.5 6.2h11M10 6.2v12.6M14.2 11h5.6M17 11v7.8" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
+    layout: `<rect x="3.5" y="4.2" width="17" height="15.6" rx="2.4" fill="${col}"/><path d="M9.4 4.2v15.6M9.4 10h11.1" stroke="#ffffff" stroke-width="1.8"/>`,
+    gauge: `<g transform="translate(0,1.26)"><path d="M4.8 16.8a8.2 8.2 0 1 1 14.4 0" stroke="${col}" stroke-width="2.4" stroke-linecap="round"/><path d="M12 14.2 16.2 9.4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="14.5" r="2.1" fill="${col}"/></g>`,
+    copy: `<rect x="8.6" y="8.2" width="11" height="11.8" rx="2.1" fill="${col}"/><path d="M6.4 15.6H5.8A1.8 1.8 0 0 1 4 13.8V5.8A1.8 1.8 0 0 1 5.8 4h8a1.8 1.8 0 0 1 1.8 1.8v.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
+    edit: `<path d="m14.8 5.2 4 4L9.2 18.8H5.2v-4l9.6-9.6Z" fill="${col}"/><path d="M4.5 20.4h15" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/>`,
+    folder_plus: `<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7Z" fill="${col}"/><path d="M12 10.6v5.4M9.3 13.3h5.4" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`,
+    folder_open: `<path d="M3.2 7.5A1.5 1.5 0 0 1 4.7 6h4.6l2 2H19a1.5 1.5 0 0 1 1.5 1.5v1.6H6L3.2 17.5V7.5Z" fill="${col}"/><path d="M6.4 11.8h14.4l-2.2 6.8a1.2 1.2 0 0 1-1.2.9H4.2l2.2-7.7Z" fill="${col}" fill-opacity="0.72"/>`,
+    file_doc: `<path d="M6 3.5h8l4.5 4.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5Z" fill="${col}"/><path d="M8.4 11.8h7.2M8.4 15.2h5.2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>`,
+    plus: `<circle cx="12" cy="12" r="8.4" fill="${col}"/><path d="M12 8.2v7.6M8.2 12h7.6" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>`,
+    close: `<path d="M6.6 6.6 17.4 17.4M17.4 6.6 6.6 17.4" stroke="${col}" stroke-width="2.6" stroke-linecap="round"/>`,
+    info: `<circle cx="12" cy="12" r="8.4" fill="${col}"/><path d="M12 11.2v4.8" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="8.1" r="1.25" fill="#ffffff"/>`,
+    chevron_up: `<path d="m6.2 14.8 5.8-5.8 5.8 5.8" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chevron_down: `<path d="m6.2 9.2 5.8 5.8 5.8-5.8" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_top: `<path d="M5.5 5.4h13" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M12 19V9m0 0-4.2 4.2M12 9l4.2 4.2" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_bottom: `<path d="M5.5 18.6h13" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M12 5v10m0 0-4.2-4.2M12 15l4.2-4.2" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    bolt: `<path d="M13.5 3.2 5.8 13.2h5.2l-1 7.6 8.2-10.2h-5.3l.6-7.4Z" fill="${col}"/>`,
+    external: `<path d="M14.2 4.5h5.3v5.3M19.2 4.8 11.4 12.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.2 5.8H6.4A1.9 1.9 0 0 0 4.5 7.7v9.9a1.9 1.9 0 0 0 1.9 1.9h9.9a1.9 1.9 0 0 0 1.9-1.9v-3.8" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
+    reset: `<path d="M6.4 12A5.8 5.8 0 1 1 8.4 16.4M6.2 7.2v4.6h4.6" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    filter: `<path d="M4 5.5h16l-6.2 7.1V18l-3.6 1.8v-7.2L4 5.5Z" fill="${col}"/>`,
     };
     return m[key] || m.home;
   }
@@ -1615,6 +1733,39 @@ const StormPrismIcons = (function () {
     sync: `<path d="M6.8 9.6A5.6 5.6 0 0 1 16.8 9M14 9h3V6" stroke="${col}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.2 14.4A5.6 5.6 0 0 1 7.2 15M10 15H7v3" stroke="${acc}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`,
     download: `<path d="M12 4.5v10m0 0-3.6-3.6M12 14.5l3.6-3.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
     sparkles: `<g transform="translate(-1.00,0.05)"><path d="M12 3.8 13.8 9 19 10.8 13.8 12.6 12 17.8 10.2 12.6 5 10.8 10.2 9 12 3.8Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M18.2 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="${acc}"/></g>`,
+    upload: `<path d="M12 14.5v-10m0 0-3.6 3.6M12 4.5l3.6 3.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
+    pause: `<rect x="6" y="4.5" width="4.2" height="15" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75"/>`,
+    force_start: `<path d="M4.5 6 12.5 12 4.5 18V6Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M12.5 6 20.5 12l-8 6V6Z" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    magnet: `<g transform="translate(0,0.90)"><path d="M6.2 5v6.4a5.8 5.8 0 0 0 11.6 0V5" fill="none" stroke="${col}" stroke-width="1.9"/><path d="M6.2 5v3.2M17.8 5v3.2" stroke="${acc}" stroke-width="2.4" stroke-linecap="round"/></g>`,
+    file_plus: `<path d="M6 3.5h8l4.5 4.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 10.6v5.4M9.3 13.3h5.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
+    check_circle: `<circle cx="12" cy="12" r="8.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m8.2 12.2 2.6 2.6 5.2-5.4" stroke="${acc}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
+    rss: `<circle cx="6.4" cy="17.6" r="2" fill="${acc}"/><path d="M4.8 11a8.2 8.2 0 0 1 8.2 8.2M4.8 5.6A13.6 13.6 0 0 1 18.4 19.2" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
+    camera: `<rect x="3.5" y="6.8" width="17" height="12.4" rx="2.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M8.5 6.8 9.9 4.5h4.2l1.4 2.3" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" stroke="${acc}" stroke-width="1.75"/>`,
+    grid: `<rect x="4.2" y="4.2" width="6.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.7"/><rect x="13.3" y="4.2" width="6.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.7"/><rect x="4.2" y="13.3" width="6.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.7"/><rect x="13.3" y="13.3" width="6.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.7"/>`,
+    table: `<rect x="3.5" y="4.5" width="17" height="15" rx="2.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M3.5 9.6h17M9.2 9.6v9.9" stroke="${acc}" stroke-width="1.6"/>`,
+    sort: `<path d="M8.2 18.5V6m0 0-3 3M8.2 6l3 3" stroke="${col}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.8 5.5V18m0 0-3-3m3 3 3-3" stroke="${acc}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`,
+    globe: `<circle cx="12" cy="12" r="8.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M4.2 12h15.6M12 4.2c2.4 2.4 2.4 13.2 0 15.6M12 4.2c-2.4 2.4-2.4 13.2 0 15.6" stroke="${acc}" stroke-width="1.4"/>`,
+    zoom: `<circle cx="10.6" cy="10.6" r="6.3" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M10.6 8v5.2M8 10.6h5.2" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/><path d="m15.4 15.4 4.2 4.2" stroke="${col}" stroke-width="1.9" stroke-linecap="round"/>`,
+    droplet: `<path d="M12 3.4c3.2 4.3 6.6 7.7 6.6 11.2a6.6 6.6 0 0 1-13.2 0c0-3.5 3.4-6.9 6.6-11.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M9.6 15.2a3.2 3.2 0 0 0 2.6 2.2" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`,
+    type_font: `<path d="M4.5 6.2h11M10 6.2v12.6" stroke="${col}" stroke-width="1.85" stroke-linecap="round"/><path d="M14.2 11h5.6M17 11v7.8" stroke="${acc}" stroke-width="1.85" stroke-linecap="round"/>`,
+    layout: `<rect x="3.5" y="4.2" width="17" height="15.6" rx="2.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M9.4 4.2v15.6M9.4 10h11.1" stroke="${acc}" stroke-width="1.65"/>`,
+    gauge: `<g transform="translate(0,1.26)"><path d="M4.8 16.8a8.2 8.2 0 1 1 14.4 0" stroke="${col}" stroke-width="1.85" stroke-linecap="round"/><path d="M12 14.2 16.2 9.4" stroke="${acc}" stroke-width="1.85" stroke-linecap="round"/><circle cx="12" cy="14.5" r="1.9" fill="${acc}" stroke="${col}" stroke-width="1.2"/></g>`,
+    copy: `<rect x="8.6" y="8.2" width="11" height="11.8" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M6.4 15.6H5.8A1.8 1.8 0 0 1 4 13.8V5.8A1.8 1.8 0 0 1 5.8 4h8a1.8 1.8 0 0 1 1.8 1.8v.6" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
+    edit: `<path d="m14.8 5.2 4 4L9.2 18.8H5.2v-4l9.6-9.6Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M4.5 20.4h15" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
+    folder_plus: `<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 10.6v5.4M9.3 13.3h5.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
+    folder_open: `<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.4l2 2H19a1.5 1.5 0 0 1 1.5 1.5v2" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M6.2 11.6h14.3l-2.1 6.7a1.2 1.2 0 0 1-1.2.9H4.2l2-7.6Z" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    file_doc: `<path d="M6 3.5h8l4.5 4.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M8.4 11.8h7.2M8.4 15.2h5.2" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
+    plus: `<circle cx="12" cy="12" r="8.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M12 8.2v7.6M8.2 12h7.6" stroke="${acc}" stroke-width="1.85" stroke-linecap="round"/>`,
+    close: `<path d="M6.6 6.6 17.4 17.4M17.4 6.6 6.6 17.4" stroke="${acc}" stroke-width="2.1" stroke-linecap="round"/>`,
+    info: `<circle cx="12" cy="12" r="8.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M12 11.2v4.8" stroke="${acc}" stroke-width="1.85" stroke-linecap="round"/><circle cx="12" cy="8.1" r="1.15" fill="${acc}"/>`,
+    chevron_up: `<path d="m6.2 14.8 5.8-5.8 5.8 5.8" stroke="${acc}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    chevron_down: `<path d="m6.2 9.2 5.8 5.8 5.8-5.8" stroke="${acc}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_top: `<path d="M5.5 5.4h13" stroke="${col}" stroke-width="1.85" stroke-linecap="round"/><path d="M12 19V9m0 0-4.2 4.2M12 9l4.2 4.2" stroke="${acc}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
+    arrow_bottom: `<path d="M5.5 18.6h13" stroke="${col}" stroke-width="1.85" stroke-linecap="round"/><path d="M12 5v10m0 0-4.2-4.2M12 15l4.2-4.2" stroke="${acc}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
+    bolt: `<path d="M13.5 3.4 5.8 13.2h5.2l-1 7.4 8.2-10h-5.3l.6-7.2Z" fill="${acc}" fill-opacity="0.24" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
+    external: `<path d="M14.2 4.5h5.3v5.3M19.2 4.8 11.4 12.6" stroke="${acc}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.2 5.8H6.4A1.9 1.9 0 0 0 4.5 7.7v9.9a1.9 1.9 0 0 0 1.9 1.9h9.9a1.9 1.9 0 0 0 1.9-1.9v-3.8" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
+    reset: `<path d="M6.4 12A5.8 5.8 0 1 1 8.4 16.4M6.2 7.2v4.6h4.6" stroke="${col}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`,
+    filter: `<path d="M4 5.5h16l-6.2 7.1V18l-3.6 1.8v-7.2L4 5.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
     };
     return m[key] || m.home;
   }
@@ -1697,15 +1848,88 @@ const StormPrismIcons = (function () {
       case "sync": return renderPackShell(pk, p, "sync", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M6.4 11A5.8 5.8 0 0 1 16.8 7.8" stroke="url(#${p}1)" stroke-width="2.2" stroke-linecap="round"/><path d="M14.4 7.8h2.9V4.9" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 13A5.8 5.8 0 0 1 7.2 16.2" stroke="url(#${p}2)" stroke-width="2.2" stroke-linecap="round"/><path d="M9.6 16.2H6.7v2.9" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#064e3b","#082f49")}${lg(p+"1","#34d399","#06b6d4")}${lg(p+"2","#38bdf8","#6366f1")}`, onAccent);
       case "download": return renderPackShell(pk, p, "download", pal[0], pal[1], pal[2], `<g transform="translate(0.00,-0.40)"><g class="si-dip"><path d="M12 5.2v9m0 0-3.4-3.4M12 14.2l3.4-3.4" stroke="url(#${p}a)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M5.6 16.4v1.8a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4v-1.8" stroke="#e0f2fe" stroke-width="1.8" stroke-linecap="round"/></g>`, `${lg(p+"b","#082f49","#064e3b")}${lg(p+"a","#34d399","#22d3ee")}`, onAccent);
       case "sparkles": return renderPackShell(pk, p, "sparkles", pal[0], pal[1], pal[2], `<g class="si-twinkle"><path d="M10.8 4.4l1.55 4.65L17 10.6l-4.65 1.55L10.8 16.8l-1.55-4.65L4.6 10.6l4.65-1.55L10.8 4.4Z" fill="url(#${p}s)"/><path d="M16.8 14.2l.75 1.95 1.85.75-1.85.75-.75 1.95-.75-1.95-1.85-.75 1.85-.75.75-1.95Z" fill="url(#${p}c)"/><circle cx="17.3" cy="6.3" r="0.95" fill="#fde047"/></g>`, `${lg(p+"b","#3b0764","#1e1b4b")}${lg(p+"s","#fde047","#f472b6")}${lg(p+"c","#38bdf8","#818cf8")}`, onAccent);
+      case "upload": return renderPackShell(pk, p, "upload", pal[0], pal[1], pal[2], `<g transform="translate(0.00,-0.50)"><g class="si-dip"><path d="M12 14.4v-9m0 0-3.4 3.4M12 5.4l3.4 3.4" stroke="url(#${p}a)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M5.6 16.4v1.8a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4v-1.8" stroke="#a7f3d0" stroke-width="1.8" stroke-linecap="round"/></g>`, `${lg(p+"a","#fde047","#10b981")}`, onAccent);
+      case "pause": return renderPackShell(pk, p, "pause", pal[0], pal[1], pal[2], `<rect x="5.4" y="4.2" width="5" height="15.6" rx="1.8" fill="url(#${p}a)"/><rect x="13.6" y="4.2" width="5" height="15.6" rx="1.8" fill="url(#${p}b)"/><rect x="6.5" y="5.4" width="2.8" height="3.2" rx="0.9" fill="#fef3c7" fill-opacity="0.55"/><rect x="14.7" y="5.4" width="2.8" height="3.2" rx="0.9" fill="#fef3c7" fill-opacity="0.55"/>`, `${lg(p+"a","#fde047","#ea580c")}${lg(p+"b","#fbbf24","#d97706")}`, onAccent);
+      case "force_start": return renderPackShell(pk, p, "force_start", pal[0], pal[1], pal[2], `<g class="si-nudge"><rect x="2.6" y="3.8" width="18.8" height="16.4" rx="4.2" fill="url(#${p}bg)"/><path d="M6.4 7.6 12.6 12l-6.2 4.4V7.6Z" fill="#fde047"/><path d="M12.2 7.6 18.4 12l-6.2 4.4V7.6Z" fill="#ffffff"/></g>`, `${lg(p+"bg","#f97316","#dc2626")}`, onAccent);
+      case "magnet": return renderPackShell(pk, p, "magnet", pal[0], pal[1], pal[2], `<path d="M6.4 6.2v5.4a5.6 5.6 0 0 0 11.2 0V6.2" fill="none" stroke="url(#${p}m)" stroke-width="3.6" stroke-linecap="butt"/><rect x="4.6" y="4.2" width="3.6" height="3.4" rx="0.7" fill="#e2e8f0"/><rect x="15.8" y="4.2" width="3.6" height="3.4" rx="0.7" fill="#e2e8f0"/><circle cx="12" cy="18.2" r="1.1" fill="#fde047"/>`, `${lg(p+"m","#ec4899","#38bdf8")}`, onAccent);
+      case "file_plus": return renderPackShell(pk, p, "file_plus", pal[0], pal[1], pal[2], `<path d="M5.6 3.4h8.2l4.6 4.6v11a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 19V5a1.6 1.6 0 0 1 1.6-1.6Z" fill="url(#${p}f)"/><path d="M13.8 3.4V8h4.6" fill="#c4b5fd"/><circle cx="11.2" cy="13.8" r="3.6" fill="#10b981" stroke="#ffffff" stroke-width="0.9"/><path d="M11.2 12v3.6M9.4 13.8H13" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`, `${lg(p+"f","#818cf8","#4f46e5")}`, onAccent);
+      case "check_circle": return renderPackShell(pk, p, "check_circle", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="8.8" fill="url(#${p}c)"/><circle cx="12" cy="12" r="7" fill="url(#${p}i)"/><path d="m8.2 12.2 2.6 2.6 5.2-5.4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"c","#059669","#047857")}${lg(p+"i","#34d399","#0d9488")}`, onAccent);
+      case "rss": return renderPackShell(pk, p, "rss", pal[0], pal[1], pal[2], `<rect x="3" y="3" width="18" height="18" rx="4.4" fill="url(#${p}r)"/><circle cx="7.6" cy="16.4" r="1.9" fill="#fde047"/><path d="M6.4 11a6.6 6.6 0 0 1 6.6 6.6M6.4 6.8A10.8 10.8 0 0 1 17.2 17.6" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`, `${lg(p+"r","#fb923c","#dc2626")}`, onAccent);
+      case "camera": return renderPackShell(pk, p, "camera", pal[0], pal[1], pal[2], `<path d="M8.2 6.8 9.6 4.4h4.8l1.4 2.4" fill="#475569"/><rect x="3" y="6.8" width="18" height="12.6" rx="2.8" fill="url(#${p}b)"/><circle cx="12" cy="13.1" r="4.2" fill="#0f172a" stroke="#e0f2fe" stroke-width="1"/><circle cx="12" cy="13.1" r="2.5" fill="url(#${p}l)"/><circle cx="16.8" cy="9.6" r="1" fill="#fde047"/>`, `${lg(p+"b","#0891b2","#1d4ed8")}${lg(p+"l","#22d3ee","#8b5cf6")}`, onAccent);
+      case "grid": return renderPackShell(pk, p, "grid", pal[0], pal[1], pal[2], `<rect x="3.6" y="3.6" width="7.4" height="7.4" rx="2" fill="url(#${p}1)"/><rect x="13" y="3.6" width="7.4" height="7.4" rx="2" fill="url(#${p}2)"/><rect x="3.6" y="13" width="7.4" height="7.4" rx="2" fill="url(#${p}3)"/><rect x="13" y="13" width="7.4" height="7.4" rx="2" fill="url(#${p}4)"/>`, `${lg(p+"1","#a78bfa","#6d28d9")}${lg(p+"2","#38bdf8","#0284c7")}${lg(p+"3","#34d399","#059669")}${lg(p+"4","#fbbf24","#ea580c")}`, onAccent);
+      case "table": return renderPackShell(pk, p, "table", pal[0], pal[1], pal[2], `<rect x="3" y="4" width="18" height="16" rx="2.6" fill="#0f172a" stroke="url(#${p}t)" stroke-width="1.3"/><rect x="3.6" y="4.6" width="16.8" height="4.4" rx="1.6" fill="url(#${p}t)"/><path d="M9.4 9v10.4M3.6 13.8h16.8" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.2"/><circle cx="6.4" cy="11.4" r="1" fill="#34d399"/><circle cx="6.4" cy="16.4" r="1" fill="#fbbf24"/>`, `${lg(p+"t","#38bdf8","#4f46e5")}`, onAccent);
+      case "sort": return renderPackShell(pk, p, "sort", pal[0], pal[1], pal[2], `<path d="M8.2 18.6V6.2m0 0-3 3M8.2 6.2l3 3" stroke="url(#${p}u)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.8 5.4V17.8m0 0-3-3m3 3 3-3" stroke="url(#${p}d)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"u","#34d399","#22d3ee")}${lg(p+"d","#f472b6","#6366f1")}`, onAccent);
+      case "globe": return renderPackShell(pk, p, "globe", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="8.4" fill="url(#${p}g)"/><path d="M4.2 12h15.6M12 4.2c2.5 2.4 2.5 13.2 0 15.6M12 4.2c-2.5 2.4-2.5 13.2 0 15.6M5.8 8.4h12.4M5.8 15.6h12.4" stroke="#e0f2fe" stroke-opacity="0.88" stroke-width="1"/>`, `${lg(p+"g","#38bdf8","#1d4ed8")}`, onAccent);
+      case "zoom": return renderPackShell(pk, p, "zoom", pal[0], pal[1], pal[2], `<g transform="translate(-0.15,-0.90)"><path d="m14.8 14.8 5.8 5.8-2 2-5.8-5.8 2-2Z" fill="#ea580c"/><circle cx="10.4" cy="10.4" r="7" fill="url(#${p}z)"/><circle cx="10.4" cy="10.4" r="4.8" fill="#e0f2fe"/><path d="M10.4 7.8v5.2M7.8 10.4H13" stroke="#0284c7" stroke-width="1.9" stroke-linecap="round"/></g>`, `${lg(p+"z","#38bdf8","#2563eb")}`, onAccent);
+      case "droplet": return renderPackShell(pk, p, "droplet", pal[0], pal[1], pal[2], `<path d="M12 2.8c3.4 4.6 7.2 8.1 7.2 11.8a7.2 7.2 0 0 1-14.4 0c0-3.7 3.8-7.2 7.2-11.8Z" fill="url(#${p}d)"/><path d="M9.4 14.4a3.2 3.2 0 0 0 2.6 2.9" stroke="#ffffff" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round"/><circle cx="10.2" cy="10.2" r="1.2" fill="#fde68a" fill-opacity="0.7"/>`, `${lg(p+"d","#f43f5e","#7c3aed")}`, onAccent);
+      case "type_font": return renderPackShell(pk, p, "type_font", pal[0], pal[1], pal[2], `<rect x="3" y="3.4" width="18" height="17.2" rx="3.4" fill="url(#${p}t)"/><path d="M5.6 7.6h9.6M10.4 7.6v9.8" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/><path d="M13.8 11.6h4.8M16.2 11.6v5.8" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>`, `${lg(p+"t","#6366f1","#4338ca")}`, onAccent);
+      case "layout": return renderPackShell(pk, p, "layout", pal[0], pal[1], pal[2], `<rect x="3" y="3.8" width="18" height="16.4" rx="2.8" fill="#1e293b" stroke="url(#${p}l)" stroke-width="1.2"/><rect x="4.6" y="5.4" width="4.6" height="13.2" rx="1.2" fill="url(#${p}l)"/><rect x="10.6" y="5.4" width="8.8" height="4.8" rx="1.2" fill="#38bdf8"/><rect x="10.6" y="11.4" width="8.8" height="7.2" rx="1.2" fill="#34d399" fill-opacity="0.88"/>`, `${lg(p+"l","#a78bfa","#6d28d9")}`, onAccent);
+      case "gauge": return renderPackShell(pk, p, "gauge", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="8.8" fill="#1e293b" stroke="url(#${p}r)" stroke-width="1.5"/><path d="M6.2 15.8a6.8 6.8 0 1 1 11.6 0" stroke="url(#${p}r)" stroke-width="2.2" stroke-linecap="round"/><path d="M12 13.4 16 8.8" stroke="#fde047" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="13.6" r="2" fill="#38bdf8" stroke="#ffffff" stroke-width="0.7"/>`, `${lg(p+"r","#34d399","#f59e0b")}`, onAccent);
+      case "copy": return renderPackShell(pk, p, "copy", pal[0], pal[1], pal[2], `<rect x="4" y="3.8" width="10.8" height="12.4" rx="2" fill="url(#${p}b)"/><rect x="8.8" y="7.6" width="11.2" height="12.6" rx="2.1" fill="url(#${p}f)" stroke="#e0f2fe" stroke-width="0.8"/><path d="M11.6 12h5.6M11.6 15.2h4" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>`, `${lg(p+"b","#6366f1","#4338ca")}${lg(p+"f","#38bdf8","#0284c7")}`, onAccent);
+      case "edit": return renderPackShell(pk, p, "edit", pal[0], pal[1], pal[2], `<path d="M14.2 5.4 18.6 9.8 9.2 19.2H4.8v-4.4l9.4-9.4Z" fill="url(#${p}p)"/><path d="m14.2 5.4 2.2-2.2 4.4 4.4-2.2 2.2-4.4-4.4Z" fill="#f43f5e"/><path d="M4.8 14.8 9.2 19.2H4.8v-4.4Z" fill="#fde68a"/><circle cx="5.8" cy="18.2" r="0.9" fill="#0f172a"/>`, `${lg(p+"p","#fde047","#ea580c")}`, onAccent);
+      case "folder_plus": return renderPackShell(pk, p, "folder_plus", pal[0], pal[1], pal[2], `<path d="M2.6 6.6A2 2 0 0 1 4.6 4.6h4.8l2 2h8a2 2 0 0 1 2 2v9.8a2 2 0 0 1-2 2H4.6a2 2 0 0 1-2-2V6.6Z" fill="url(#${p}f)"/><path d="M2.6 10.2h18.8v8.2a2 2 0 0 1-2 2H4.6a2 2 0 0 1-2-2v-8.2Z" fill="#f59e0b"/><circle cx="12" cy="14.8" r="3.4" fill="#10b981" stroke="#ffffff" stroke-width="0.9"/><path d="M12 13.1v3.4M10.3 14.8h3.4" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`, `${lg(p+"f","#fde047","#b45309")}`, onAccent);
+      case "folder_open": return renderPackShell(pk, p, "folder_open", pal[0], pal[1], pal[2], `<path d="M2.8 6.8a1.8 1.8 0 0 1 1.8-1.8h4.6l2 2h7.6a1.8 1.8 0 0 1 1.8 1.8v2.2H5.6L2.8 17.8v-11Z" fill="#d97706"/><rect x="5.4" y="8" width="12.2" height="4.2" rx="1" fill="#e0f2fe"/><path d="M5.6 11.4h15.6l-2.3 7.1a1.5 1.5 0 0 1-1.4 1H4.2a1 1 0 0 1-.9-1.3l2.3-6.8Z" fill="url(#${p}f)"/>`, `${lg(p+"f","#fde047","#ea580c")}`, onAccent);
+      case "file_doc": return renderPackShell(pk, p, "file_doc", pal[0], pal[1], pal[2], `<path d="M5.6 3.2h8.2l4.8 4.8v11.2a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 19.2V4.8a1.6 1.6 0 0 1 1.6-1.6Z" fill="url(#${p}d)"/><path d="M13.8 3.2V8h4.8" fill="#bae6fd"/><path d="M7.6 11.6h7.4M7.6 14.6h7.4M7.6 17.4h4.6" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>`, `${lg(p+"d","#38bdf8","#2563eb")}`, onAccent);
+      case "plus": return renderPackShell(pk, p, "plus", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="8.6" fill="url(#${p}p)"/><path d="M12 7.8v8.4M7.8 12h8.4" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>`, `${lg(p+"p","#34d399","#059669")}`, onAccent);
+      case "close": return renderPackShell(pk, p, "close", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="8.6" fill="url(#${p}x)"/><path d="M8.6 8.6 15.4 15.4M15.4 8.6 8.6 15.4" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round"/>`, `${lg(p+"x","#fb7185","#dc2626")}`, onAccent);
+      case "info": return renderPackShell(pk, p, "info", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="8.8" fill="url(#${p}i)"/><path d="M12 11v5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="7.9" r="1.4" fill="#fde047"/>`, `${lg(p+"i","#38bdf8","#2563eb")}`, onAccent);
+      case "chevron_up": return renderPackShell(pk, p, "chevron_up", pal[0], pal[1], pal[2], `<rect x="3.5" y="3.5" width="17" height="17" rx="4.6" fill="url(#${p}c)"/><path d="m7.6 13.8 4.4-4.4 4.4 4.4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"c","#818cf8","#4f46e5")}`, onAccent);
+      case "chevron_down": return renderPackShell(pk, p, "chevron_down", pal[0], pal[1], pal[2], `<rect x="3.5" y="3.5" width="17" height="17" rx="4.6" fill="url(#${p}c)"/><path d="m7.6 10.2 4.4 4.4 4.4-4.4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"c","#818cf8","#4f46e5")}`, onAccent);
+      case "arrow_top": return renderPackShell(pk, p, "arrow_top", pal[0], pal[1], pal[2], `<path d="M5.4 5.2h13.2" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/><path d="M12 19V9.2m0 0-4.2 4.2M12 9.2l4.2 4.2" stroke="url(#${p}a)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"a","#34d399","#0284c7")}`, onAccent);
+      case "arrow_bottom": return renderPackShell(pk, p, "arrow_bottom", pal[0], pal[1], pal[2], `<path d="M5.4 18.8h13.2" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/><path d="M12 5v9.8m0 0-4.2-4.2M12 14.8l4.2-4.2" stroke="url(#${p}a)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"a","#fb923c","#ec4899")}`, onAccent);
+      case "bolt": return renderPackShell(pk, p, "bolt", pal[0], pal[1], pal[2], `<path d="M13.6 2.8 5.4 13.2h5.4l-1.1 8 8.9-10.6h-5.6l.6-7.8Z" fill="url(#${p}b)" stroke="#fffbeb" stroke-width="0.6" stroke-linejoin="round"/>`, `${lg(p+"b","#fde047","#ea580c")}`, onAccent);
+      case "external": return renderPackShell(pk, p, "external", pal[0], pal[1], pal[2], `<rect x="3.8" y="6" width="13.8" height="13.8" rx="2.6" fill="url(#${p}e)"/><path d="M13.8 4.4h5.8v5.8M19.2 4.8 11 13" stroke="#fde047" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`, `${lg(p+"e","#22d3ee","#2563eb")}`, onAccent);
+      case "reset": return renderPackShell(pk, p, "reset", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M6.4 12a5.8 5.8 0 1 1 2 4.4M6.2 7.2v4.6h4.6" stroke="url(#${p}r)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g><circle cx="12" cy="12" r="1.7" fill="#fde047"/>`, `${lg(p+"r","#34d399","#6366f1")}`, onAccent);
+      case "filter": return renderPackShell(pk, p, "filter", pal[0], pal[1], pal[2], `<path d="M3.6 5.2h16.8l-6.4 7.3v5.6L10 20v-7.5L3.6 5.2Z" fill="url(#${p}f)" stroke="#fde68a" stroke-width="0.5" stroke-linejoin="round"/><rect x="3.6" y="4.2" width="16.8" height="2.2" rx="1.1" fill="#38bdf8"/>`, `${lg(p+"f","#a78bfa","#4f46e5")}`, onAccent);
       default: return buildVolumetric("home", uid, pk, onAccent);
     }
   }
 
+  function isValidKey(key) {
+    return PROGRAM_ICON_CATALOG.some(function (x) { return x.key === key; }) || !!TORRENT_ICON_KEYS[key];
+  }
+
   function render(key, size = 20, packId = "studio_3d", onAccent = false) {
     const pk = normalizePackId(packId);
-    const k = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === key; }) ? key : "home";
+    const k = isValidKey(key) ? key : "home";
     const uid = nextUid(pk);
-    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:inline-block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
+    const oaAttr = onAccent ? ' data-monolith-on-accent="1"' : "";
+    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" data-monolith-icon="${k}" data-monolith-size="${size}"${oaAttr} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:inline-block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
+  }
+
+  function upgradeDom(rootEl, packId) {
+    const scope = rootEl || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    const pk = normalizePackId(packId || (typeof document !== "undefined" && document.body ? document.body.getAttribute("data-icon-pack") : "studio_3d"));
+    const nodes = scope.querySelectorAll("[data-monolith-icon]");
+    let count = 0;
+    nodes.forEach(function (el) {
+      const key = el.getAttribute("data-monolith-icon");
+      if (!key) return;
+      const szRaw = Number(el.getAttribute("data-monolith-size") || el.getAttribute("width") || 18);
+      const sz = szRaw > 0 && szRaw < 128 ? szRaw : 18;
+      const onAccent = el.getAttribute("data-monolith-on-accent") === "1";
+      const keepId = el.getAttribute("id");
+      const keepAria = el.getAttribute("aria-hidden");
+      const extraClasses = String(el.getAttribute("class") || "")
+        .split(/\s+/)
+        .filter(function (c) { return c && c !== "storm-ico" && c.indexOf("si-pack-") !== 0; });
+      const html = render(key, sz, pk, onAccent);
+      const holder = document.createElement("span");
+      if (typeof StormSafeHtml !== "undefined" && StormSafeHtml && typeof StormSafeHtml.setSafeHtml === "function") {
+        StormSafeHtml.setSafeHtml(holder, html);
+      } else {
+        return;
+      }
+      const next = holder.firstElementChild;
+      if (!next) return;
+      if (keepId) next.setAttribute("id", keepId);
+      if (keepAria !== null) next.setAttribute("aria-hidden", keepAria);
+      extraClasses.forEach(function (c) { next.classList.add(c); });
+      el.replaceWith(next);
+      count += 1;
+    });
+    return count;
   }
 
   function getProgramIconKey(appName) {
@@ -1728,7 +1952,7 @@ const StormPrismIcons = (function () {
     return "shield";
   }
 
-  return { CATALOG: PROGRAM_ICON_CATALOG, APPROVED_PACKS: APPROVED_PACK_IDS, normalizePackId: normalizePackId, render: render, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
+  return { CATALOG: PROGRAM_ICON_CATALOG, TORRENT_KEYS: Object.keys(TORRENT_ICON_KEYS), APPROVED_PACKS: APPROVED_PACK_IDS, normalizePackId: normalizePackId, render: render, upgradeDom: upgradeDom, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
 })();
 
 /* =========================================================================

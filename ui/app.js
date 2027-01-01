@@ -16,48 +16,32 @@
     { id: "vector_ink", key: "pack_vector_ink" },
     { id: "duotone_pro", key: "pack_duotone_pro" }
   ];
-  function renderPrismIcon(key, size, packId) {
+  function renderPrismIcon(key, size, packId, onAccent) {
     const pk = normalizeIconPack(packId || document.body.getAttribute("data-icon-pack"));
     if (window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.render === "function") {
-      return window.STORM_PRISM.PrismIcons.render(key, size || 18, pk);
+      return window.STORM_PRISM.PrismIcons.render(key, size || 18, pk, !!onAccent);
     }
     return "";
   }
+  function renderMonolithIcon(key, size, extraClass, onAccent) {
+    const svg = renderPrismIcon(key, size || 16, null, onAccent);
+    if (!svg || !extraClass) return svg;
+    return svg.replace('class="storm-ico ', `class="storm-ico ${escapeHtml(extraClass)} `);
+  }
   function applyDesktopPrismIcons(packId) {
     const pk = normalizeIconPack(packId || document.body.getAttribute("data-icon-pack"));
-    const btnMap = [
-      ["btnToggleSidebar", "layers", 20],
-      ["btnCmdPalette", "search", 18],
-      ["btnTitleAltSpeed", "sparkles", 20],
-      ["btnCompact", "launcher", 20],
-      ["btnToggleMiniWidget", "remote", 20],
-      ["btnOpenGuide", "reader", 20],
-      ["btnSettings", "settings", 20],
-      ["btnUpdatePill", "cloud", 16]
-    ];
-    btnMap.forEach(([id, key, sz]) => {
-      const btn = document.getElementById(id);
-      if (!btn) return;
-      const oldSvg = btn.querySelector("svg");
-      const w = document.createElement("span");
-      setSafeHtml(w, renderPrismIcon(key, sz, pk));
-      if (oldSvg && w.firstChild) oldSvg.replaceWith(w.firstChild);
-    });
-    const filterMap = {
-      all: "home",
-      downloading: "download",
-      seeding: "sync",
-      completed: "shield",
-      paused: "lock",
-      error: "bell",
-      active: "cpu"
-    };
-    document.querySelectorAll("#statusFilterNav .nav-pill[data-filter], #hypHorizNav .nav-pill[data-filter]").forEach((btn) => {
-      const key = filterMap[btn.getAttribute("data-filter")] || "folder";
-      const oldSvg = btn.querySelector("svg");
-      const w = document.createElement("span");
-      setSafeHtml(w, renderPrismIcon(key, 20, pk));
-      if (oldSvg && w.firstChild) oldSvg.replaceWith(w.firstChild);
+    if (window.STORM_PRISM && window.STORM_PRISM.PrismIcons && typeof window.STORM_PRISM.PrismIcons.upgradeDom === "function") {
+      window.STORM_PRISM.PrismIcons.upgradeDom(document, pk);
+    }
+    // Keep icon-pack preview tiles synced to their own respective packs
+    document.querySelectorAll("#iconPackGrid [data-set-icon-pack]").forEach((tile) => {
+      const tilePack = normalizeIconPack(tile.getAttribute("data-set-icon-pack"));
+      const tileSvg = tile.querySelector("svg[data-monolith-icon], svg[data-storm-icon]");
+      if (tileSvg && tileSvg.getAttribute("data-storm-pack") !== tilePack) {
+        const w = document.createElement("span");
+        setSafeHtml(w, renderPrismIcon("torrent", 24, tilePack, false));
+        if (w.firstElementChild) tileSvg.replaceWith(w.firstElementChild);
+      }
     });
   }
   function syncDesktopLangFlag() {
@@ -166,7 +150,7 @@
       { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
       { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
       { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
-      { label: "About STORM TORRENT 3.2.4", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "About STORM TORRENT 3.2.5", cat: "Nav", run: () => openSettingsModal("about") },
       { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
     ];
     THEMES.forEach((th) => {
@@ -4019,7 +4003,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.4").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
@@ -4416,16 +4400,16 @@
             return `
               <div class="cat-item-wrap">
                 <button class="nav-pill ${isAct ? "active" : ""}" data-select-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(c.save_path || "")}">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
+                  ${renderMonolithIcon("folder", 18)}
                   <span class="cat-item-name">${escapeHtml(c.name)}</span>
                   <span class="nav-badge">${cnt}</span>
                 </button>
                 <div class="cat-item-actions">
                   <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(tr("edit_category"))}">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
+                    ${renderMonolithIcon("edit", 14)}
                   </button>
                   <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
+                    ${renderMonolithIcon("close", 14)}
                   </button>
                 </div>
               </div>`;
@@ -4452,7 +4436,7 @@
             return `
               <div class="sidebar-tag-chip ${isAct ? "active" : ""}" data-select-tag="${escapeHtml(tag)}" role="button" tabindex="0">
                 <span>${escapeHtml(tag)} (${cnt})</span>
-                <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg></button>
+                <button class="sidebar-tag-del" data-delete-tag="${escapeHtml(tag)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}" aria-label="${escapeHtml(tr("btn_delete"))}">${renderMonolithIcon("close", 12)}</button>
               </div>`;
           })
           .join(""));
@@ -4597,8 +4581,8 @@
     renderToolbarState();
   }
 
-  const ICON_PLAY_SVG = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4.5 18.6 12 6 19.5 6 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><line x1="6" y1="4.5" x2="6" y2="19.5" stroke="var(--ico-teal)"/></svg>';
-  const ICON_PAUSE_SVG = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>';
+  function getIconPlaySvg() { return renderMonolithIcon("play", 16); }
+  function getIconPauseSvg() { return renderMonolithIcon("pause", 16); }
 
   function buildTorrentTagsHtml(t) {
     const catHtml = t.category ? `<span class="mini-chip">${escapeHtml(t.category)}</span>` : "";
@@ -4722,7 +4706,7 @@
       <div class="torrent-card-top">
         <div class="torrent-title-group">
           <div class="torrent-icon">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5L20 7v10l-8 4.5L4 17V7l8-4.5z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M12 8v7M9 12.5L12 15.5l3-3" stroke="var(--ico-cyan)"/></svg>
+            ${renderMonolithIcon("torrent", 22)}
           </div>
           <div class="torrent-name-wrap">
             <div class="torrent-name" data-field="name" data-storm-tip="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
@@ -4735,13 +4719,13 @@
         <div class="torrent-actions">
           <span class="${badge.cls}" data-field="state">${escapeHtml(badge.label)}</span>
           <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
-            ${paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG}
+            ${paused ? getIconPlaySvg() : getIconPauseSvg()}
           </button>
           <button class="btn-icon-sm" data-card-act="open_folder" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("open_folder"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
+            ${renderMonolithIcon("folder_open", 16)}
           </button>
           <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("remove_torrent"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>
+            ${renderMonolithIcon("trash", 16)}
           </button>
         </div>
       </div>
@@ -4874,7 +4858,7 @@
       if (refs.toggleBtn.getAttribute("data-card-act") !== wantAct) {
         refs.toggleBtn.setAttribute("data-card-act", wantAct);
         refs.toggleBtn.setAttribute("data-storm-tip", paused ? tr("resume_torrent") : tr("pause_torrent"));
-        setSafeHtml(refs.toggleBtn, paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG);
+        setSafeHtml(refs.toggleBtn, paused ? getIconPlaySvg() : getIconPauseSvg());
       }
     }
 
@@ -4937,10 +4921,10 @@
     return `${cells}
       <td class="num">
         <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
-          ${paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG}
+          ${paused ? getIconPlaySvg() : getIconPauseSvg()}
         </button>
         <button class="btn-icon-sm danger" data-card-act="delete" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("remove_torrent"))}">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>
+          ${renderMonolithIcon("trash", 15)}
         </button>
       </td>`;
   }
@@ -4999,7 +4983,7 @@
       if (refs.toggleBtn.getAttribute("data-card-act") !== wantAct) {
         refs.toggleBtn.setAttribute("data-card-act", wantAct);
         refs.toggleBtn.setAttribute("data-storm-tip", paused ? tr("resume_torrent") : tr("pause_torrent"));
-        setSafeHtml(refs.toggleBtn, paused ? ICON_PLAY_SVG : ICON_PAUSE_SVG);
+        setSafeHtml(refs.toggleBtn, paused ? getIconPlaySvg() : getIconPauseSvg());
       }
     }
   }
@@ -5602,10 +5586,10 @@
               const actHtml = editable
                 ? `<div class="tracker-row-actions">
                     <button class="btn-icon-sm" data-edit-tracker="${escapeHtml(trItem.url)}" type="button" data-storm-tip="${escapeHtml(tr("editBtn", "Изменить"))}">
-                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
+                      ${renderMonolithIcon("edit", 14)}
                     </button>
                     <button class="btn-icon-sm danger is-danger" data-remove-tracker="${escapeHtml(trItem.url)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
-                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
+                      ${renderMonolithIcon("close", 13)}
                     </button>
                   </div>`
                 : "-";
@@ -5789,7 +5773,7 @@
         </select>
         <div class="file-row-actions">
           <button class="btn-icon-sm tree-rename-btn" data-rename-file="${f.index}" data-old-path="${escapeHtml(fullPath)}" type="button" data-storm-tip="${escapeHtml(tr("renameFileTitle", "Переименовать файл"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
+            ${renderMonolithIcon("edit", 13)}
           </button>
           <button class="btn-3d btn-ghost btn-sm" data-file-stream="${f.index}" type="button">${escapeHtml(trEx("stream_btn"))}</button>
         </div>
@@ -5810,7 +5794,7 @@
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>
           </button>
           <input class="storm-checkbox" type="checkbox" data-folder-check="${escapeHtml(node.path)}" ${allChecked ? "checked" : ""} data-indeterminate="${mixed ? "1" : "0"}"/>
-          <svg class="storm-ico tree-folder-icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" style="flex-shrink:0;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>
+          ${renderMonolithIcon("folder", 15, "tree-folder-icon")}
           <span class="tree-folder-name" data-storm-tip="${escapeHtml(node.path)}">${escapeHtml(node.name)}</span>
           <span class="tree-folder-count tree-folder-meta">(${totalCnt} ${escapeHtml(tr("filesCountShort", "файлов"))})</span>
         </div>
@@ -5828,7 +5812,7 @@
         </select>
         <div class="file-row-actions">
           <button class="btn-icon-sm tree-rename-btn" data-rename-folder="${escapeHtml(node.path)}" type="button" data-storm-tip="${escapeHtml(tr("renameFolderTitle", "Переименовать папку"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
+            ${renderMonolithIcon("edit", 13)}
           </button>
         </div>
       </div>`;
@@ -6074,7 +6058,7 @@
               <span class="web-seed-status ${stCls}">${escapeHtml(stTxt)}</span>
               <button class="btn-3d btn-ghost btn-sm" data-test-web-seed="${escapeHtml(url)}" type="button">${escapeHtml(tr("webSeedTest", "Проверить"))}</button>
               <button class="btn-icon-sm danger" data-remove-web-seed="${escapeHtml(url)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
+                ${renderMonolithIcon("close", 12)}
               </button>
             </div>
           </div>`;
@@ -6236,7 +6220,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.2.4").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6467,7 +6451,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.4").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6497,7 +6481,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.4").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.5").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
@@ -7278,11 +7262,11 @@
   }
 
   const VFILE_SVG_CHEVRON = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>`;
-  const VFILE_SVG_FOLDER = `<svg class="storm-ico vfile-folder-icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>`;
-  const VFILE_SVG_FILE = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13" style="flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-sky)"/></svg>`;
-  const VFILE_SVG_PENCIL = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>`;
-  const VFILE_SVG_ADD_FOLDER = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>`;
-  const VFILE_SVG_TRASH = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>`;
+  function getVFileFolderSvg() { return renderMonolithIcon("folder", 14, "vfile-folder-icon"); }
+  function getVFileFileSvg() { return renderMonolithIcon("file_doc", 13); }
+  function getVFilePencilSvg() { return renderMonolithIcon("edit", 13); }
+  function getVFileAddFolderSvg() { return renderMonolithIcon("folder_plus", 13); }
+  function getVFileTrashSvg() { return renderMonolithIcon("trash", 13); }
 
   function normalizeRelPath(raw) {
     return String(raw || "")
@@ -7704,7 +7688,7 @@
           ? ""
           : `<button class="vfile-prio-btn vfile-folder-prio-btn ${pm.cls}" type="button" data-vfolder-prio="${pathEsc}">${escapeHtml(pm.label)}</button>`;
         const delBtnHtml = row.isEmpty
-          ? `<button class="vfile-folder-del-btn" type="button" data-vfolder-del="${pathEsc}" data-storm-tip="${delFolderTip}">${VFILE_SVG_TRASH}</button>`
+          ? `<button class="vfile-folder-del-btn" type="button" data-vfolder-del="${pathEsc}" data-storm-tip="${delFolderTip}">${getVFileTrashSvg()}</button>`
           : "";
 
         chunks.push(`
@@ -7712,12 +7696,12 @@
             <div class="vfile-folder-main">
               <button class="vfile-chevron${row.isExpanded ? " is-open" : ""}" type="button" data-vfolder-toggle="${pathEsc}" aria-label="Toggle folder">${VFILE_SVG_CHEVRON}</button>
               <input class="storm-checkbox" type="checkbox" data-vfolder-chk="${pathEsc}" ${chkAttr}/>
-              ${VFILE_SVG_FOLDER}
+              ${getVFileFolderSvg()}
               ${nameHtml}
               <span class="vfile-folder-meta">${escapeHtml(metaText)}</span>
               <div class="vfile-folder-actions">
-                <button class="vfile-folder-rename-btn" type="button" data-vfolder-rename="${pathEsc}" data-storm-tip="${renFolderTip}">${VFILE_SVG_PENCIL}</button>
-                <button class="vfile-folder-add-btn" type="button" data-vfolder-add="${pathEsc}" data-storm-tip="${subFolderTip}">${VFILE_SVG_ADD_FOLDER}</button>
+                <button class="vfile-folder-rename-btn" type="button" data-vfolder-rename="${pathEsc}" data-storm-tip="${renFolderTip}">${getVFilePencilSvg()}</button>
+                <button class="vfile-folder-add-btn" type="button" data-vfolder-add="${pathEsc}" data-storm-tip="${subFolderTip}">${getVFileAddFolderSvg()}</button>
                 ${delBtnHtml}
               </div>
             </div>
@@ -7743,8 +7727,8 @@
           <div class="${clsList.join(" ")}" style="top:${i * VFILE_ROW_HEIGHT}px;--depth:${row.depth};" data-vfile-idx="${f.index}" draggable="${isEditing ? "false" : "true"}">
             <div class="vfile-main">
               <input class="storm-checkbox" type="checkbox" data-vfile-chk="${f.index}" ${f.checked && f.priority > 0 ? "checked" : ""}/>
-              <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" data-storm-tip="${renFileTip}">${VFILE_SVG_PENCIL}</button>
-              ${VFILE_SVG_FILE}
+              <button class="vfile-rename-btn" type="button" data-vfile-rename="${f.index}" data-storm-tip="${renFileTip}">${getVFilePencilSvg()}</button>
+              ${getVFileFileSvg()}
               ${nameHtml}
             </div>
             <span class="vfile-size">${escapeHtml(formatBytes(f.size_bytes))}</span>
@@ -8685,10 +8669,10 @@
                   </label>
                   <div class="toolbar-group" style="gap:3px;">
                     <button class="btn-icon-sm" data-rss-refresh-feed="${escapeHtml(f.id)}" type="button" data-storm-tip="${escapeHtml(tr("refreshBtn", "Обновить"))}">
-                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M21 12a9 9 0 0 1-15.4 6.36" stroke="var(--ico-sky)"/><path d="M3 12a9 9 0 0 1 15.4-6.36" stroke="var(--ico-indigo)"/><polyline points="21 4 21 9 16 9" stroke="var(--ico-indigo)"/><polyline points="3 20 3 15 8 15" stroke="var(--ico-sky)"/></svg>
+                      ${renderMonolithIcon("sync", 13)}
                     </button>
                     <button class="btn-icon-sm danger" data-rss-remove-feed="${escapeHtml(f.id)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
-                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="11" height="11"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
+                      ${renderMonolithIcon("close", 12)}
                     </button>
                   </div>
                 </div>
@@ -8776,7 +8760,7 @@
                 <div class="toolbar-group" style="gap:5px;">
                   <button class="btn-3d btn-ghost btn-sm" data-rss-edit-rule="${escapeHtml(r.id)}" type="button">${escapeHtml(tr("editBtn", "Изменить"))}</button>
                   <button class="btn-icon-sm danger" data-rss-remove-rule="${escapeHtml(r.id)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
+                    ${renderMonolithIcon("close", 12)}
                   </button>
                 </div>
               </div>`;
@@ -9273,7 +9257,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.2.4").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.5").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -9325,7 +9309,7 @@
       return `
         <div class="storm-upd-head">
           <div class="storm-upd-icon-box">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 16V8" stroke="var(--ico-lime)"/><path d="M8.5 11.5L12 8l3.5 3.5" stroke="var(--ico-lime)"/></svg>
+            ${renderMonolithIcon("cloud", 22)}
           </div>
           <div class="storm-upd-title-col">
             <h3>${escapeHtml(trEx("update_available", "Update Available"))}</h3>
@@ -9339,7 +9323,7 @@
               <strong class="storm-upd-ver tabular">${escapeHtml(curVer)}</strong>
             </div>
             <div class="storm-upd-arrow">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" stroke="var(--ico-cyan)"/><polyline points="13 6 19 12 13 18" stroke="var(--ico-emerald)"/></svg>
+              ${renderMonolithIcon("arrow_top", 16)}
             </div>
             <div class="storm-upd-ver-col right">
               <span class="storm-upd-kicker">${escapeHtml(trEx("update_new_label", "NEW"))}</span>
@@ -9348,9 +9332,9 @@
           </div>
 
           <div class="upd-meta-chips">
-            <span class="storm-upd-chip active"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="2.5" y1="12" x2="21.5" y2="12" stroke="var(--ico-indigo)"/><path d="M12 2.5a14.5 14.5 0 0 1 3.8 9.5 14.5 14.5 0 0 1-3.8 9.5 14.5 14.5 0 0 1-3.8-9.5A14.5 14.5 0 0 1 12 2.5z" stroke="var(--ico-indigo)"/></svg>${escapeHtml(m.label)}</span>
-            ${sizeStr ? `<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8.5" ry="3" stroke="var(--ico-teal)" fill="var(--ico-teal)" fill-opacity="0.24"/><path d="M20.5 12c0 1.66-3.8 3-8.5 3s-8.5-1.34-8.5-3" stroke="var(--ico-cyan)"/><path d="M3.5 5.5v13c0 1.66 3.8 3 8.5 3s8.5-1.34 8.5-3v-13" stroke="var(--ico-teal)"/></svg><span class="tabular">${escapeHtml(sizeStr)}</span></span>` : ""}
-            ${dateStr ? `<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><line x1="16" y1="2.5" x2="16" y2="6.5" stroke="var(--ico-orange)"/><line x1="8" y1="2.5" x2="8" y2="6.5" stroke="var(--ico-orange)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-orange)"/></svg>${escapeHtml(dateStr)}</span>` : ""}
+            <span class="storm-upd-chip active">${renderMonolithIcon("globe", 14)}${escapeHtml(m.label)}</span>
+            ${sizeStr ? `<span class="storm-upd-chip">${renderMonolithIcon("database", 14)}<span class="tabular">${escapeHtml(sizeStr)}</span></span>` : ""}
+            ${dateStr ? `<span class="storm-upd-chip">${renderMonolithIcon("info", 14)}${escapeHtml(dateStr)}</span>` : ""}
           </div>
 
           <div class="storm-upd-kicker" style="margin-top:2px;">${escapeHtml(trEx("update_whats_new", "What's New"))}</div>
@@ -9368,7 +9352,7 @@
           </div>
 
           <button class="btn-3d btn-primary full-width storm-upd-cta" id="mUpdateNow" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            ${renderMonolithIcon("download", 16, "", true)}
             <span>${escapeHtml(trEx("update_now", "Update"))}</span>
           </button>
 
@@ -9378,7 +9362,7 @@
           </div>
 
           <button class="storm-upd-link-btn" id="mOpenRelPage" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-violet)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-cyan)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-sky)"/></svg>
+            ${renderMonolithIcon("external", 15)}
             <span>${escapeHtml(trEx("update_open_page", "Open Release Page"))}</span>
           </button>
         </div>`;
@@ -9431,7 +9415,7 @@
     setSafeHtml(card, `
       <div class="storm-upd-head">
         <div class="storm-upd-icon-box err">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M12 8v5" stroke="var(--ico-amber)"/><circle cx="12" cy="16.4" r="0.9" fill="var(--ico-amber)" stroke="var(--ico-amber)"/></svg>
+          ${renderMonolithIcon("bell", 22)}
         </div>
         <div class="storm-upd-title-col">
           <h3>${escapeHtml(trEx("update_error_title", "Update Error"))}</h3>
@@ -12872,6 +12856,17 @@
       const btn = e.target.closest("[data-set-icon-pack]");
       if (btn) updateSettingsPatch({ icon_pack: btn.getAttribute("data-set-icon-pack") });
     });
+    ipGrid.addEventListener("mouseover", (e) => {
+      const btn = e.target.closest("[data-set-icon-pack]");
+      if (btn && window.STORM_PRISM && window.STORM_PRISM.LivePreview && typeof window.STORM_PRISM.LivePreview.preview === "function") {
+        window.STORM_PRISM.LivePreview.preview("icon-pack", btn.getAttribute("data-set-icon-pack"));
+      }
+    });
+    ipGrid.addEventListener("mouseleave", () => {
+      if (window.STORM_PRISM && window.STORM_PRISM.LivePreview && typeof window.STORM_PRISM.LivePreview.clearPreview === "function") {
+        window.STORM_PRISM.LivePreview.clearPreview();
+      }
+    });
   }
   const lvGrid = document.getElementById("layoutViewGrid");
   if (lvGrid) {
@@ -13414,7 +13409,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.4").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.5").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -14414,23 +14409,26 @@
   // STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
   // Universal 13-theme right-click context menu engine using flat multicolor var(--ico-*) SVGs
   const StormContextMenu = (function () {
-    const ICONS = {
-      copy: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-cyan)"/></svg>',
-      paste: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
-      selectAll: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M8 12h8M12 8v8" stroke="var(--ico-indigo)"/></svg>',
-      refresh: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" stroke="var(--ico-sky)"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
-      theme: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="13.5" cy="6.5" r="1" fill="var(--ico-pink)" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="var(--ico-amber)" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="var(--ico-emerald)" stroke="none"/></svg>',
-      settings: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.18"/></svg>',
-      hotkeys: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" stroke="var(--ico-sky)"/></svg>',
-      fullscreen: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" stroke="var(--ico-cyan)"/></svg>',
-      layout: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.20"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-teal)"/><line x1="9" y1="12" x2="21" y2="12" stroke="var(--ico-teal)"/></svg>',
-      add: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>',
-      table: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.18"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-indigo)"/><line x1="3" y1="15" x2="21" y2="15" stroke="var(--ico-indigo)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>',
-      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12.5" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="4.5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
-      info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
-      close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>',
-      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="var(--ico-orange)"/><path d="M19 6l-1 13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 10.5v6.5M14 10.5v6.5" stroke="var(--ico-rose)"/></svg>'
+    const ICON_KEY_MAP = {
+      copy: "copy",
+      paste: "file_doc",
+      selectAll: "grid",
+      refresh: "sync",
+      theme: "palette",
+      settings: "settings",
+      hotkeys: "keys",
+      fullscreen: "external",
+      layout: "layout",
+      add: "plus",
+      table: "table",
+      stats: "chart",
+      info: "info",
+      close: "close",
+      trash: "trash"
     };
+    function getCtxIcon(name) {
+      return renderMonolithIcon(ICON_KEY_MAP[name] || "info", 16);
+    }
 
     function createContextMenu(opts) {
       const cfg = opts || {};
@@ -14495,7 +14493,7 @@
           if (it.disabled) btn.disabled = true;
           const ico = document.createElement("span");
           ico.className = "storm-ctx-ico";
-          setSafeHtml(ico, ICONS[it.icon] || ICONS.info);
+          setSafeHtml(ico, getCtxIcon(it.icon));
           const lbl = document.createElement("span");
           lbl.className = "storm-ctx-lbl";
           lbl.textContent = String(it.label || "");
@@ -14604,7 +14602,7 @@
       };
     }
 
-    return { ICONS, createContextMenu, bindUniversalContextMenus: createContextMenu };
+    return { getCtxIcon, ICONS: ICON_KEY_MAP, createContextMenu, bindUniversalContextMenus: createContextMenu };
   })();
 
   function cycleMonolithTheme() {
@@ -14793,6 +14791,6 @@
   applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
   syncDesktopLangFlag();
   syncLiveDualStatus(true);
-  renderAboutPrismExtras("3.2.4");
+  renderAboutPrismExtras("3.2.5");
 
 })();
