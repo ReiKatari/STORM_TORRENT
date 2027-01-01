@@ -44,6 +44,7 @@ namespace StormTorrent.Installer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28));
             InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, PrimaryColor);
+            if (Width <= 4 || Height <= 6) return;
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -134,6 +135,7 @@ namespace StormTorrent.Installer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28));
             InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, AccentColor);
+            if (Width <= 4 || Height <= 4) return;
 
             int boxSize = InstallerForm.ScalePx(this, 16);
             int by = (Height - boxSize) / 2;
@@ -209,6 +211,7 @@ namespace StormTorrent.Installer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28));
             InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, AccentColor);
+            if (Width <= 4 || Height <= 4) return;
 
             int size = InstallerForm.ScalePx(this, 16);
             int cy = (Height - size) / 2;
@@ -314,7 +317,7 @@ namespace StormTorrent.Installer
         protected override void OnFontChanged(EventArgs e)
         {
             base.OnFontChanged(e);
-            if (_inner != null)
+            if (_inner != null && !_inner.IsDisposed)
             {
                 _inner.Font = Font;
                 CenterInnerTextBox();
@@ -338,6 +341,7 @@ namespace StormTorrent.Installer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28));
             InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, AccentColor);
+            if (Width <= 4 || Height <= 6) return;
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
             using var path = InstallerForm.GetRoundedRectPath(rect, 6);
@@ -1412,7 +1416,7 @@ namespace StormTorrent.Installer
             var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(info))
                 return info.Split('+')[0].TrimStart('v', 'V');
-            return "3.2.0";
+            return "3.2.4";
         }
 
         private static readonly LangPack[] Languages = BuildLanguages();
@@ -1443,8 +1447,7 @@ namespace StormTorrent.Installer
         private StormComboBox cmbTheme = null!;
         private StormComboBox cmbAccent = null!;
         private StormComboBox cmbFont = null!;
-        private readonly List<Font> _contentFonts = new();
-        private readonly List<Font> _chromeFonts = new();
+        private readonly Dictionary<(string Key, bool IsEmbedded, float Size, FontStyle Style), Font> _fontPool = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
         private string _committedTheme = "STORM MIDNIGHT";
@@ -2282,58 +2285,64 @@ namespace StormTorrent.Installer
             return spec.EmbeddedFamily?.Name ?? spec.SystemName;
         }
 
-        private Font CreateOwnedFont(List<Font> bucket, (FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
+        private Font GetOrCreateFont((FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
         {
-            Font f;
             try
             {
-                if (spec.EmbeddedFamily != null)
+                bool isEmbedded = spec.EmbeddedFamily != null;
+                if (isEmbedded)
                 {
-                    FontStyle actual = spec.EmbeddedFamily.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                    f = new Font(spec.EmbeddedFamily, size, actual);
+                    FontStyle actual = spec.EmbeddedFamily!.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                    var key = (spec.EmbeddedFamily.Name, true, size, actual);
+                    if (_fontPool.TryGetValue(key, out var existing)) return existing;
+                    var created = new Font(spec.EmbeddedFamily, size, actual);
+                    _fontPool[key] = created;
+                    return created;
                 }
                 else
                 {
                     using var ff = new FontFamily(spec.SystemName);
                     FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                    f = new Font(ff, size, actual);
+                    var key = (ff.Name, false, size, actual);
+                    if (_fontPool.TryGetValue(key, out var existing)) return existing;
+                    var created = new Font(ff, size, actual);
+                    _fontPool[key] = created;
+                    return created;
                 }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine(ex.Message);
-                f = new Font("Segoe UI", size, FontStyle.Regular);
+                var fallbackKey = ("Segoe UI", false, size, FontStyle.Regular);
+                if (_fontPool.TryGetValue(fallbackKey, out var existingFallback)) return existingFallback;
+                var createdFallback = new Font("Segoe UI", size, FontStyle.Regular);
+                _fontPool[fallbackKey] = createdFallback;
+                return createdFallback;
             }
-            bucket.Add(f);
-            return f;
-        }
-
-        private Font TrackInitFont(List<Font> bucket, Font font)
-        {
-            bucket.Add(font);
-            return font;
         }
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing && _appIcon != null)
+            {
+                try { this.Icon = null; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            }
+            base.Dispose(disposing);
             if (disposing)
             {
-                foreach (var f in _contentFonts) f.Dispose();
-                _contentFonts.Clear();
-                foreach (var f in _chromeFonts) f.Dispose();
-                _chromeFonts.Clear();
+                foreach (var f in _fontPool.Values) f.Dispose();
+                _fontPool.Clear();
                 foreach (var f in _dropdownFontCache.Values) f.Dispose();
                 _dropdownFontCache.Clear();
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
                 if (_appIcon != null)
                 {
-                    this.Icon = null;
                     _appIcon.Dispose();
                     _appIcon = null;
                 }
             }
-            base.Dispose(disposing);
         }
 
         internal static string MapCultureToLanguageCode(CultureInfo? ui)
@@ -2518,7 +2527,8 @@ namespace StormTorrent.Installer
             this.AllowDrop = false;
             this.BackColor = Color.FromArgb(10, 9, 28);
             this.ForeColor = Color.White;
-            this.Font = TrackInitFont(_chromeFonts, new Font("Century Gothic", 9.3f, FontStyle.Regular));
+            var initFontSpec = ResolveFontSpec("Century Gothic");
+            this.Font = GetOrCreateFont(initFontSpec, 9.3f, FontStyle.Regular);
 
             headerPanel = new Panel
             {
@@ -2528,6 +2538,7 @@ namespace StormTorrent.Installer
             };
             headerPanel.Paint += (s, e) =>
             {
+                if (headerPanel.Width <= 0 || headerPanel.Height <= 0) return;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 PaintOpticalDotGrid(e.Graphics, headerPanel, headerPanel.BackColor, isDayTheme, currentAccent);
@@ -2575,7 +2586,7 @@ namespace StormTorrent.Installer
             lblTitle = new Label
             {
                 Text = AppDisplayName,
-                Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 15.0f, FontStyle.Bold)),
+                Font = GetOrCreateFont(initFontSpec, 15.0f, FontStyle.Bold),
                 ForeColor = Color.White,
                 AutoSize = true,
                 UseMnemonic = false,
@@ -2586,7 +2597,7 @@ namespace StormTorrent.Installer
             lblSubtitle = new Label
             {
                 Text = $"Setup Wizard - {AppVersion}",
-                Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.0f, FontStyle.Regular)),
+                Font = GetOrCreateFont(initFontSpec, 9.0f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(167, 139, 250),
                 AutoSize = true,
                 UseMnemonic = false,
@@ -2698,7 +2709,7 @@ namespace StormTorrent.Installer
                 PaintOpticalDotGrid(e.Graphics, bodyPanel, bodyPanel.BackColor, isDayTheme, currentAccent);
             };
 
-            lblModeTitle = new Label { Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.5f, FontStyle.Bold)), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblModeTitle = new Label { Font = GetOrCreateFont(initFontSpec, 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
             rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
@@ -2709,7 +2720,7 @@ namespace StormTorrent.Installer
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
-            lblPathTitle = new Label { Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.5f, FontStyle.Bold)), Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblPathTitle = new Label { Font = GetOrCreateFont(initFontSpec, 9.5f, FontStyle.Bold), Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblPathTitle);
 
             txtInstallPath = new StormTextBox
@@ -2720,7 +2731,7 @@ namespace StormTorrent.Installer
                 BackColor = Color.FromArgb(10, 9, 28),
                 InputBackColor = Color.FromArgb(24, 22, 62),
                 ForeColor = Color.White,
-                Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.5f, FontStyle.Regular))
+                Font = GetOrCreateFont(initFontSpec, 9.5f, FontStyle.Regular)
             };
             bodyPanel.Controls.Add(txtInstallPath);
 
@@ -2728,10 +2739,10 @@ namespace StormTorrent.Installer
             btnBrowse.Click += BtnBrowse_Click;
             bodyPanel.Controls.Add(btnBrowse);
 
-            lblDropHint = new Label { Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 8.4f, FontStyle.Italic)), Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
+            lblDropHint = new Label { Font = GetOrCreateFont(initFontSpec, 8.4f, FontStyle.Italic), Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
             bodyPanel.Controls.Add(lblDropHint);
 
-            lblOptionsTitle = new Label { Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.5f, FontStyle.Bold)), Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblOptionsTitle = new Label { Font = GetOrCreateFont(initFontSpec, 9.5f, FontStyle.Bold), Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblOptionsTitle);
 
             // Single vertical column (STORM Law 62): canonical 5 options first, unique options strictly below
@@ -2765,7 +2776,7 @@ namespace StormTorrent.Installer
             };
             bodyPanel.Controls.Add(progressBar);
 
-            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(708, 24), Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.0f, FontStyle.Bold)), UseMnemonic = false, Visible = false };
+            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(708, 24), Font = GetOrCreateFont(initFontSpec, 9.0f, FontStyle.Bold), UseMnemonic = false, Visible = false };
             bodyPanel.Controls.Add(lblStatus);
 
             lblPercent = new Label
@@ -2773,7 +2784,7 @@ namespace StormTorrent.Installer
                 Text = "0%",
                 Location = new Point(712, 360 + extraH),
                 Size = new Size(80, 24),
-                Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.0f, FontStyle.Bold)),
+                Font = GetOrCreateFont(initFontSpec, 9.0f, FontStyle.Bold),
                 TextAlign = ContentAlignment.TopRight,
                 UseMnemonic = false,
                 Visible = false
@@ -2790,11 +2801,12 @@ namespace StormTorrent.Installer
             btnCancel.Click += (s, e) => this.Close();
             bottomPanel.Controls.Add(btnCancel);
 
-            btnInstall = new VolumetricButton { Location = new Point(658, 13), Size = new Size(160, 38), IsPrimary = true, ForeColor = Color.White, Font = TrackInitFont(_contentFonts, new Font("Century Gothic", 9.8f, FontStyle.Bold)) };
+            btnInstall = new VolumetricButton { Location = new Point(658, 13), Size = new Size(160, 38), IsPrimary = true, ForeColor = Color.White, Font = GetOrCreateFont(initFontSpec, 9.8f, FontStyle.Bold) };
             btnInstall.Click += BtnInstall_Click;
             bottomPanel.Controls.Add(btnInstall);
             bottomPanel.Paint += (s, e) =>
             {
+                if (bottomPanel.Width <= 0 || bottomPanel.Height <= 0) return;
                 PaintOpticalDotGrid(e.Graphics, bottomPanel, bottomPanel.BackColor, isDayTheme, currentAccent);
                 using (var rim = new Pen(Color.FromArgb(isDayTheme ? 120 : 48, 255, 255, 255), 1f))
                 {
@@ -2985,47 +2997,38 @@ namespace StormTorrent.Installer
         {
             if (!isPreview) _committedFont = fontLabel;
             var spec = ResolveFontSpec(fontLabel);
-            var nextContent = new List<Font>();
-            lblTitle.Font = CreateOwnedFont(nextContent, spec, 15.0f, FontStyle.Bold);
-            lblSubtitle.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Regular);
-            var secFont = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Bold);
+            lblTitle.Font = GetOrCreateFont(spec, 15.0f, FontStyle.Bold);
+            lblSubtitle.Font = GetOrCreateFont(spec, 9.0f, FontStyle.Regular);
+            var secFont = GetOrCreateFont(spec, 9.5f, FontStyle.Bold);
             lblModeTitle.Font = secFont;
             lblPathTitle.Font = secFont;
             lblOptionsTitle.Font = secFont;
-            var optFont = CreateOwnedFont(nextContent, spec, 9.1f, FontStyle.Regular);
+            var optFont = GetOrCreateFont(spec, 9.1f, FontStyle.Regular);
             rbStandard.Font = optFont;
             rbPortable.Font = optFont;
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssociate })
                 cb.Font = optFont;
-            txtInstallPath.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
+            txtInstallPath.Font = GetOrCreateFont(spec, 9.5f, FontStyle.Regular);
             txtInstallPath.CenterInnerTextBox();
-            btnBrowse.Font = CreateOwnedFont(nextContent, spec, 9.3f, FontStyle.Regular);
-            lblDropHint.Font = CreateOwnedFont(nextContent, spec, 8.4f, FontStyle.Italic);
-            lblStatus.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Bold);
+            btnBrowse.Font = GetOrCreateFont(spec, 9.3f, FontStyle.Regular);
+            lblDropHint.Font = GetOrCreateFont(spec, 8.4f, FontStyle.Italic);
+            lblStatus.Font = GetOrCreateFont(spec, 9.0f, FontStyle.Bold);
             lblPercent.Font = lblStatus.Font;
-            btnCancel.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
-            btnInstall.Font = CreateOwnedFont(nextContent, spec, 9.8f, FontStyle.Bold);
-            var renderF = CreateOwnedFont(nextContent, spec, 8.5f, FontStyle.Regular);
+            btnCancel.Font = GetOrCreateFont(spec, 9.5f, FontStyle.Regular);
+            btnInstall.Font = GetOrCreateFont(spec, 9.8f, FontStyle.Bold);
+            var renderF = GetOrCreateFont(spec, 8.5f, FontStyle.Regular);
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
                 cmb.RenderFont = renderF;
-
-            foreach (var old in _contentFonts) old.Dispose();
-            _contentFonts.Clear();
-            _contentFonts.AddRange(nextContent);
 
             bool anyDropped = cmbLang.DroppedDown || cmbTheme.DroppedDown || cmbAccent.DroppedDown || cmbFont.DroppedDown;
             if (!isPreview && !anyDropped)
             {
-                var nextChrome = new List<Font>();
-                this.Font = CreateOwnedFont(nextChrome, spec, 9.3f, FontStyle.Regular);
-                var cmbF = CreateOwnedFont(nextChrome, spec, 8.5f, FontStyle.Regular);
+                this.Font = GetOrCreateFont(spec, 9.3f, FontStyle.Regular);
+                var cmbF = GetOrCreateFont(spec, 8.5f, FontStyle.Regular);
                 cmbLang.Font = cmbF;
                 cmbTheme.Font = cmbF;
                 cmbAccent.Font = cmbF;
                 cmbFont.Font = cmbF;
-                foreach (var old in _chromeFonts) old.Dispose();
-                _chromeFonts.Clear();
-                _chromeFonts.AddRange(nextChrome);
             }
 
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
