@@ -541,9 +541,7 @@
 
 /* Hover & focus triggers on icon or any interactive parent */
 :is(button, a, .nav-item, .st-icon-tile, .sv-ico-card, [role="menuitem"], .st-theme-chip, .st-btn):hover > .storm-ico,
-:is(button, a, .nav-item, .st-icon-tile, .sv-ico-card, [role="menuitem"], .st-theme-chip, .st-btn):focus-visible > .storm-ico,
 :is(button, a, .nav-item, .st-icon-tile, .sv-ico-card, [role="menuitem"], .st-theme-chip, .st-btn):hover .storm-ico,
-:is(button, a, .nav-item, .st-icon-tile, .sv-ico-card, [role="menuitem"], .st-theme-chip, .st-btn):focus-visible .storm-ico,
 .storm-ico:hover {
   transform: translateY(-1px) scale(1.08);
 }
@@ -1113,8 +1111,7 @@ body {
   backdrop-filter: blur(10px) !important;
   -webkit-backdrop-filter: blur(10px) !important;
 }
-:is(.btn-3d, .tb-icon-btn, .nav-pill, .nav-btn, .btn-icon-hdr, .hyp-opt-btn, .mode-pill):hover > .storm-ico,
-:is(.btn-3d, .tb-icon-btn, .nav-pill, .nav-btn, .btn-icon-hdr, .hyp-opt-btn, .mode-pill):focus-visible > .storm-ico {
+:is(.btn-3d, .tb-icon-btn, .nav-pill, .nav-btn, .btn-icon-hdr, .hyp-opt-btn, .mode-pill):hover > .storm-ico {
   transform: translateY(-1px) scale(1.08);
 }
 .storm-ico-pack-preview {

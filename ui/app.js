@@ -169,7 +169,7 @@
       { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
       { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
       { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
-      { label: "About STORM TORRENT 3.2.1", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "About STORM TORRENT 3.2.2", cat: "Nav", run: () => openSettingsModal("about") },
       { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
     ];
     THEMES.forEach((th) => {
@@ -4022,7 +4022,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.2").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
@@ -4425,7 +4425,7 @@
                 </button>
                 <div class="cat-item-actions">
                   <button class="btn-icon-sm" data-edit-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(tr("edit_category"))}">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
+                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
                   </button>
                   <button class="btn-icon-sm danger" data-delete-cat="${escapeHtml(c.name)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
@@ -4600,7 +4600,7 @@
     renderToolbarState();
   }
 
-  const ICON_PLAY_SVG = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><line x1="6.5" y1="4.5" x2="6.5" y2="19.5" stroke="var(--ico-teal)"/></svg>';
+  const ICON_PLAY_SVG = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4.5 18.6 12 6 19.5 6 4.5" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><line x1="6" y1="4.5" x2="6" y2="19.5" stroke="var(--ico-teal)"/></svg>';
   const ICON_PAUSE_SVG = '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" stroke="var(--ico-orange)" fill="var(--ico-orange)" fill-opacity="0.24"/></svg>';
 
   function buildTorrentTagsHtml(t) {
@@ -5605,7 +5605,7 @@
               const actHtml = editable
                 ? `<div class="tracker-row-actions">
                     <button class="btn-icon-sm" data-edit-tracker="${escapeHtml(trItem.url)}" type="button" data-storm-tip="${escapeHtml(tr("editBtn", "Изменить"))}">
-                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
+                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
                     </button>
                     <button class="btn-icon-sm danger is-danger" data-remove-tracker="${escapeHtml(trItem.url)}" type="button" data-storm-tip="${escapeHtml(tr("btn_delete"))}">
                       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M6 6l12 12M18 6L6 18" stroke="var(--ico-rose)"/></svg>
@@ -5792,7 +5792,7 @@
         </select>
         <div class="file-row-actions">
           <button class="btn-icon-sm tree-rename-btn" data-rename-file="${f.index}" data-old-path="${escapeHtml(fullPath)}" type="button" data-storm-tip="${escapeHtml(tr("renameFileTitle", "Переименовать файл"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
           </button>
           <button class="btn-3d btn-ghost btn-sm" data-file-stream="${f.index}" type="button">${escapeHtml(trEx("stream_btn"))}</button>
         </div>
@@ -5831,7 +5831,7 @@
         </select>
         <div class="file-row-actions">
           <button class="btn-icon-sm tree-rename-btn" data-rename-folder="${escapeHtml(node.path)}" type="button" data-storm-tip="${escapeHtml(tr("renameFolderTitle", "Переименовать папку"))}">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>
           </button>
         </div>
       </div>`;
@@ -6239,7 +6239,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.2").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6470,7 +6470,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.2").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6500,7 +6500,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.1").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.2").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
@@ -7283,7 +7283,7 @@
   const VFILE_SVG_CHEVRON = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>`;
   const VFILE_SVG_FOLDER = `<svg class="storm-ico vfile-folder-icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.24"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>`;
   const VFILE_SVG_FILE = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13" style="flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.22"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-sky)"/></svg>`;
-  const VFILE_SVG_PENCIL = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20H21" stroke="var(--ico-indigo)"/></svg>`;
+  const VFILE_SVG_PENCIL = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M16.5 4.06a2.12 2.12 0 0 1 3 3L7.5 19.06 3 20.56l1.5-4.5L16.5 4.06z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12.5 20.56H21" stroke="var(--ico-indigo)"/></svg>`;
   const VFILE_SVG_ADD_FOLDER = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M12 10.5v6M9 13.5h6" stroke="var(--ico-emerald)"/></svg>`;
   const VFILE_SVG_TRASH = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>`;
 
@@ -9276,7 +9276,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.2.1").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.2").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -10167,7 +10167,7 @@
       maxBtn.setAttribute("data-storm-tip", tipTxt);
       maxBtn.setAttribute("aria-label", tipTxt);
       setSafeHtml(maxBtn, isMax
-        ? '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="7.5" height="7.5" rx="1.4"/><path d="M5.5 5V3.6A1.1 1.1 0 0 1 6.6 2.5h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1H10.5"/></svg>'
+        ? '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.75" y="5.5" width="7.5" height="7.5" rx="1.4"/><path d="M5.25 5.5V4.1A1.1 1.1 0 0 1 6.35 3h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1h-1.9"/></svg>'
         : '<svg id="winMaxSvg" data-ico-exempt="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/></svg>');
     }
     requestAnimationFrame(() => syncWinMaxSnapRect(true));
@@ -13417,7 +13417,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.1").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.2").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -14429,10 +14429,10 @@
       layout: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.20"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-teal)"/><line x1="9" y1="12" x2="21" y2="12" stroke="var(--ico-teal)"/></svg>',
       add: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>',
       table: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.18"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-indigo)"/><line x1="3" y1="15" x2="21" y2="15" stroke="var(--ico-indigo)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>',
-      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
+      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12.5" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="4.5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
       info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
       close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>',
-      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 11v6M14 11v6" stroke="var(--ico-rose)"/></svg>'
+      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="var(--ico-orange)"/><path d="M19 6l-1 13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 10.5v6.5M14 10.5v6.5" stroke="var(--ico-rose)"/></svg>'
     };
 
     function createContextMenu(opts) {
@@ -14796,6 +14796,6 @@
   applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
   syncDesktopLangFlag();
   syncLiveDualStatus(true);
-  renderAboutPrismExtras("3.2.1");
+  renderAboutPrismExtras("3.2.2");
 
 })();

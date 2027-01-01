@@ -935,9 +935,16 @@ body.theme-day .sidebar {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.btn-icon-sm svg {
-  width: 13px;
-  height: 13px;
+.btn-icon-sm svg:not([data-storm-icon]) {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.btn-icon-sm svg[data-storm-icon] {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 .btn-icon-sm:hover {
@@ -4808,7 +4815,7 @@ body.theme-day .add-v2-head {
 
 .add-recheck-hint {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
@@ -7825,8 +7832,8 @@ body.theme-day .inline-cat-popover {
 
 /* Sidebar Hamburger Button & Collapsed Layout State */
 #btnToggleSidebar {
-  width: 30px;
-  height: 28px;
+  width: 32px;
+  height: 30px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -7841,9 +7848,16 @@ body.theme-day .inline-cat-popover {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-#btnToggleSidebar svg {
-  width: 15px;
-  height: 15px;
+#btnToggleSidebar svg:not([data-storm-icon]) {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+#btnToggleSidebar svg[data-storm-icon] {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 #btnToggleSidebar:hover {
@@ -8608,9 +8622,16 @@ body.compact-mode .tb-icon-btn {
   height: 24px;
 }
 
-body.compact-mode .tb-icon-btn svg {
-  width: 13px;
-  height: 13px;
+body.compact-mode .tb-icon-btn svg:not([data-storm-icon]) {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+body.compact-mode .tb-icon-btn svg[data-storm-icon] {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 body.compact-mode .win-controls {
@@ -12779,6 +12800,16 @@ body[data-struct="s4"] .sidebar .brand-block {
   justify-content: center !important;
   padding: 0 !important;
   gap: 0 !important;
+}
+body.sidebar-collapsed .sidebar .brand-logo-wrap,
+body[data-icon-only="1"] .sidebar .brand-logo-wrap,
+body[data-struct="s4"] .sidebar .brand-logo-wrap {
+  width: 36px !important;
+  height: 36px !important;
+  margin: 0 auto !important;
+}
+.tb-icon-btn svg, #btnToggleSidebar svg, .btn-icon-sm svg, .stat-icon svg, .torrent-icon svg, .nav-pill svg {
+  display: block;
 }
 body.sidebar-collapsed .sidebar .nav-group,
 body[data-icon-only="1"] .sidebar .nav-group,
