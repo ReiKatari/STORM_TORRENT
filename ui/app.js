@@ -10,11 +10,16 @@
     el.textContent = "";
   }
   const APPROVED_ICON_PACKS = [
-    { id: "minimal", key: "pack_minimal" },
-    { id: "studio_3d", key: "pack_studio_3d" },
-    { id: "neo_enamel", key: "pack_neo_enamel" },
-    { id: "vector_ink", key: "pack_vector_ink" },
-    { id: "duotone_pro", key: "pack_duotone_pro" }
+    { id: "sculpted_toy_hd", key: "pack_sculpted_toy_hd" },
+    { id: "ultra_gloss_3d", key: "pack_ultra_gloss_3d" },
+    { id: "jewel_enamel_chrome", key: "pack_jewel_enamel_chrome" },
+    { id: "hyper_vector_25d", key: "pack_hyper_vector_25d" },
+    { id: "studio_cel_vivid", key: "pack_studio_cel_vivid" },
+    { id: "anodized_neon_precision", key: "pack_anodized_neon_precision" },
+    { id: "crisp_optical_glass", key: "pack_crisp_optical_glass" },
+    { id: "vivid_porcelain_3d", key: "pack_vivid_porcelain_3d" },
+    { id: "premium_ink_vivid", key: "pack_premium_ink_vivid" },
+    { id: "luxe_electro_3d", key: "pack_luxe_electro_3d" }
   ];
   function renderPrismIcon(key, size, packId, onAccent) {
     const pk = normalizeIconPack(packId || document.body.getAttribute("data-icon-pack"));
@@ -150,7 +155,7 @@
       { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
       { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
       { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
-      { label: "About STORM TORRENT 3.2.6", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "About STORM TORRENT 3.2.7", cat: "Nav", run: () => openSettingsModal("about") },
       { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
     ];
     THEMES.forEach((th) => {
@@ -203,8 +208,8 @@
     return ["s1", "s2", "s3", "s4", "s5"].includes(v) ? v : "s1";
   }
   function normalizeIconPack(raw) {
-    const v = String(raw || "studio_3d").trim().toLowerCase();
-    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "studio_3d";
+    const v = String(raw || "sculpted_toy_hd").trim().toLowerCase();
+    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "sculpted_toy_hd";
   }
   function normalizeLayoutView(raw) {
     const v = String(raw || "flagship").trim().toLowerCase();
@@ -3417,7 +3422,7 @@
     const theme = normalizeThemeId(settings.theme || "midnight");
     const cssTheme = themeCssClass(theme);
     const navStruct = normalizeNavStructure(settings.nav_structure || "s1");
-    const iconPack = normalizeIconPack(settings.icon_pack || "studio_3d");
+    const iconPack = normalizeIconPack(settings.icon_pack || "sculpted_toy_hd");
     const layoutView = normalizeLayoutView(settings.layout_view || "flagship");
     const iconOnly = !!settings.icon_only_nav;
     const reducedMotion = !!settings.reduced_motion;
@@ -4005,7 +4010,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
@@ -6222,7 +6227,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6453,7 +6458,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6483,7 +6488,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.6").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
@@ -6523,7 +6528,7 @@
       scale: scaleVal,
       structId: normalizeNavStructure(s.nav_structure || "s1"),
       viewMode: normalizeLayoutView(s.layout_view || "flagship"),
-      iconPack: normalizeIconPack(s.icon_pack || "studio_3d"),
+      iconPack: normalizeIconPack(s.icon_pack || "sculpted_toy_hd"),
       lang: currentLang()
     };
   }
@@ -6641,7 +6646,7 @@
         return `<button class="hyp-opt-btn ${act ? "active" : ""}" data-set-nav-struct="${escapeHtml(st.id)}" type="button">${escapeHtml(trEx(st.key, st.id.toUpperCase()))}</button>`;
       }).join(""));
     }
-    const curPack = normalizeIconPack(s.icon_pack || "studio_3d");
+    const curPack = normalizeIconPack(s.icon_pack || "sculpted_toy_hd");
     const ipEl = document.getElementById("iconPackGrid");
     if (ipEl) {
       setSafeHtml(ipEl, ICON_PACKS.map((pk) => {
@@ -9259,7 +9264,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.2.6").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.7").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -13411,7 +13416,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.6").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.7").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -14788,11 +14793,27 @@
       }
     }
   }
+  // Wire Law 84 legal footer buttons (Cookies / Privacy / Terms)
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest && ev.target.closest(".storm-legal-footer [data-legal-action]");
+    if (!btn) return;
+    const action = btn.getAttribute("data-legal-action");
+    if (action === "cookies") {
+      if (window.StormCookieConsent && typeof window.StormCookieConsent.reopen === "function") {
+        window.StormCookieConsent.reopen();
+      } else if (window.StormCookieConsent && typeof window.StormCookieConsent.mount === "function") {
+        window.StormCookieConsent.mount({ force: true });
+      }
+    } else if ((action === "privacy" || action === "terms") && window.StormLegalFooter && typeof window.StormLegalFooter.openBuiltInLegalModal === "function") {
+      window.StormLegalFooter.openBuiltInLegalModal(document, action);
+    }
+  });
+
   const setLangEl = document.getElementById("setLang");
   if (setLangEl) setLangEl.addEventListener("change", syncDesktopLangFlag);
   applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
   syncDesktopLangFlag();
   syncLiveDualStatus(true);
-  renderAboutPrismExtras("3.2.6");
+  renderAboutPrismExtras("3.2.7");
 
 })();

@@ -48,7 +48,7 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "studio_3d".to_string()
+    "sculpted_toy_hd".to_string()
 }
 
 fn default_layout_view() -> String {
@@ -599,13 +599,18 @@ pub fn normalize_nav_structure(raw: &str) -> String {
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "minimal" => "minimal",
-        "studio_3d" => "studio_3d",
-        "neo_enamel" => "neo_enamel",
-        "vector_ink" => "vector_ink",
-        "duotone_pro" => "duotone_pro",
-        // Legacy prism_* / sovereign_3d packs normalize gracefully to studio_3d
-        _ => "studio_3d",
+        "sculpted_toy_hd" => "sculpted_toy_hd",
+        "ultra_gloss_3d" => "ultra_gloss_3d",
+        "jewel_enamel_chrome" => "jewel_enamel_chrome",
+        "hyper_vector_25d" => "hyper_vector_25d",
+        "studio_cel_vivid" => "studio_cel_vivid",
+        "anodized_neon_precision" => "anodized_neon_precision",
+        "crisp_optical_glass" => "crisp_optical_glass",
+        "vivid_porcelain_3d" => "vivid_porcelain_3d",
+        "premium_ink_vivid" => "premium_ink_vivid",
+        "luxe_electro_3d" => "luxe_electro_3d",
+        // Legacy STORM MONOLITH / prism_* / sovereign_3d packs normalize gracefully to sculpted_toy_hd
+        _ => "sculpted_toy_hd",
     }
     .to_string()
 }
@@ -1791,7 +1796,7 @@ mod tests {
         assert_eq!(parsed.sidebar_width, 268);
         assert!(parsed.ecosystem_profile_sync);
         assert_eq!(parsed.nav_structure, "s1");
-        assert_eq!(parsed.icon_pack, "studio_3d");
+        assert_eq!(parsed.icon_pack, "sculpted_toy_hd");
         assert_eq!(parsed.layout_view, "flagship");
         assert!(!parsed.icon_only_nav);
         assert!(!parsed.reduced_motion);
@@ -1954,23 +1959,33 @@ mod tests {
     }
 
     #[test]
-    fn default_theme_is_midnight_and_icon_packs_are_monolith_5() {
+    fn default_theme_is_midnight_and_icon_packs_are_prism_10() {
         assert_eq!(AppSettings::default().theme, "midnight");
         let empty_parsed: AppSettings = serde_json::from_str("{}").expect("empty json");
         assert_eq!(empty_parsed.theme, "midnight");
-        assert_eq!(AppSettings::default().icon_pack, "studio_3d");
+        assert_eq!(AppSettings::default().icon_pack, "sculpted_toy_hd");
         assert_eq!(normalize_theme_name(""), "midnight");
         assert_eq!(normalize_theme_name("unknown_theme"), "midnight");
         for pack in [
+            "sculpted_toy_hd",
+            "ultra_gloss_3d",
+            "jewel_enamel_chrome",
+            "hyper_vector_25d",
+            "studio_cel_vivid",
+            "anodized_neon_precision",
+            "crisp_optical_glass",
+            "vivid_porcelain_3d",
+            "premium_ink_vivid",
+            "luxe_electro_3d",
+        ] {
+            assert_eq!(normalize_icon_pack(pack), pack);
+        }
+        for legacy in [
             "minimal",
             "studio_3d",
             "neo_enamel",
             "vector_ink",
             "duotone_pro",
-        ] {
-            assert_eq!(normalize_icon_pack(pack), pack);
-        }
-        for legacy in [
             "prism_crystal_3d",
             "isometric_diorama_3d",
             "candy_lacquer_studio",
@@ -1982,7 +1997,7 @@ mod tests {
             "sovereign_3d",
             "unknown_pack",
         ] {
-            assert_eq!(normalize_icon_pack(legacy), "studio_3d");
+            assert_eq!(normalize_icon_pack(legacy), "sculpted_toy_hd");
         }
     }
 }

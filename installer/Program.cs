@@ -44,7 +44,7 @@ namespace StormTorrent.Installer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(248, 250, 253) : Color.FromArgb(10, 9, 28));
             InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, PrimaryColor);
-            if (Width <= 4 || Height <= 6) return;
+            if (Width <= 6 || Height <= 8) return;
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -606,7 +606,7 @@ namespace StormTorrent.Installer
             Color parentBg = InstallerForm.ResolveOpaqueBackColor(Parent, BackColor);
             InstallerForm.PaintOpticalDotGrid(g, this, parentBg, _isDayTheme, _accentColor);
 
-            if (Width < 8 || Height < 6) return;
+            if (Width < 10 || Height < 8) return;
 
             RectangleF trackRect = new RectangleF(0.5f, 1.0f, Width - 1.5f, Height - 2.5f);
             using var pillPath = CreatePillPath(trackRect);
@@ -1154,6 +1154,7 @@ namespace StormTorrent.Installer
 
         protected override void OnDrawItem(DrawItemEventArgs e)
         {
+            if (e.Bounds.Width <= 0 || e.Bounds.Height <= 0) return;
             bool isEdit = e.State.HasFlag(DrawItemState.ComboBoxEdit);
             bool isSelected = e.State.HasFlag(DrawItemState.Selected);
 
@@ -1387,7 +1388,7 @@ namespace StormTorrent.Installer
 
         internal static void PaintOpticalDotGrid(Graphics g, Control target, Color bg, bool isDay, Color accent)
         {
-            if (target.Width <= 0 || target.Height <= 0) return;
+            if (g == null || target == null || target.IsDisposed || target.Width <= 0 || target.Height <= 0) return;
             int offX = 0;
             int offY = 0;
             Control? cur = target;
@@ -1433,11 +1434,26 @@ namespace StormTorrent.Installer
                 cached = (tile, brush);
                 _dotGridCache[key] = cached;
             }
-            int shiftX = ((offX % tileSize) + tileSize) % tileSize;
-            int shiftY = ((offY % tileSize) + tileSize) % tileSize;
-            cached.Brush.ResetTransform();
-            cached.Brush.TranslateTransform(-shiftX, -shiftY);
-            g.FillRectangle(cached.Brush, 0, 0, target.Width, target.Height);
+            try
+            {
+                int shiftX = ((offX % tileSize) + tileSize) % tileSize;
+                int shiftY = ((offY % tileSize) + tileSize) % tileSize;
+                cached.Brush.ResetTransform();
+                cached.Brush.TranslateTransform(-shiftX, -shiftY);
+                g.FillRectangle(cached.Brush, 0, 0, target.Width, target.Height);
+            }
+            catch (ArgumentException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[DotGrid] Resetting cache entry: {ex.Message}");
+                if (_dotGridCache.TryGetValue(key, out var broken))
+                {
+                    _dotGridCache.Remove(key);
+                    try { broken.Brush.Dispose(); } catch (Exception dEx) { System.Diagnostics.Debug.WriteLine(dEx.Message); }
+                    try { broken.Tile.Dispose(); } catch (Exception dEx) { System.Diagnostics.Debug.WriteLine(dEx.Message); }
+                }
+                using var sb = new SolidBrush(bg);
+                g.FillRectangle(sb, 0, 0, target.Width, target.Height);
+            }
         }
 
         private const string AppDisplayName = "STORM TORRENT";
@@ -1459,7 +1475,7 @@ namespace StormTorrent.Installer
             var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(info))
                 return info.Split('+')[0].TrimStart('v', 'V');
-            return "3.2.6";
+            return "3.2.7";
         }
 
         private static readonly LangPack[] Languages = BuildLanguages();
@@ -1749,7 +1765,6 @@ namespace StormTorrent.Installer
         private const int SHCNE_ASSOCCHANGED = 0x08000000;
         private const int SHCNF_IDLIST = 0x0000;
         private const int SHCNF_FLUSHNOWAIT = 0x2000;
-        private const int WS_EX_COMPOSITED = 0x02000000;
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWA_CAPTION_COLOR = 35;
@@ -1769,16 +1784,6 @@ namespace StormTorrent.Installer
                 DwmSetWindowAttribute(this.Handle, DWMWA_BORDER_COLOR, ref border, sizeof(int));
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-        }
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_COMPOSITED;
-                return cp;
-            }
         }
 
         private static LangPack[] BuildLanguages() => new[]
@@ -2328,25 +2333,21 @@ namespace StormTorrent.Installer
             Color.FromArgb(185, 195, 209)  // STORM CITY
         };
 
+        private static FontStyle ResolveAvailableStyle(FontFamily ff, FontStyle requested)
+        {
+            if (ff.IsStyleAvailable(requested)) return requested;
+            if (ff.IsStyleAvailable(FontStyle.Regular)) return FontStyle.Regular;
+            if (ff.IsStyleAvailable(FontStyle.Bold)) return FontStyle.Bold;
+            if (ff.IsStyleAvailable(FontStyle.Italic)) return FontStyle.Italic;
+            return requested;
+        }
+
         private Font? GetDropdownItemFont(int index)
         {
             if (index < 0 || index >= CanonicalFonts.Length) return null;
-            if (_dropdownFontCache.TryGetValue(index, out var cached)) return cached;
             try
             {
-                var spec = ResolveFontSpec(CanonicalFonts[index]);
-                Font f;
-                if (spec.EmbeddedFamily != null)
-                {
-                    f = new Font(spec.EmbeddedFamily, 8.8f, FontStyle.Regular);
-                }
-                else
-                {
-                    using var ff = new FontFamily(spec.SystemName);
-                    f = new Font(ff, 8.8f, FontStyle.Regular);
-                }
-                _dropdownFontCache[index] = f;
-                return f;
+                return GetOrCreateFont(ResolveFontSpec(CanonicalFonts[index]), 8.8f, FontStyle.Regular);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); return null; }
         }
@@ -2413,7 +2414,7 @@ namespace StormTorrent.Installer
                 bool isEmbedded = spec.EmbeddedFamily != null;
                 if (isEmbedded)
                 {
-                    FontStyle actual = spec.EmbeddedFamily!.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                    FontStyle actual = ResolveAvailableStyle(spec.EmbeddedFamily!, style);
                     var key = (spec.EmbeddedFamily.Name, true, size, actual);
                     if (_fontPool.TryGetValue(key, out var existing)) return existing;
                     var created = new Font(spec.EmbeddedFamily, size, actual);
@@ -2423,7 +2424,7 @@ namespace StormTorrent.Installer
                 else
                 {
                     using var ff = new FontFamily(spec.SystemName);
-                    FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                    FontStyle actual = ResolveAvailableStyle(ff, style);
                     var key = (ff.Name, false, size, actual);
                     if (_fontPool.TryGetValue(key, out var existing)) return existing;
                     var created = new Font(ff, size, actual);
@@ -2698,12 +2699,14 @@ namespace StormTorrent.Installer
                 }
                 using var p = new Pen(currentAccent, 2f);
                 e.Graphics.DrawLine(p, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
-                // Clean-semver version pill (Law 84, zero leading v/V)
+                // Clean-semver version pill immediately right of title (Law 84 + DEF-045, zero leading v/V, no STORM PRISM outside Settings)
                 string cleanVer = AppVersion.TrimStart('v', 'V');
-                using var vf = new Font("Century Gothic", 7.8f, FontStyle.Bold);
+                var vf = GetOrCreateFont(ResolveFontSpec("Century Gothic"), 7.8f, FontStyle.Bold);
                 var vsz = TextRenderer.MeasureText(cleanVer, vf);
-                int pillH = ScalePx(this, 17);
-                var pill = new Rectangle(ScalePx(this, 90), ScalePx(this, 68), Math.Max(ScalePx(this, 42), vsz.Width + ScalePx(this, 10)), pillH);
+                int titleRight = lblTitle != null ? (lblTitle.Left + lblTitle.PreferredWidth) : ScalePx(this, 240);
+                int titleMidY = lblTitle != null ? (lblTitle.Top + (lblTitle.Height / 2)) : ScalePx(this, 31);
+                int pillH = ScalePx(this, 18);
+                var pill = new Rectangle(titleRight + ScalePx(this, 10), titleMidY - pillH / 2, Math.Max(ScalePx(this, 42), vsz.Width + ScalePx(this, 10)), pillH);
                 using var pillPath = GetRoundedRectPath(pill, ScalePx(this, 4));
                 using var pillFill = new SolidBrush(Color.FromArgb(isDayTheme ? 24 : 52, currentAccent));
                 using var pillPen = new Pen(Color.FromArgb(isDayTheme ? 150 : 190, currentAccent), 1f);
@@ -2711,11 +2714,6 @@ namespace StormTorrent.Installer
                 e.Graphics.DrawPath(pillPen, pillPath);
                 TextRenderer.DrawText(e.Graphics, cleanVer, vf, pill, isDayTheme ? Color.Black : Color.White,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                using var sf = new Font("Century Gothic", 7.2f, FontStyle.Bold);
-                var tagRect = new Rectangle(pill.Right + ScalePx(this, 8), pill.Y, ScalePx(this, 160), pillH);
-                TextRenderer.DrawText(e.Graphics, DesignSystemName, sf, tagRect,
-                    isDayTheme ? Color.Black : Color.White,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
 
             lblTitle = new Label
@@ -2947,7 +2945,7 @@ namespace StormTorrent.Installer
                 {
                     e.Graphics.DrawLine(rim, 0, 0, bottomPanel.Width, 0);
                 }
-                using var ff = new Font("Century Gothic", 7.8f, FontStyle.Regular);
+                var ff = GetOrCreateFont(ResolveFontSpec("Century Gothic"), 7.8f, FontStyle.Bold);
                 int padL = ScalePx(this, 22);
                 int topY = ScalePx(this, 13);
                 int rectW = Math.Max(ScalePx(this, 120), Math.Min(ScalePx(this, 476), bottomPanel.ClientSize.Width - ScalePx(this, 360)));
@@ -2959,7 +2957,8 @@ namespace StormTorrent.Installer
                 Color rightsFg = isDayTheme ? Color.Black : Color.White;
                 var flags = (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left)
                     | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-                TextRenderer.DrawText(e.Graphics, $"STORM TEAM  |  {DesignSystemName} {DesignSystemVersion}  |  All rights reserved", ff, rightsRect, rightsFg, flags);
+                string cleanVer = AppVersion.TrimStart('v', 'V');
+                TextRenderer.DrawText(e.Graphics, $"STORM TORRENT {cleanVer} | Разработано STORM TEAM | © 2027 STORM TEAM", ff, rightsRect, rightsFg, flags);
             };
             this.Controls.Add(bottomPanel);
             this.ResumeLayout(false);
@@ -3971,6 +3970,22 @@ namespace StormTorrent.Installer
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+                if (!string.Equals(Environment.GetEnvironmentVariable("STORM_QA_STRICT_EXCEPTIONS"), "1", StringComparison.Ordinal))
+                {
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                    Application.ThreadException += (_, exArgs) =>
+                    {
+                        try
+                        {
+                            string logPath = Path.Combine(Path.GetTempPath(), "storm_torrent_installer_error.log");
+                            File.AppendAllText(logPath, $"[{DateTime.UtcNow:O}] {exArgs.Exception}{Environment.NewLine}{Environment.NewLine}");
+                        }
+                        catch (Exception logEx)
+                        {
+                            System.Diagnostics.Debug.WriteLine(logEx.Message);
+                        }
+                    };
+                }
                 Application.Run(new InstallerForm());
             }
             finally

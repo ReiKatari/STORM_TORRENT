@@ -10858,15 +10858,35 @@ html[dir="rtl"] .guide-card-num {
   height: 18px;
 }
 
+#iconPackGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
 #iconPackGrid .storm-ico-tile {
-  min-height: 40px;
-  padding: 6px 10px;
-  gap: 9px;
+  min-height: 46px;
+  height: auto;
+  padding: 8px 10px;
+  gap: 10px;
+  white-space: normal;
+  text-align: left;
+  align-items: center;
+}
+
+#iconPackGrid .storm-ico-tile span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: normal;
+  overflow-wrap: break-word;
+  line-height: 1.25;
 }
 
 #iconPackGrid .storm-ico-tile svg[data-storm-icon] {
   width: 24px;
   height: 24px;
+  flex-shrink: 0;
 }
 
 .modal-title-ico {
@@ -13361,6 +13381,30 @@ body.theme-city .titlebar {
 .details-drawer {
   container-type: inline-size;
   container-name: st-details;
+}
+@media (max-width: 640px) {
+  .toolbar {
+    padding: 8px;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .stats-grid {
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .stat-card {
+    padding: 10px;
+  }
+  .speed-chart-card {
+    margin-bottom: 10px;
+  }
+  .speed-chart-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .details-drawer.collapsed {
+    margin-top: 10px !important;
+  }
 }
 @container st-main (max-width: 780px) {
   .stats-grid {

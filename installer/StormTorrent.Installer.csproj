@@ -6,19 +6,19 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>STORM_TORRENT_3.2.6_Setup</AssemblyName>
+    <AssemblyName>STORM_TORRENT_3.2.7_Setup</AssemblyName>
     <AssemblyTitle>STORM TORRENT</AssemblyTitle>
     <Title>STORM TORRENT</Title>
     <RootNamespace>StormTorrent.Installer</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>3.2.6</Version>
-    <AssemblyVersion>3.2.6.0</AssemblyVersion>
-    <FileVersion>3.2.6.0</FileVersion>
+    <Version>3.2.7</Version>
+    <AssemblyVersion>3.2.7.0</AssemblyVersion>
+    <FileVersion>3.2.7.0</FileVersion>
     <Product>STORM TORRENT</Product>
     <Company>STORM TEAM</Company>
     <Authors>STORM TEAM</Authors>
-    <Copyright>Copyright (c) 2026 STORM TEAM. All rights reserved.</Copyright>
+    <Copyright>Copyright (c) 2027 STORM TEAM. All rights reserved.</Copyright>
     <Description>STORM TORRENT</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

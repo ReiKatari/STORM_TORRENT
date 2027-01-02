@@ -10,15 +10,20 @@
     el.textContent = "";
   }
   const APPROVED_ICON_PACKS = [
-    { id: "minimal", key: "pack_minimal" },
-    { id: "studio_3d", key: "pack_studio_3d" },
-    { id: "neo_enamel", key: "pack_neo_enamel" },
-    { id: "vector_ink", key: "pack_vector_ink" },
-    { id: "duotone_pro", key: "pack_duotone_pro" }
+    { id: "sculpted_toy_hd", key: "pack_sculpted_toy_hd" },
+    { id: "ultra_gloss_3d", key: "pack_ultra_gloss_3d" },
+    { id: "jewel_enamel_chrome", key: "pack_jewel_enamel_chrome" },
+    { id: "hyper_vector_25d", key: "pack_hyper_vector_25d" },
+    { id: "studio_cel_vivid", key: "pack_studio_cel_vivid" },
+    { id: "anodized_neon_precision", key: "pack_anodized_neon_precision" },
+    { id: "crisp_optical_glass", key: "pack_crisp_optical_glass" },
+    { id: "vivid_porcelain_3d", key: "pack_vivid_porcelain_3d" },
+    { id: "premium_ink_vivid", key: "pack_premium_ink_vivid" },
+    { id: "luxe_electro_3d", key: "pack_luxe_electro_3d" }
   ];
   function normalizeMobileIconPack(raw) {
-    const v = String(raw || "studio_3d").trim().toLowerCase();
-    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "studio_3d";
+    const v = String(raw || "sculpted_toy_hd").trim().toLowerCase();
+    return APPROVED_ICON_PACKS.some((p) => p.id === v) ? v : "sculpted_toy_hd";
   }
   function renderPrismIcon(key, size, packId, onAccent) {
     const pk = normalizeMobileIconPack(packId || document.body.getAttribute("data-icon-pack"));
@@ -3962,6 +3967,20 @@
         if (!state.detailTimer) {
           state.detailTimer = setInterval(() => { if (!document.hidden && state.selectedHash) fetchDetail(); }, 2000);
         }
+      }
+    });
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest && ev.target.closest(".storm-legal-footer [data-legal-action]");
+      if (!btn) return;
+      const action = btn.getAttribute("data-legal-action");
+      if (action === "cookies") {
+        if (window.StormCookieConsent && typeof window.StormCookieConsent.reopen === "function") {
+          window.StormCookieConsent.reopen();
+        } else if (window.StormCookieConsent && typeof window.StormCookieConsent.mount === "function") {
+          window.StormCookieConsent.mount({ force: true });
+        }
+      } else if ((action === "privacy" || action === "terms") && window.StormLegalFooter && typeof window.StormLegalFooter.openBuiltInLegalModal === "function") {
+        window.StormLegalFooter.openBuiltInLegalModal(document, action);
       }
     });
     applyMobilePrismIcons(document.body.getAttribute("data-icon-pack"));

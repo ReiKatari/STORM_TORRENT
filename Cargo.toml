@@ -1,6 +1,6 @@
 [package]
 name = "storm-torrent"
-version = "3.2.6"
+version = "3.2.7"
 edition = "2021"
 description = "STORM TORRENT - Cross-platform BitTorrent client"
 license = "MIT OR Apache-2.0"

@@ -2325,7 +2325,7 @@ mod tests {
         src.language = "ja".to_string();
         src.ui_scale = "115".to_string();
         src.nav_structure = "s2".to_string();
-        src.icon_pack = "neo_enamel".to_string();
+        src.icon_pack = "ultra_gloss_3d".to_string();
         src.layout_view = "compact".to_string();
         src.icon_only_nav = true;
         src.reduced_motion = true;
@@ -2347,7 +2347,7 @@ mod tests {
         assert_eq!(dst.language, "ja");
         assert_eq!(dst.ui_scale, "115");
         assert_eq!(dst.nav_structure, "s2");
-        assert_eq!(dst.icon_pack, "neo_enamel");
+        assert_eq!(dst.icon_pack, "ultra_gloss_3d");
         assert_eq!(dst.layout_view, "compact");
         assert!(dst.icon_only_nav);
         assert!(dst.reduced_motion);
@@ -2359,7 +2359,8 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&prof_path).unwrap()).unwrap();
         assert_eq!(raw_mono["design_system"], "STORM PRISM");
         assert_eq!(raw_mono["design_system_version"], "5.0.0");
-        assert_eq!(crate::models::normalize_icon_pack("prism_crystal_3d"), "studio_3d");
+        assert_eq!(crate::models::normalize_icon_pack("prism_crystal_3d"), "sculpted_toy_hd");
+        assert_eq!(crate::models::normalize_icon_pack("studio_3d"), "sculpted_toy_hd");
 
         // DEF-013: Unstamped / background profile MUST be ignored
         let mut unstamped = loaded.clone();

@@ -3149,15 +3149,41 @@ body.theme-day .pc-modal-foot {
   height: 18px;
 }
 
-#mob-icon-pack-grid .storm-ico-tile {
-  min-height: 40px;
-  padding: 6px 8px;
+#mob-icon-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+#mob-icon-pack-grid .storm-ico-tile {
+  min-height: 46px;
+  height: auto;
+  padding: 8px 10px;
+  gap: 8px;
+  white-space: normal;
+  text-align: left;
+  align-items: center;
+}
+
+#mob-icon-pack-grid .storm-ico-tile span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: normal;
+  overflow-wrap: break-word;
+  line-height: 1.22;
 }
 
 #mob-icon-pack-grid .storm-ico-tile svg[data-storm-icon] {
   width: 22px;
   height: 22px;
+  flex-shrink: 0;
+}
+
+.mobile-legal-footer {
+  position: static !important;
+  margin-top: 12px;
+  margin-bottom: 12px;
 }
 
 .panel-title-ico {
@@ -4255,7 +4281,7 @@ body[data-layout-view="cybergrid"] :is(.panel-card, .btn-3d, .st-toggle-card, .s
 }
 
 
-/* STORM PRISM - Proportional 90% Modals & Lush Blurred Backdrop (3.2.6) */
+/* STORM PRISM - Proportional 90% Modals & Lush Blurred Backdrop (3.2.7) */
 .pc-modal-backdrop,
 .sheet-backdrop,
 .login-overlay {

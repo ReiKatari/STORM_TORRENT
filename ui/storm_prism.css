@@ -393,6 +393,12 @@
   background: rgba(255, 255, 255, 0.86);
   border-top-color: rgba(15, 23, 42, 0.16);
 }
+.storm-copyright-sign {
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  display: inline;
+}
 .storm-legal-copy {
   font-weight: 700;
   min-width: 0;
@@ -1221,6 +1227,42 @@ body.theme-city .storm-platform-chip {
 /* ============================================================================
    DEF-047: STORM LIVE PREVIEW STAGE & LIFO MODAL SELECTOR PREVIEW
    ============================================================================ */
+/* STORM PRISM 5.0.0 - 10 crisp unboxed icon packs (sculpted_toy_hd default, 0 blur) */
+.storm-ico.si-pack-sculpted_toy_hd,
+.storm-ico.si-pack-ultra_gloss_3d,
+.storm-ico.si-pack-jewel_enamel_chrome,
+.storm-ico.si-pack-hyper_vector_25d,
+.storm-ico.si-pack-studio_cel_vivid,
+.storm-ico.si-pack-anodized_neon_precision,
+.storm-ico.si-pack-crisp_optical_glass,
+.storm-ico.si-pack-vivid_porcelain_3d,
+.storm-ico.si-pack-premium_ink_vivid,
+.storm-ico.si-pack-luxe_electro_3d {
+  shape-rendering: geometricPrecision;
+  filter: none;
+}
+.storm-ico-tile {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  min-height: 46px !important;
+  height: auto !important;
+  padding: 8px 10px !important;
+  text-align: left !important;
+  white-space: normal !important;
+  box-sizing: border-box !important;
+}
+.storm-ico-tile span {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  word-break: normal !important;
+  overflow-wrap: break-word !important;
+  line-height: 1.25 !important;
+  text-align: left !important;
+  min-width: 0;
+}
+
 .storm-live-stage {
   display: flex;
   flex-direction: column;
