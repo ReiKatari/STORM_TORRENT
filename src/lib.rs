@@ -5,6 +5,7 @@ pub mod engine;
 pub mod flat_storage;
 pub mod models;
 pub mod network_guard;
+pub mod reseed;
 pub mod stats;
 pub mod storage;
 pub mod tasks_snapshot;

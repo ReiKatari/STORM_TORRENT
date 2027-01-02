@@ -1912,7 +1912,13 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "open_url" => {
             if let Some(u) = msg.payload.get("url").and_then(|v| v.as_str()) {
                 let trimmed = u.trim();
-                if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                let valid_http = trimmed.starts_with("http://") || trimmed.starts_with("https://");
+                let valid_mailto = trimmed.starts_with("mailto:")
+                    && trimmed.len() <= 4096
+                    && !trimmed.contains('\r')
+                    && !trimmed.contains('\n')
+                    && !trimmed.contains('\0');
+                if valid_http || valid_mailto {
                     let _ = open::that(trimmed);
                 }
             }
@@ -2268,6 +2274,80 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     c.send_toast("error", format!("{err:#}"));
                 }
                 c.push_state();
+            });
+        }
+        "reseed_info" => {
+            let hash = msg
+                .payload
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let lang = msg
+                .payload
+                .get("lang")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            match ctrl.engine.get_reseed_info(&hash, &lang) {
+                Ok(info) => {
+                    if let Ok(json_str) = serde_json::to_string(&info) {
+                        ctrl.eval_js(format!(
+                            "window.__stormOnReseedInfo && window.__stormOnReseedInfo({json_str});"
+                        ));
+                    }
+                }
+                Err(err) => {
+                    ctrl.send_toast("error", format!("{err:#}"));
+                }
+            }
+        }
+        "request_reseed" => {
+            let req: storm_torrent_core::models::ReseedRequest =
+                serde_json::from_value(msg.payload.clone()).unwrap_or_default();
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                match c.engine.request_reseed(req).await {
+                    Ok(res) => {
+                        if let Ok(json_str) = serde_json::to_string(&res) {
+                            c.eval_js(format!(
+                                "window.__stormOnReseedResult && window.__stormOnReseedResult({json_str});"
+                            ));
+                        }
+                        c.send_toast("success", res.message);
+                        c.push_state();
+                    }
+                    Err(err) => {
+                        let payload = serde_json::json!({ "ok": false, "error": format!("{err:#}") });
+                        c.eval_js(format!(
+                            "window.__stormOnReseedResult && window.__stormOnReseedResult({payload});"
+                        ));
+                        c.send_toast("error", format!("{err:#}"));
+                    }
+                }
+            });
+        }
+        "test_smtp" => {
+            let req: storm_torrent_core::models::SmtpTestRequest =
+                serde_json::from_value(msg.payload.clone()).unwrap_or_default();
+            let c = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                match c.engine.test_smtp(req).await {
+                    Ok(message) => {
+                        let payload = serde_json::json!({ "ok": true, "message": message });
+                        c.eval_js(format!(
+                            "window.__stormOnSmtpTestResult && window.__stormOnSmtpTestResult({payload});"
+                        ));
+                        c.send_toast("success", message);
+                    }
+                    Err(err) => {
+                        let payload = serde_json::json!({ "ok": false, "error": format!("{err:#}") });
+                        c.eval_js(format!(
+                            "window.__stormOnSmtpTestResult && window.__stormOnSmtpTestResult({payload});"
+                        ));
+                        c.send_toast("error", format!("{err:#}"));
+                    }
+                }
             });
         }
         "boost_trackers" => {

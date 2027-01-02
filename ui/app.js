@@ -155,7 +155,7 @@
       { label: tr("tip_guide", "User Guide"), cat: "Help", shortcut: "F1", run: () => openGuideModal() },
       { label: tr("compact_mode", "Compact Mode"), cat: "View", run: () => { const b = document.getElementById("btnCompact"); if (b) b.click(); } },
       { label: "Toggle Fullscreen", cat: "View", shortcut: "F11", run: () => toggleWindowFullscreen() },
-      { label: "About STORM TORRENT 3.2.7", cat: "Nav", run: () => openSettingsModal("about") },
+      { label: "About STORM TORRENT 3.2.8", cat: "Nav", run: () => openSettingsModal("about") },
       { label: "Lock Session", cat: "Security", run: () => window.STORM_PRISM && window.STORM_PRISM.SessionLock && window.STORM_PRISM.SessionLock.lock() }
     ];
     THEMES.forEach((th) => {
@@ -277,6 +277,42 @@
       detail_limits: "Лимиты (КБ/с):",
       boost_trackers: "Ускорить трекерами",
       reannounce: "Переанонс",
+      reseed_signal: "Позвать сидеров",
+      reseed_request: "Запросить сидирование",
+      reseed_tip: "Подать сигнал трекерам/DHT и отправить письмо автору",
+      reseed_copied: "Текст просьбы скопирован",
+      reseed_smtp_ok: "Настроен",
+      reseed_smtp_off: "Не настроен",
+      reseed_no_emails: "Email автора в метаданных не найден - введите вручную или используйте ссылку трекера",
+      reseed_no_urls: "Ссылки на тему/трекер не найдены",
+      reseed_last_signal: "Последний сигнал",
+      reseed_last_email: "Последнее письмо",
+      reseed_never: "не отправлялся",
+      reseed_section_title: "Сигнал авторам и SMTP-сидирование",
+      reseed_auto_signal: "Автоматически подавать сигнал трекерам и DHT при простое недогруженной раздачи",
+      reseed_auto_email: "Автоматически отправлять письмо автору через SMTP при длительном простое",
+      reseed_stall_mins: "Ожидание до сигнала (мин)",
+      reseed_cooldown_hours: "Антиспам-интервал (ч)",
+      reseed_default_email: "Резервный email получателя (если в метаданных торрента нет email)",
+      smtp_host: "SMTP-сервер",
+      smtp_port: "Порт SMTP",
+      smtp_tls_mode: "Шифрование SMTP",
+      smtp_from: "Email отправителя (From)",
+      smtp_user: "Логин SMTP",
+      smtp_pass: "Пароль SMTP (DPAPI)",
+      smtp_test_btn: "Проверить SMTP",
+      reseed_modal_title: "Запрос сидирования",
+      reseed_detected_emails: "Найденные email авторов из метаданных",
+      reseed_detected_urls: "Ссылки на тему / трекер",
+      reseed_to: "Email получателя",
+      reseed_subject: "Тема письма",
+      reseed_body: "Текст просьбы о сидировании",
+      reseed_open_settings: "Настройки SMTP",
+      reseed_copy_body: "Копировать текст",
+      reseed_mailto_btn: "Почтовый клиент (mailto:)",
+      reseed_tracker_signal_btn: "Подать сигнал трекерам/DHT",
+      reseed_send_smtp_btn: "Отправить письмо (SMTP)",
+      reseed_smtp_missing_hint: "SMTP не настроен: вы можете подать сигнал трекерам/DHT, открыть почтовый клиент (mailto:) или указать SMTP в Настройках -> Автоматизация.",
       copy_hash: "Копировать хеш",
       rename: "Переименовать",
       set_category: "Назначить категорию",
@@ -356,6 +392,42 @@
       detail_limits: "Limits (KiB/s):",
       boost_trackers: "Boost Trackers",
       reannounce: "Reannounce",
+      reseed_signal: "Request Reseed",
+      reseed_request: "Request Reseed",
+      reseed_tip: "Signal trackers/DHT and email torrent author",
+      reseed_copied: "Reseed message copied",
+      reseed_smtp_ok: "Configured",
+      reseed_smtp_off: "Not configured",
+      reseed_no_emails: "No author email found in metadata - enter manually or open tracker link",
+      reseed_no_urls: "No tracker/topic URLs found",
+      reseed_last_signal: "Last signal",
+      reseed_last_email: "Last email",
+      reseed_never: "never",
+      reseed_section_title: "Author Reseed Signal & SMTP",
+      reseed_auto_signal: "Automatically signal trackers and DHT when an incomplete torrent stalls",
+      reseed_auto_email: "Automatically email the author via SMTP after prolonged stall",
+      reseed_stall_mins: "Stall delay before signal (min)",
+      reseed_cooldown_hours: "Anti-spam cooldown (h)",
+      reseed_default_email: "Fallback recipient email (when torrent metadata has no email)",
+      smtp_host: "SMTP server",
+      smtp_port: "SMTP port",
+      smtp_tls_mode: "SMTP encryption",
+      smtp_from: "Sender email (From)",
+      smtp_user: "SMTP username",
+      smtp_pass: "SMTP password (DPAPI)",
+      smtp_test_btn: "Test SMTP",
+      reseed_modal_title: "Reseed Request",
+      reseed_detected_emails: "Author emails found in metadata",
+      reseed_detected_urls: "Topic / tracker links",
+      reseed_to: "Recipient email",
+      reseed_subject: "Subject",
+      reseed_body: "Reseed request message",
+      reseed_open_settings: "SMTP Settings",
+      reseed_copy_body: "Copy Message",
+      reseed_mailto_btn: "Email App (mailto:)",
+      reseed_tracker_signal_btn: "Signal Trackers/DHT",
+      reseed_send_smtp_btn: "Send Email (SMTP)",
+      reseed_smtp_missing_hint: "SMTP is not configured: signal trackers/DHT, open your email app (mailto:), or configure SMTP in Settings -> Automation.",
       copy_hash: "Copy Hash",
       rename: "Rename",
       set_category: "Set Category",
@@ -1398,11 +1470,11 @@
     if (raw === "forcedup") return "forcedUP";
     if (raw === "metadl" || raw === "metadata") return "metadata";
     if (raw === "queueddl" || raw === "queued") return "queued";
-    if (raw === "pausedup" && t.progress >= 0.9999) return "completed";
+    if (raw === "pausedup" && isTorrentTrulyCompleted(t)) return "completed";
     if (raw === "pauseddl" || raw === "pausedup" || raw === "paused") return "paused";
     if (raw === "uploading" || raw === "stalledup" || raw === "seeding") return "seeding";
     if (raw === "downloading" || raw === "stalleddl") return "downloading";
-    return t.progress >= 0.9999 ? "completed" : "downloading";
+    return isTorrentTrulyCompleted(t) ? "completed" : "downloading";
   }
 
   function stateLabel(bucket) {
@@ -1419,6 +1491,27 @@
       error: tr("state_error")
     };
     return map[bucket] || bucket;
+  }
+
+  function isTorrentTrulyCompleted(t) {
+    if (!t) return false;
+    const size = Math.max(0, Number(t.size_bytes) || 0);
+    const dl = Math.max(0, Number(t.downloaded_bytes) || 0);
+    const rem = t.remaining_bytes != null ? Math.max(0, Number(t.remaining_bytes) || 0) : Math.max(0, size - dl);
+    if (rem > 0) return false;
+    if (t.is_incomplete === true) return false;
+    const st = String(t.state || "").toLowerCase();
+    return st === "completed" || st === "seeding" || st === "stalledup" || st === "pausedup" || st === "forcedup" || (size > 0 && dl >= size);
+  }
+
+  function formatTorrentPctValue(t) {
+    const raw = Math.min(100, Math.max(0, (Number(t && t.progress) || 0) * 100));
+    if (!isTorrentTrulyCompleted(t) && raw >= 99.95) return 99.9;
+    return raw;
+  }
+
+  function formatTorrentEtaCell(t) {
+    return isTorrentTrulyCompleted(t) ? tr("state_completed") : formatEta(t && t.eta_secs);
   }
 
   function getTorrentStateBadge(t) {
@@ -1466,7 +1559,7 @@
     }
     if (filterName === "seeding") return bucket === "seeding" || bucket === "forcedUP";
     if (filterName === "completed") {
-      return t.progress >= 0.9999 || bucket === "completed" || bucket === "seeding" || bucket === "forcedUP";
+      return isTorrentTrulyCompleted(t) || bucket === "completed" || bucket === "seeding" || bucket === "forcedUP";
     }
     if (filterName === "paused") return bucket === "paused" || bucket === "queued";
     if (filterName === "active") return t.dl_speed_bps > 0 || t.up_speed_bps > 0;
@@ -3816,6 +3909,32 @@
       ["thTrackerMessage", "tracker_message"],
       ["lblHealthRam", "health_ram"],
       ["lblKpiTraffic", "kpi_traffic"],
+      ["lblReseedSignal", "reseed_signal"],
+      ["ctxReseedRequest", "reseed_request"],
+      ["lblReseedSectionTitle", "reseed_section_title"],
+      ["lblReseedAutoSignal", "reseed_auto_signal"],
+      ["lblReseedAutoEmail", "reseed_auto_email"],
+      ["lblReseedStallMins", "reseed_stall_mins"],
+      ["lblReseedCooldownHours", "reseed_cooldown_hours"],
+      ["lblReseedDefaultEmail", "reseed_default_email"],
+      ["lblSmtpHost", "smtp_host"],
+      ["lblSmtpPort", "smtp_port"],
+      ["lblSmtpTlsMode", "smtp_tls_mode"],
+      ["lblSmtpFrom", "smtp_from"],
+      ["lblSmtpUser", "smtp_user"],
+      ["lblSmtpPass", "smtp_pass"],
+      ["btnTestSmtp", "smtp_test_btn"],
+      ["reseedModalTitle", "reseed_modal_title"],
+      ["lblReseedDetectedEmails", "reseed_detected_emails"],
+      ["lblReseedDetectedUrls", "reseed_detected_urls"],
+      ["lblReseedTo", "reseed_to"],
+      ["lblReseedSubject", "reseed_subject"],
+      ["lblReseedBody", "reseed_body"],
+      ["btnReseedOpenSettings", "reseed_open_settings"],
+      ["btnReseedCopyBody", "reseed_copy_body"],
+      ["btnReseedMailto", "reseed_mailto_btn"],
+      ["btnReseedTrackerSignal", "reseed_tracker_signal_btn"],
+      ["btnReseedSendSmtp", "reseed_send_smtp_btn"],
       ["lblDetailFirstLast", "detail_first_last"],
       ["lblDetailLimits", "detail_limits"],
       ["ctxCopyHash", "copy_hash"],
@@ -4010,7 +4129,7 @@
 
   function renderHeaderAndKpis() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.8").replace(/^[vV]/, "");
     const titleTextEl = document.getElementById("titleText");
     if (titleTextEl) titleTextEl.textContent = "STORM TORRENT";
 
@@ -4725,6 +4844,7 @@
         </div>
         <div class="torrent-actions">
           <span class="${badge.cls}" data-field="state">${escapeHtml(badge.label)}</span>
+          ${!isTorrentTrulyCompleted(t) ? `<button class="btn-icon-sm btn-reseed-action${(t.seeds_connected || 0) === 0 ? " is-needed" : ""}" data-card-act="reseed" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("reseed_tip", "Подать сигнал трекерам/DHT и отправить письмо автору"))}">${renderMonolithIcon("bell", 16)}</button>` : ""}
           <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
             ${paused ? getIconPlaySvg() : getIconPauseSvg()}
           </button>
@@ -4741,7 +4861,7 @@
         <div class="torrent-progress-track">
           <div class="torrent-progress-fill progress-fill ${bucket}${activeProg ? " is-active" : ""}" data-field="progress-fill" style="transform:scaleX(${progressRatio(pct)});"></div>
         </div>
-        <span class="torrent-pct-label" data-field="progress-pct">${pct.toFixed(1)}%</span>
+        <span class="torrent-pct-label" data-field="progress-pct">${formatTorrentPctValue(t).toFixed(1)}%</span>
       </div>
 
       <div class="torrent-meta-grid">
@@ -4755,7 +4875,7 @@
         </div>
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_eta"))}</span>
-          <span class="torrent-meta-val" data-field="eta">${escapeHtml(t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs))}</span>
+          <span class="torrent-meta-val" data-field="eta">${escapeHtml(formatTorrentEtaCell(t))}</span>
         </div>
         <div class="torrent-meta-item">
           <span class="torrent-meta-lbl">${escapeHtml(tr("meta_peers"))}</span>
@@ -4835,7 +4955,7 @@
     const refs = getCardRefs(cardEl);
     const badge = getTorrentStateBadge(t);
     const bucket = badge.bucket;
-    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    const pct = formatTorrentPctValue(t);
     const pctStr = `${pct.toFixed(1)}%`;
     const scaleStr = `scaleX(${progressRatio(pct)})`;
     const paused = isTorrentPaused(t);
@@ -4877,7 +4997,7 @@
     setTextIfChanged(refs.pct, pctStr);
     setTextIfChanged(refs.dl, formatSpeed(t.dl_speed_bps));
     setTextIfChanged(refs.ul, formatSpeed(t.up_speed_bps));
-    setTextIfChanged(refs.eta, t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
+    setTextIfChanged(refs.eta, formatTorrentEtaCell(t));
     setTextIfChanged(refs.peers, `${t.peers_connected || 0} (${t.peers_total || 0}) / ${t.seeds_connected || 0} (${t.seeds_total || 0})`);
     setTextIfChanged(refs.ratio, (t.ratio || 0).toFixed(2));
   }
@@ -4901,7 +5021,7 @@
       case "avg_speed":
         return `<td class="num" data-field="avg_speed">${escapeHtml(formatSpeed(t.avg_dl_speed_bps || 0))}</td>`;
       case "eta":
-        return `<td class="num" data-field="eta">${escapeHtml(t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs))}</td>`;
+        return `<td class="num" data-field="eta">${escapeHtml(formatTorrentEtaCell(t))}</td>`;
       case "peers":
         return `<td class="num" data-field="peers">${t.seeds_connected || 0} (${t.seeds_total || 0}) / ${t.peers_connected || 0} (${t.peers_total || 0})</td>`;
       case "availability":
@@ -4921,12 +5041,17 @@
 
   function tableRowInnerHtml(t, visibleCols) {
     const badge = getTorrentStateBadge(t);
-    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    const pct = formatTorrentPctValue(t);
     const paused = isTorrentPaused(t);
     const activeProg = isActiveProgressState(t);
+    const incomplete = !isTorrentTrulyCompleted(t);
+    const reseedBtn = incomplete
+      ? `<button class="btn-icon-sm btn-reseed-action${(t.seeds_connected || 0) === 0 ? " is-needed" : ""}" data-card-act="reseed" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(tr("reseed_tip", "Подать сигнал трекерам/DHT и отправить письмо автору"))}">${renderMonolithIcon("bell", 15)}</button>`
+      : "";
     const cells = visibleCols.map((c) => tableCellHtml(c.id, t, badge, pct, activeProg)).join("");
     return `${cells}
-      <td class="num">
+      <td class="num row-actions-cell">
+        ${reseedBtn}
         <button class="btn-icon-sm" data-field="toggle-btn" data-card-act="${paused ? "resume" : "pause"}" data-hash="${escapeHtml(t.hash)}" type="button" data-storm-tip="${escapeHtml(paused ? tr("resume_torrent") : tr("pause_torrent"))}">
           ${paused ? getIconPlaySvg() : getIconPauseSvg()}
         </button>
@@ -4942,7 +5067,7 @@
     rowEl._stormSig = sig;
     const refs = getRowRefs(rowEl);
     const badge = getTorrentStateBadge(t);
-    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    const pct = formatTorrentPctValue(t);
     const pctStr = `${pct.toFixed(1)}%`;
     const scaleStr = `scaleX(${progressRatio(pct)})`;
     const paused = isTorrentPaused(t);
@@ -4971,7 +5096,7 @@
     setTextIfChanged(refs.dl, formatSpeed(t.dl_speed_bps));
     setTextIfChanged(refs.ul, formatSpeed(t.up_speed_bps));
     setTextIfChanged(refs.avg_speed, formatSpeed(t.avg_dl_speed_bps || 0));
-    setTextIfChanged(refs.eta, t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs));
+    setTextIfChanged(refs.eta, formatTorrentEtaCell(t));
     setTextIfChanged(refs.peers, `${t.seeds_connected || 0} (${t.seeds_total || 0}) / ${t.peers_connected || 0} (${t.peers_total || 0})`);
     setTextIfChanged(refs.availability, (Number(t.availability) || 0).toFixed(2));
     setTextIfChanged(refs.ratio, (t.ratio || 0).toFixed(2));
@@ -5548,7 +5673,7 @@
         ["downloaded", tr("detail_downloaded"), formatBytes(t.downloaded_bytes)],
         ["uploaded", tr("detail_uploaded"), formatBytes(t.uploaded_bytes)],
         ["ratio", tr("meta_ratio"), (t.ratio || 0).toFixed(3)],
-        ["eta", tr("meta_eta"), t.progress >= 0.9999 ? tr("state_completed") : formatEta(t.eta_secs)],
+        ["eta", tr("meta_eta"), formatTorrentEtaCell(t)],
         ["pieces", tr("detail_pieces"), `${formatNumber(t.pieces_completed || 0)} / ${formatNumber(t.pieces_count || 0)}`],
         ["created_by", tr("detail_created_by"), (detail && detail.created_by) || "-"],
         ["comment", tr("detail_comment"), (detail && detail.comment) || "-"]
@@ -6227,7 +6352,7 @@
       assocBadge.className = `pill-tag ${assocOk ? "pill-emerald" : "pill-amber"}`;
     }
 
-    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.8").replace(/^[vV]/, "");
     const verBadge = document.getElementById("badgeSystemVersion");
     if (verBadge) verBadge.textContent = `STORM TORRENT ${ver}`;
     const upd = appState.update_info || {};
@@ -6458,7 +6583,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.8").replace(/^[vV]/, "");
     const aboutVer = document.getElementById("aboutVersion");
     if (aboutVer) aboutVer.textContent = ver;
     const badgeVer = document.getElementById("badgeSystemVersion");
@@ -6488,7 +6613,7 @@
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = String(appState.version || "3.2.7").replace(/^[vV]/, "");
+    const ver = String(appState.version || "3.2.8").replace(/^[vV]/, "");
     const sbBrand = document.getElementById("sbBrand");
     if (sbBrand) sbBrand.textContent = "STORM TORRENT";
 
@@ -6786,6 +6911,38 @@
     document.getElementById("setPostCmd").value = s.post_download_cmd || "";
     document.getElementById("setDiskGuardEnabled").checked = s.disk_guard_enabled !== false;
     document.getElementById("setDiskGuardMinGb").value = String(s.disk_guard_min_gb ?? 5);
+    // 3.2.8 Reseed & SMTP settings
+    const elRsAutoSig = document.getElementById("setReseedAutoSignal");
+    if (elRsAutoSig) elRsAutoSig.checked = s.reseed_auto_signal !== false;
+    const elRsAutoEmail = document.getElementById("setReseedAutoEmail");
+    if (elRsAutoEmail) elRsAutoEmail.checked = !!s.reseed_auto_email;
+    const elRsStall = document.getElementById("setReseedStallMins");
+    if (elRsStall) elRsStall.value = String(s.reseed_stall_minutes ?? 30);
+    const elRsCd = document.getElementById("setReseedCooldownHours");
+    if (elRsCd) elRsCd.value = String(s.reseed_cooldown_hours ?? 24);
+    const elRsDefEmail = document.getElementById("setReseedDefaultEmail");
+    if (elRsDefEmail && document.activeElement !== elRsDefEmail) elRsDefEmail.value = s.reseed_default_email || "";
+    const elSmtpHost = document.getElementById("setSmtpHost");
+    if (elSmtpHost && document.activeElement !== elSmtpHost) elSmtpHost.value = s.smtp_host || "";
+    const elSmtpPort = document.getElementById("setSmtpPort");
+    if (elSmtpPort && document.activeElement !== elSmtpPort) elSmtpPort.value = String(s.smtp_port || 587);
+    const elSmtpTls = document.getElementById("setSmtpTlsMode");
+    if (elSmtpTls) elSmtpTls.value = s.smtp_tls_mode || "starttls";
+    const elSmtpFrom = document.getElementById("setSmtpFrom");
+    if (elSmtpFrom && document.activeElement !== elSmtpFrom) elSmtpFrom.value = s.smtp_from || "";
+    const elSmtpUser = document.getElementById("setSmtpUser");
+    if (elSmtpUser && document.activeElement !== elSmtpUser) elSmtpUser.value = s.smtp_username || "";
+    const elSmtpPass = document.getElementById("setSmtpPass");
+    if (elSmtpPass && document.activeElement !== elSmtpPass) {
+      elSmtpPass.value = "";
+      elSmtpPass.placeholder = s.smtp_password_set ? "••••••••" : "";
+    }
+    const smtpBadge = document.getElementById("badgeReseedSmtpStatus");
+    if (smtpBadge) {
+      const ok = !!(s.smtp_host && String(s.smtp_host).trim() && ((s.smtp_from && String(s.smtp_from).trim()) || (s.smtp_username && String(s.smtp_username).trim())));
+      smtpBadge.textContent = ok ? tr("reseed_smtp_ok", "Настроен") : tr("reseed_smtp_off", "Не настроен");
+      smtpBadge.classList.toggle("is-ok", ok);
+    }
 
     // Network tab
     document.getElementById("setListenPort").value = String(s.listen_port || 51413);
@@ -9264,7 +9421,7 @@
     const lang = currentLang();
     const locNotes = selectLocalizedReleaseNotes(info.notes || info.changelog || "", lang);
     const mdHtml = renderReleaseMd(locNotes, escapeHtml);
-    const curVer = String((appState && appState.version) || "3.2.7").replace(/^[vV]/, "");
+    const curVer = String((appState && appState.version) || "3.2.8").replace(/^[vV]/, "");
     const newVer = String(info.latest_version || info.version || "").replace(/^[vV]/, "");
 
     const sgwUrl = info.sgw_download_url || (info.source === "stormgamesworld" ? info.download_url : "");
@@ -11297,6 +11454,7 @@
       const hash = actBtn.getAttribute("data-hash");
       if (act === "pause") sendIpc("pause", { hashes: [hash] });
       else if (act === "resume") sendIpc("resume", { hashes: [hash] });
+      else if (act === "reseed") openReseedModal(hash);
       else if (act === "open_folder") sendIpc("open_folder", { hash });
       else if (act === "delete") requestDeleteTorrents([hash]);
       return;
@@ -11461,6 +11619,7 @@
     else if (cmd === "queue_down") sendIpc("queue_action", { hashes, action: "down" });
     else if (cmd === "queue_bottom") sendIpc("queue_action", { hashes, action: "bottom" });
     else if (cmd === "boost_trackers") sendIpc("boost_trackers", { hashes });
+    else if (cmd === "reseed_request") openReseedModal(hash);
     else if (cmd === "recheck") sendIpc("recheck", { hashes });
     else if (cmd === "delete") requestDeleteTorrents(hashes);
   });
@@ -11792,6 +11951,12 @@
   document.getElementById("btnReannounce").addEventListener("click", () => {
     if (selectedHash) sendIpc("reannounce", { hashes: [selectedHash] });
   });
+  const btnReseedSignalEl = document.getElementById("btnReseedSignal");
+  if (btnReseedSignalEl) {
+    btnReseedSignalEl.addEventListener("click", () => {
+      if (selectedHash) openReseedModal(selectedHash);
+    });
+  }
   document.getElementById("btnRefreshTrackerList").addEventListener("click", () => {
     sendIpc("refresh_tracker_list", {});
   });
@@ -13095,6 +13260,64 @@
   document.getElementById("setPostCmd").addEventListener("change", (e) => updateSettingsPatch({ post_download_cmd: e.target.value.trim() }));
   document.getElementById("setDiskGuardEnabled").addEventListener("change", (e) => updateSettingsPatch({ disk_guard_enabled: e.target.checked }));
   numChange("setDiskGuardMinGb", "disk_guard_min_gb", false, 1, 10000);
+  // 3.2.8 Reseed & SMTP settings bindings
+  const bindRsCheck = (id, key) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", (e) => updateSettingsPatch({ [key]: !!e.target.checked }));
+  };
+  const bindRsText = (id, key) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", (e) => updateSettingsPatch({ [key]: e.target.value.trim() }));
+  };
+  bindRsCheck("setReseedAutoSignal", "reseed_auto_signal");
+  bindRsCheck("setReseedAutoEmail", "reseed_auto_email");
+  numChange("setReseedStallMins", "reseed_stall_minutes", false, 5, 1440);
+  numChange("setReseedCooldownHours", "reseed_cooldown_hours", false, 1, 168);
+  bindRsText("setReseedDefaultEmail", "reseed_default_email");
+  bindRsText("setSmtpHost", "smtp_host");
+  numChange("setSmtpPort", "smtp_port", false, 1, 65535);
+  bindRsText("setSmtpTlsMode", "smtp_tls_mode");
+  bindRsText("setSmtpFrom", "smtp_from");
+  bindRsText("setSmtpUser", "smtp_username");
+  const elSmtpPassBind = document.getElementById("setSmtpPass");
+  if (elSmtpPassBind) {
+    elSmtpPassBind.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val) updateSettingsPatch({ smtp_password_enc: val, smtp_password_set: true });
+    });
+  }
+  const btnTestSmtpEl = document.getElementById("btnTestSmtp");
+  if (btnTestSmtpEl) {
+    btnTestSmtpEl.addEventListener("click", () => {
+      const fb = document.getElementById("smtpTestFeedback");
+      if (fb) {
+        fb.textContent = "Отправка тестового письма...";
+        fb.className = "reseed-smtp-feedback";
+      }
+      const payload = {
+        smtp_host: (document.getElementById("setSmtpHost")?.value || "").trim(),
+        smtp_port: parseInt(document.getElementById("setSmtpPort")?.value || "587", 10) || 587,
+        smtp_tls_mode: (document.getElementById("setSmtpTlsMode")?.value || "starttls").trim(),
+        smtp_from: (document.getElementById("setSmtpFrom")?.value || "").trim(),
+        smtp_username: (document.getElementById("setSmtpUser")?.value || "").trim(),
+        smtp_password: document.getElementById("setSmtpPass")?.value || "",
+        to: (document.getElementById("setReseedDefaultEmail")?.value || document.getElementById("setSmtpFrom")?.value || "").trim(),
+        use_saved_password: true
+      };
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        sendIpc("test_smtp", payload);
+      } else {
+        fetch("/api/storm/reseed/test-smtp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then((r) => r.json())
+          .then((d) => window.__stormOnSmtpTestResult && window.__stormOnSmtpTestResult(d))
+          .catch((err) => window.__stormOnSmtpTestResult && window.__stormOnSmtpTestResult({ ok: false, error: String(err) }));
+      }
+    });
+  }
 
   // Network
   numChange("setListenPort", "listen_port", false, 1, 65535, true);
@@ -13416,7 +13639,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.7").replace(/^[vV]/, "")}.json`;
+    a.download = `storm-torrent-settings-${String((appState && appState.version) || "3.2.8").replace(/^[vV]/, "")}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -14809,11 +15032,235 @@
     }
   });
 
+  let activeReseedHash = null;
+  let activeReseedInfo = null;
+
+  function formatTsShort(ts) {
+    const n = Number(ts) || 0;
+    if (!n) return tr("reseed_never", "не отправлялся");
+    try {
+      return new Date(n * 1000).toLocaleString();
+    } catch (_err) {
+      return String(n);
+    }
+  }
+
+  function renderReseedModalData(info) {
+    if (!info) return;
+    activeReseedInfo = info;
+    const nameEl = document.getElementById("reseedTorrentName");
+    const statsEl = document.getElementById("reseedStatsMeta");
+    const histEl = document.getElementById("reseedHistoryMeta");
+    const emailChips = document.getElementById("reseedEmailChips");
+    const urlChips = document.getElementById("reseedUrlChips");
+    const toInp = document.getElementById("reseedToInput");
+    const subjInp = document.getElementById("reseedSubjectInput");
+    const bodyInp = document.getElementById("reseedBodyInput");
+    const smtpBtn = document.getElementById("btnReseedSendSmtp");
+    const banner = document.getElementById("reseedStatusBanner");
+
+    if (nameEl) nameEl.textContent = info.name || info.hash || "-";
+    if (statsEl) {
+      const pct = Number(info.progress_pct || 0).toFixed(1);
+      statsEl.textContent = `${pct}% | ${formatBytes(info.downloaded_bytes)} / ${formatBytes(info.size_bytes)} | Осталось: ${formatBytes(info.remaining_bytes)} | Сиды: ${info.seeds_connected || 0} (${info.seeds_total || 0}) | Пиры: ${info.peers_connected || 0} (${info.peers_total || 0})`;
+    }
+    if (histEl) {
+      histEl.textContent = `${tr("reseed_last_signal", "Последний сигнал")}: ${formatTsShort(info.last_reseed_signal_ts)} | ${tr("reseed_last_email", "Последнее письмо")}: ${formatTsShort(info.last_reseed_email_ts)}`;
+    }
+    if (emailChips) {
+      const emails = Array.isArray(info.detected_emails) ? info.detected_emails : [];
+      if (emails.length === 0) {
+        setSafeHtml(emailChips, `<span class="reseed-empty">${escapeHtml(tr("reseed_no_emails", "Email автора в метаданных не найден - введите вручную или используйте ссылку трекера"))}</span>`);
+      } else {
+        setSafeHtml(emailChips, emails.map((em) => `<button type="button" class="reseed-chip" data-pick-email="${escapeHtml(em)}">${escapeHtml(em)}</button>`).join(""));
+      }
+    }
+    if (urlChips) {
+      const urls = Array.isArray(info.detected_urls) ? info.detected_urls : [];
+      if (urls.length === 0) {
+        setSafeHtml(urlChips, `<span class="reseed-empty">${escapeHtml(tr("reseed_no_urls", "Ссылки на тему/трекер не найдены"))}</span>`);
+      } else {
+        setSafeHtml(urlChips, urls.map((u) => `<button type="button" class="reseed-chip is-link" data-open-reseed-url="${escapeHtml(u)}">${escapeHtml(u)}</button>`).join(""));
+      }
+    }
+    if (toInp && (!toInp.value || toInp.dataset.forHash !== info.hash)) {
+      toInp.value = info.suggested_to || "";
+      toInp.dataset.forHash = info.hash || "";
+    }
+    if (subjInp) subjInp.value = info.subject || "";
+    if (bodyInp) bodyInp.value = info.body || "";
+    if (smtpBtn) smtpBtn.disabled = false;
+    if (banner) {
+      banner.textContent = info.smtp_configured ? "" : tr("reseed_smtp_missing_hint", "SMTP не настроен: вы можете подать сигнал трекерам/DHT, открыть почтовый клиент (mailto:) или указать SMTP в Настройках -> Автоматизация.");
+      banner.className = "reseed-status-banner";
+    }
+  }
+
+  function openReseedModal(hash) {
+    if (!hash) return;
+    activeReseedHash = hash;
+    const t = ((appState && appState.torrents) || []).find((x) => x.hash === hash);
+    if (t) {
+      const pct = formatTorrentPctValue(t);
+      renderReseedModalData({
+        hash: t.hash,
+        name: t.name,
+        size_bytes: t.size_bytes,
+        downloaded_bytes: t.downloaded_bytes,
+        remaining_bytes: t.remaining_bytes ?? Math.max(0, (t.size_bytes || 0) - (t.downloaded_bytes || 0)),
+        progress_pct: pct,
+        seeds_connected: t.seeds_connected,
+        seeds_total: t.seeds_total,
+        peers_connected: t.peers_connected,
+        peers_total: t.peers_total,
+        detected_emails: [],
+        detected_urls: [],
+        suggested_to: (appState && appState.settings && appState.settings.reseed_default_email) || "",
+        subject: `Просьба о сидировании: ${t.name} (${pct.toFixed(1)}%)`,
+        body: `Здравствуйте!\n\nРаздача "${t.name}" не может завершиться (${pct.toFixed(1)}%, сидов: ${t.seeds_connected || 0}).\nInfo-hash: ${t.hash}\n${t.magnet_uri ? "Magnet: " + t.magnet_uri + "\n" : ""}\nПожалуйста, вернитесь на сидирование хотя бы на время. Спасибо!`,
+        smtp_configured: !!(appState && appState.settings && appState.settings.smtp_host),
+        last_reseed_signal_ts: t.last_reseed_signal_ts || 0,
+        last_reseed_email_ts: t.last_reseed_email_ts || 0
+      });
+    }
+    openModal("reseedModal");
+    const lang = currentLang();
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      sendIpc("reseed_info", { hash, lang });
+    } else {
+      fetch(`/api/storm/reseed/info/${encodeURIComponent(hash)}?lang=${encodeURIComponent(lang)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && activeReseedHash === hash) renderReseedModalData(d); })
+        .catch(() => {});
+    }
+  }
+
+  function submitReseedAction(mode) {
+    if (!activeReseedHash) return;
+    const banner = document.getElementById("reseedStatusBanner");
+    if (banner) {
+      banner.textContent = "Отправка...";
+      banner.className = "reseed-status-banner";
+    }
+    const payload = {
+      hash: activeReseedHash,
+      mode,
+      to: (document.getElementById("reseedToInput")?.value || "").trim(),
+      subject: (document.getElementById("reseedSubjectInput")?.value || "").trim(),
+      body: document.getElementById("reseedBodyInput")?.value || "",
+      force: true,
+      lang: currentLang()
+    };
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      sendIpc("request_reseed", payload);
+    } else {
+      fetch("/api/storm/reseed/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      })
+        .then((r) => r.json())
+        .then((d) => window.__stormOnReseedResult && window.__stormOnReseedResult(d))
+        .catch((err) => window.__stormOnReseedResult && window.__stormOnReseedResult({ ok: false, error: String(err) }));
+    }
+  }
+
+  window.__stormOnReseedInfo = (info) => {
+    if (info && (!activeReseedHash || info.hash === activeReseedHash)) {
+      renderReseedModalData(info);
+    }
+  };
+  window.__stormOnReseedResult = (res) => {
+    const banner = document.getElementById("reseedStatusBanner");
+    if (!banner) return;
+    if (res && res.ok) {
+      banner.textContent = res.message || "Готово";
+      banner.className = "reseed-status-banner is-ok";
+      const histEl = document.getElementById("reseedHistoryMeta");
+      if (histEl) {
+        histEl.textContent = `${tr("reseed_last_signal", "Последний сигнал")}: ${formatTsShort(res.last_reseed_signal_ts)} | ${tr("reseed_last_email", "Последнее письмо")}: ${formatTsShort(res.last_reseed_email_ts)}`;
+      }
+    } else {
+      banner.textContent = (res && res.error) || "Ошибка отправки";
+      banner.className = "reseed-status-banner is-err";
+    }
+  };
+  window.__stormOnSmtpTestResult = (res) => {
+    const fb = document.getElementById("smtpTestFeedback");
+    if (!fb) return;
+    if (res && res.ok) {
+      fb.textContent = res.message || "OK";
+      fb.className = "reseed-smtp-feedback is-ok";
+    } else {
+      fb.textContent = (res && res.error) || "Ошибка SMTP";
+      fb.className = "reseed-smtp-feedback is-err";
+    }
+  };
+
+  document.addEventListener("click", (ev) => {
+    const emailChip = ev.target && ev.target.closest && ev.target.closest("[data-pick-email]");
+    if (emailChip) {
+      const toInp = document.getElementById("reseedToInput");
+      if (toInp) toInp.value = emailChip.getAttribute("data-pick-email") || "";
+      return;
+    }
+    const urlChip = ev.target && ev.target.closest && ev.target.closest("[data-open-reseed-url]");
+    if (urlChip) {
+      const url = urlChip.getAttribute("data-open-reseed-url") || "";
+      if (url) {
+        if (window.ipc && typeof window.ipc.postMessage === "function") sendIpc("open_url", { url });
+        else window.open(url, "_blank", "noopener,noreferrer");
+      }
+      return;
+    }
+  });
+  const btnRsOpenSet = document.getElementById("btnReseedOpenSettings");
+  if (btnRsOpenSet) {
+    btnRsOpenSet.addEventListener("click", () => {
+      openSettingsModal("automation");
+      setTimeout(() => {
+        const box = document.getElementById("reseedSettingsBox");
+        if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 120);
+    });
+  }
+  const btnRsCopy = document.getElementById("btnReseedCopyBody");
+  if (btnRsCopy) {
+    btnRsCopy.addEventListener("click", () => {
+      const txt = document.getElementById("reseedBodyInput")?.value || "";
+      copyToClipboard(txt);
+      const banner = document.getElementById("reseedStatusBanner");
+      if (banner) {
+        banner.textContent = tr("reseed_copied", "Текст просьбы скопирован");
+        banner.className = "reseed-status-banner is-ok";
+      }
+    });
+  }
+  const btnRsMailto = document.getElementById("btnReseedMailto");
+  if (btnRsMailto) {
+    btnRsMailto.addEventListener("click", () => {
+      const to = (document.getElementById("reseedToInput")?.value || "").trim();
+      const subj = (document.getElementById("reseedSubjectInput")?.value || "").trim();
+      const body = document.getElementById("reseedBodyInput")?.value || "";
+      const mailto = `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+      submitReseedAction("signal");
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        sendIpc("open_url", { url: mailto });
+      } else {
+        window.location.href = mailto;
+      }
+    });
+  }
+  const btnRsSig = document.getElementById("btnReseedTrackerSignal");
+  if (btnRsSig) btnRsSig.addEventListener("click", () => submitReseedAction("signal"));
+  const btnRsSmtp = document.getElementById("btnReseedSendSmtp");
+  if (btnRsSmtp) btnRsSmtp.addEventListener("click", () => submitReseedAction("both"));
+
   const setLangEl = document.getElementById("setLang");
   if (setLangEl) setLangEl.addEventListener("change", syncDesktopLangFlag);
   applyDesktopPrismIcons(document.body.getAttribute("data-icon-pack"));
   syncDesktopLangFlag();
   syncLiveDualStatus(true);
-  renderAboutPrismExtras("3.2.7");
+  renderAboutPrismExtras("3.2.8");
 
 })();

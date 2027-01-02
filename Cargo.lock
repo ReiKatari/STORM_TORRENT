@@ -4714,7 +4714,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "storm-torrent"
-version = "3.2.7"
+version = "3.2.8"
 dependencies = [
  "anyhow",
  "axum",
@@ -4727,20 +4727,26 @@ dependencies = [
  "libc",
  "librqbit",
  "local-ip-address",
+ "native-tls",
  "open",
  "qrcode",
  "rand 0.9.5",
  "regex",
  "reqwest 0.12.28",
  "rfd",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sysinfo",
  "tao",
  "tokio",
+ "tokio-native-tls",
+ "tokio-rustls",
  "tokio-stream",
  "tower-http 0.7.1",
  "url",
+ "webpki-roots",
  "windows-sys 0.61.2",
  "winres",
  "wry",

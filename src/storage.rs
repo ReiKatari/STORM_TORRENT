@@ -660,9 +660,14 @@ fn decrypt_settings_secrets(settings: &mut AppSettings) {
         settings.proxy_password_enc =
             unprotect_secret(&settings.proxy_password_enc).unwrap_or_default();
     }
+    if !settings.smtp_password_enc.is_empty() {
+        settings.smtp_password_enc =
+            unprotect_secret(&settings.smtp_password_enc).unwrap_or_default();
+    }
     settings.web_password_set = !settings.web_password.is_empty();
     settings.web_pin_set = !settings.web_pin.is_empty();
     settings.proxy_password_set = !settings.proxy_password_enc.is_empty();
+    settings.smtp_password_set = !settings.smtp_password_enc.is_empty();
 }
 
 fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, String> {
@@ -676,9 +681,13 @@ fn encrypt_settings_secrets(settings: &AppSettings) -> Result<AppSettings, Strin
     if !persisted.proxy_password_enc.is_empty() {
         persisted.proxy_password_enc = protect_secret(&persisted.proxy_password_enc)?;
     }
+    if !persisted.smtp_password_enc.is_empty() {
+        persisted.smtp_password_enc = protect_secret(&persisted.smtp_password_enc)?;
+    }
     persisted.web_password_set = !settings.web_password.is_empty();
     persisted.web_pin_set = !settings.web_pin.is_empty();
     persisted.proxy_password_set = !settings.proxy_password_enc.is_empty();
+    persisted.smtp_password_set = !settings.smtp_password_enc.is_empty();
     Ok(persisted)
 }
 

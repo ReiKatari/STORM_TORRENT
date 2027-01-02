@@ -1833,8 +1833,10 @@
         return bucket === "downloading" || bucket === "checking" || raw === "forceddl";
       case "seeding":
         return bucket === "seeding" || raw === "forcedup";
-      case "completed":
-        return (t.progress || 0) >= 0.9999 || (t.completed_on || 0) > 0;
+      case "completed": {
+        const remBytes = t.remaining_bytes != null ? Math.max(0, Number(t.remaining_bytes) || 0) : Math.max(0, (Number(t.size_bytes) || 0) - (Number(t.downloaded_bytes) || 0));
+        return remBytes === 0 && !t.is_incomplete && ((t.progress || 0) >= 0.9999 || (t.completed_on || 0) > 0);
+      }
       case "paused":
         return bucket === "paused";
       default:
@@ -1966,7 +1968,10 @@
 
     for (let i = 0; i < visItems.length; i += 1) {
       const t = visItems[i];
-      const pctNum = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+      const remBytes = t.remaining_bytes != null ? Math.max(0, Number(t.remaining_bytes) || 0) : Math.max(0, (Number(t.size_bytes) || 0) - (Number(t.downloaded_bytes) || 0));
+      const isDone = remBytes === 0 && !t.is_incomplete && (Number(t.progress) || 0) >= 0.9995;
+      let pctNum = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+      if (!isDone && pctNum >= 99.95) pctNum = 99.9;
       const pct = pctNum.toFixed(1);
       const ratio = Math.max(0, Math.min(1, pctNum / 100)).toFixed(4);
       const bucket = mapStateBucket(t.state, t);
@@ -2158,7 +2163,11 @@
     if (!d || !d.torrent) return;
     const liveT = (state.appState?.torrents || []).find((x) => x.hash === d.torrent.hash);
     const t = liveT ? Object.assign({}, d.torrent, liveT) : d.torrent;
-    const pct = Math.min(100, Math.max(0, (t.progress || 0) * 100)).toFixed(1);
+    const remBytes = t.remaining_bytes != null ? Math.max(0, Number(t.remaining_bytes) || 0) : Math.max(0, (Number(t.size_bytes) || 0) - (Number(t.downloaded_bytes) || 0));
+    const isDone = remBytes === 0 && !t.is_incomplete && (Number(t.progress) || 0) >= 0.9995;
+    let pctNum = Math.min(100, Math.max(0, (t.progress || 0) * 100));
+    if (!isDone && pctNum >= 99.95) pctNum = 99.9;
+    const pct = pctNum.toFixed(1);
 
     $("sheet-name").textContent = t.name;
     $("sheet-sub").textContent = `${localizeTorrentState(t.state, t)} - ${pct}% - ${formatBytes(t.size_bytes)} - D ${formatSpeed(t.dl_speed_bps)} | U ${formatSpeed(t.up_speed_bps)}`;
@@ -3064,6 +3073,30 @@
     $("act-recheck").addEventListener("click", () => {
       if (state.selectedHash) sendStormAction({ action: "recheck", hashes: [state.selectedHash] });
     });
+    if ($("act-reseed")) {
+      $("act-reseed").addEventListener("click", async () => {
+        if (!state.selectedHash) return;
+        const hash = state.selectedHash;
+        try {
+          const res = await apiFetch("/api/storm/reseed/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hash, mode: "signal", force: true, lang: state.lang || "ru" })
+          });
+          const data = res ? await res.json() : null;
+          if (data && data.ok) {
+            if (typeof showToast === "function") showToast(data.message || "Сигнал трекерам/DHT отправлен", "ok");
+            if (data.mailto_url && data.mailto_url.startsWith("mailto:") && data.mailto_url.length > 10 && !data.mailto_url.startsWith("mailto:?")) {
+              window.open(data.mailto_url, "_self");
+            }
+          } else if (typeof showToast === "function") {
+            showToast((data && data.error) || "Ошибка сигнала", "err");
+          }
+        } catch (err) {
+          if (typeof showToast === "function") showToast(String(err), "err");
+        }
+      });
+    }
     $("act-delete").addEventListener("click", () => {
       $("delete-with-files").checked = false;
       $("delete-confirm-box").classList.remove("hidden");

@@ -33,7 +33,8 @@ use crate::discovery::{
 };
 use crate::engine::TorrentEngine;
 use crate::models::{
-    AddTorrentRequest, AppSettings, CategoryInfo, FullAppState, RemotePcProfile, TorrentView,
+    AddTorrentRequest, AppSettings, CategoryInfo, FullAppState, RemotePcProfile, ReseedRequest,
+    SmtpTestRequest, TorrentView,
 };
 use crate::storage;
 use crate::tasks_snapshot::{
@@ -591,6 +592,9 @@ fn validate_remote_settings_update(
     {
         return Err("Remote clients cannot modify web server or credential settings");
     }
+    let smtp_pw_changed = new_settings.smtp_password_enc != cur.smtp_password_enc
+        && !(new_settings.smtp_password_enc.is_empty()
+            && new_settings.smtp_password_set == cur.smtp_password_set);
     if new_settings.start_with_windows != cur.start_with_windows
         || new_settings.minerva_url != cur.minerva_url
         || new_settings.auto_extract_archives != cur.auto_extract_archives
@@ -603,8 +607,16 @@ fn validate_remote_settings_update(
         || new_settings.proxy_port != cur.proxy_port
         || new_settings.proxy_username != cur.proxy_username
         || new_settings.proxy_password_enc != cur.proxy_password_enc
+        || new_settings.smtp_host != cur.smtp_host
+        || new_settings.smtp_port != cur.smtp_port
+        || new_settings.smtp_username != cur.smtp_username
+        || smtp_pw_changed
+        || new_settings.smtp_from != cur.smtp_from
+        || new_settings.smtp_tls_mode != cur.smtp_tls_mode
+        || new_settings.reseed_auto_email != cur.reseed_auto_email
+        || new_settings.reseed_default_email != cur.reseed_default_email
     {
-        return Err("Remote clients cannot modify host filesystem, startup, proxy, or extraction settings");
+        return Err("Remote clients cannot modify host filesystem, startup, proxy, SMTP, or extraction settings");
     }
     if (crate::network_guard::is_unc_path(&new_settings.ip_blocklist_url)
         && new_settings.ip_blocklist_url != cur.ip_blocklist_url)
@@ -1118,6 +1130,9 @@ fn build_router(state: Arc<WebState>) -> Router {
             "/api/storm/minerva/test",
             post(storm_minerva_test).get(storm_minerva_test),
         )
+        .route("/api/storm/reseed/info/{hash}", get(storm_reseed_info))
+        .route("/api/storm/reseed/request", post(storm_reseed_request))
+        .route("/api/storm/reseed/test-smtp", post(storm_reseed_test_smtp))
         .route(
             "/api/storm/stream-file/{hash}/{file_idx}",
             get(storm_stream_file),
@@ -3209,6 +3224,85 @@ async fn storm_detail(
     match state.engine.get_torrent_detail(&hash) {
         Some(detail) => Json(detail).into_response(),
         None => (StatusCode::NOT_FOUND, "Torrent not found").into_response(),
+    }
+}
+
+async fn storm_reseed_info(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    AxumPath(hash): AxumPath<String>,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let lang = q.get("lang").map(|s| s.as_str()).unwrap_or("");
+    match state.engine.get_reseed_info(&hash, lang) {
+        Ok(info) => Json(info).into_response(),
+        Err(err) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_reseed_request(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    let req: ReseedRequest = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": format!("Invalid payload: {err}") })),
+            )
+                .into_response();
+        }
+    };
+    match state.engine.request_reseed(req).await {
+        Ok(res) => Json(res).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
+    }
+}
+
+async fn storm_reseed_test_smtp(
+    State(state): State<Arc<WebState>>,
+    ConnectInfo(peer_ip): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = check_auth(&state, peer_ip, &headers, Some(&q)) {
+        return r;
+    }
+    if !peer_ip.ip().is_loopback() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "SMTP test is allowed from localhost only" })),
+        )
+            .into_response();
+    }
+    let req: SmtpTestRequest = serde_json::from_slice(&body).unwrap_or_default();
+    match state.engine.test_smtp(req).await {
+        Ok(message) => Json(serde_json::json!({ "ok": true, "message": message })).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": format!("{err:#}") })),
+        )
+            .into_response(),
     }
 }
 

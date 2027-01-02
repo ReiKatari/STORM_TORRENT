@@ -141,15 +141,29 @@ namespace StormTorrent.Installer
             int by = (Height - boxSize) / 2;
             bool rtl = RightToLeft == RightToLeft.Yes;
             var boxRect = rtl ? new Rectangle(Width - boxSize - 2, by, boxSize, boxSize) : new Rectangle(1, by, boxSize, boxSize);
-            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, InstallerForm.ScalePx(this, 3));
+            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, InstallerForm.ScalePx(this, 4));
 
-            // Solid accent square with zero checkmarks (STORM Law)
+            // Law 72 (G-UNIFIED-CONTROLS-1TO1): 16x16px 4px-radius accent square + crisp white checkmark
             if (Checked)
             {
                 using var fill = new SolidBrush(AccentColor);
                 g.FillPath(fill, boxPath);
                 using var topPen = new Pen(Color.FromArgb(95, 255, 255, 255), 1f);
                 g.DrawPath(topPen, boxPath);
+                float k = boxSize / 16.0f;
+                using var checkPen = new Pen(Color.White, Math.Max(1.8f, 2.0f * k))
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round
+                };
+                var pts = new[]
+                {
+                    new PointF(boxRect.X + 3.8f * k, boxRect.Y + 8.3f * k),
+                    new PointF(boxRect.X + 6.8f * k, boxRect.Y + 11.4f * k),
+                    new PointF(boxRect.X + 12.2f * k, boxRect.Y + 4.9f * k)
+                };
+                g.DrawLines(checkPen, pts);
             }
             else
             {
@@ -1475,7 +1489,7 @@ namespace StormTorrent.Installer
             var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(info))
                 return info.Split('+')[0].TrimStart('v', 'V');
-            return "3.2.7";
+            return "3.2.8";
         }
 
         private static readonly LangPack[] Languages = BuildLanguages();
@@ -1486,6 +1500,7 @@ namespace StormTorrent.Installer
         private System.Windows.Forms.Timer? _openFadeTimer;
         private Stopwatch? _openFadeWatch;
         private Label lblTitle = null!;
+        private Label lblPrismMeta = null!;
         private Label lblSubtitle = null!;
         private Label lblModeTitle = null!;
         private StormRadioButton rbStandard = null!;
@@ -2279,6 +2294,7 @@ namespace StormTorrent.Installer
         {
             base.OnShown(e);
             this.PerformLayout();
+            LayoutBottomBar(currentPack.Rtl);
             this.Update();
             if (this.Opacity < 1.0 && !IsDisposed)
             {
@@ -2721,6 +2737,7 @@ namespace StormTorrent.Installer
                 Text = AppDisplayName,
                 Font = GetOrCreateFont(initFontSpec, 15.0f, FontStyle.Bold),
                 ForeColor = Color.White,
+                BackColor = Color.Transparent,
                 AutoSize = true,
                 UseMnemonic = false,
                 Location = new Point(88, 18)
@@ -2732,6 +2749,7 @@ namespace StormTorrent.Installer
                 Text = $"Setup Wizard - {AppVersion}",
                 Font = GetOrCreateFont(initFontSpec, 9.0f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(167, 139, 250),
+                BackColor = Color.Transparent,
                 AutoSize = true,
                 UseMnemonic = false,
                 Location = new Point(90, 48)
@@ -2930,6 +2948,21 @@ namespace StormTorrent.Installer
             this.Controls.Add(bodyPanel);
 
             bottomPanel = new StormPanel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
+            string cleanVer = AppVersion.TrimStart('v', 'V');
+            lblPrismMeta = new Label
+            {
+                Text = $"STORM TORRENT {cleanVer} | Разработано STORM TEAM | © 2027 STORM TEAM",
+                Font = GetOrCreateFont(ResolveFontSpec("Century Gothic"), 8.0f, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.Transparent,
+                AutoSize = false,
+                Size = new Size(480, 22),
+                Location = new Point(22, 21),
+                TextAlign = ContentAlignment.MiddleLeft,
+                UseMnemonic = false
+            };
+            bottomPanel.Controls.Add(lblPrismMeta);
+
             btnCancel = new VolumetricButton { Location = new Point(516, 13), Size = new Size(130, 38), ForeColor = Color.White };
             btnCancel.Click += (s, e) => this.Close();
             bottomPanel.Controls.Add(btnCancel);
@@ -2945,23 +2978,55 @@ namespace StormTorrent.Installer
                 {
                     e.Graphics.DrawLine(rim, 0, 0, bottomPanel.Width, 0);
                 }
-                var ff = GetOrCreateFont(ResolveFontSpec("Century Gothic"), 7.8f, FontStyle.Bold);
-                int padL = ScalePx(this, 22);
-                int topY = ScalePx(this, 13);
-                int rectW = Math.Max(ScalePx(this, 120), Math.Min(ScalePx(this, 476), bottomPanel.ClientSize.Width - ScalePx(this, 360)));
-                int rectH = ScalePx(this, 38);
-                bool rtl = currentPack.Rtl;
-                var rightsRect = rtl
-                    ? new Rectangle(Math.Max(padL, bottomPanel.ClientSize.Width - rectW - padL), topY, rectW, rectH)
-                    : new Rectangle(padL, topY, rectW, rectH);
-                Color rightsFg = isDayTheme ? Color.Black : Color.White;
-                var flags = (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left)
-                    | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-                string cleanVer = AppVersion.TrimStart('v', 'V');
-                TextRenderer.DrawText(e.Graphics, $"STORM TORRENT {cleanVer} | Разработано STORM TEAM | © 2027 STORM TEAM", ff, rightsRect, rightsFg, flags);
             };
+            bottomPanel.Resize += (_, _) => LayoutBottomBar(currentPack.Rtl);
             this.Controls.Add(bottomPanel);
-            this.ResumeLayout(false);
+            this.ResumeLayout(true);
+            LayoutBottomBar(currentPack.Rtl);
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            LayoutBottomBar(currentPack.Rtl);
+        }
+
+        private void LayoutBottomBar(bool rtlFlag)
+        {
+            if (bottomPanel == null || btnInstall == null || btnCancel == null) return;
+            var rtl = rtlFlag ? RightToLeft.Yes : RightToLeft.No;
+            int edgePad = ScalePx(this, 4);
+            int btnGap = ScalePx(this, 12);
+            int botRightPad = ScalePx(this, 22);
+            int w = bottomPanel.ClientSize.Width > ScalePx(this, 300)
+                ? bottomPanel.ClientSize.Width
+                : Math.Max(ScalePx(this, 840), this.ClientSize.Width);
+            int h = bottomPanel.ClientSize.Height > ScalePx(this, 20)
+                ? bottomPanel.ClientSize.Height
+                : ScalePx(this, 64);
+            btnInstall.Left = rtlFlag
+                ? ScalePx(this, 20)
+                : Math.Max(edgePad, w - btnInstall.Width - botRightPad);
+            btnInstall.Top = (h - btnInstall.Height) / 2;
+            btnCancel.Left = rtlFlag
+                ? btnInstall.Right + btnGap
+                : Math.Max(edgePad, btnInstall.Left - btnCancel.Width - btnGap);
+            btnCancel.Top = (h - btnCancel.Height) / 2;
+            if (lblPrismMeta != null)
+            {
+                int availMetaW = rtlFlag
+                    ? Math.Max(ScalePx(this, 120), w - btnCancel.Right - botRightPad - ScalePx(this, 12))
+                    : Math.Max(ScalePx(this, 120), btnCancel.Left - botRightPad - ScalePx(this, 12));
+                int metaW = Math.Min(ScalePx(this, 480), availMetaW);
+                lblPrismMeta.Width = metaW;
+                lblPrismMeta.Height = ScalePx(this, 22);
+                lblPrismMeta.Top = (h - lblPrismMeta.Height) / 2;
+                lblPrismMeta.Left = rtlFlag
+                    ? Math.Max(botRightPad, w - metaW - botRightPad)
+                    : botRightPad;
+                lblPrismMeta.TextAlign = rtlFlag ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+                lblPrismMeta.RightToLeft = rtl;
+            }
         }
 
         private void DetectAndApplyDefaultLanguage()
@@ -3010,8 +3075,7 @@ namespace StormTorrent.Installer
             int botRightPad = ScalePx(this, 22);
             txtInstallPath.Left = lp.Rtl ? Math.Max(edgePad, bodyPanel.ClientSize.Width - txtInstallPath.Width - edgePad) : edgePad;
             btnBrowse.Left = lp.Rtl ? edgePad : Math.Max(edgePad, bodyPanel.ClientSize.Width - btnBrowse.Width - edgePad);
-            btnInstall.Left = lp.Rtl ? ScalePx(this, 20) : Math.Max(edgePad, bottomPanel.ClientSize.Width - btnInstall.Width - botRightPad);
-            btnCancel.Left = lp.Rtl ? btnInstall.Right + btnGap : Math.Max(edgePad, btnInstall.Left - btnCancel.Width - btnGap);
+            LayoutBottomBar(lp.Rtl);
             lblStatus.Left = lp.Rtl ? Math.Max(edgePad, bodyPanel.ClientSize.Width - lblStatus.Width - edgePad) : edgePad;
             lblPercent.Left = lp.Rtl ? edgePad : Math.Max(edgePad, bodyPanel.ClientSize.Width - lblPercent.Width - edgePad);
             lblPercent.TextAlign = lp.Rtl ? ContentAlignment.TopLeft : ContentAlignment.TopRight;
@@ -3051,6 +3115,7 @@ namespace StormTorrent.Installer
             bodyPanel.BackColor = bg;
             bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
+            if (lblPrismMeta != null) lblPrismMeta.ForeColor = isDayTheme ? Color.Black : Color.White;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
             lblSubtitle.ForeColor = isDayTheme ? Color.Black : currentAccent;
             txtInstallPath.BackColor = bg;

@@ -30,10 +30,11 @@ use crate::flat_storage::{self, FlatModeRegistry, FlatTargetConfig, StormStorage
 use crate::models::{
     AddTorrentRequest, AppSettings, CategoryInfo, CreateSourceInfo, CreateTorrentProgress,
     CreateTorrentRequest, EngineMetaStore, FullAppState, InspectFileEntry, LifetimeStats,
-    LogEntry, MinervaStatus, NetworkInterfaceInfo, PortCheckResult, RssAutoRule, RssFeed,
-    RssRecommendation, RssStore, RuntimeStatusFlags, SpeedSample, SystemMetrics,
-    TorrentDetailView, TorrentFileView, TorrentInspectPreview, TorrentMeta, TorrentPeerView,
-    TorrentTrackerView, TorrentView, UpdateInfo, WebSeedView,
+    LogEntry, MinervaStatus, NetworkInterfaceInfo, PortCheckResult, ReseedInfo,
+    ReseedMessageInput, ReseedRequest, ReseedResult, RssAutoRule, RssFeed,
+    RssRecommendation, RssStore, RuntimeStatusFlags, SmtpConfig, SmtpTestRequest, SpeedSample,
+    SystemMetrics, TorrentDetailView, TorrentFileView, TorrentInspectPreview, TorrentMeta,
+    TorrentPeerView, TorrentTrackerView, TorrentView, UpdateInfo, WebSeedView,
 };
 use crate::network_guard;
 use crate::stats::StatsStore;
@@ -186,6 +187,8 @@ pub struct TorrentEngine {
     last_auto_snapshot: Mutex<Option<Instant>>,
     sysinfo_refresh_in_flight: Arc<AtomicBool>,
     torrent_file_meta_cache: RwLock<HashMap<String, Arc<CachedTorrentFileMeta>>>,
+    stalled_since: Mutex<HashMap<String, i64>>,
+    reseed_auto_in_flight: Arc<AtomicBool>,
     pub pairing: Arc<PairingStore>,
 }
 
@@ -700,6 +703,8 @@ impl TorrentEngine {
             last_auto_snapshot: Mutex::new(None),
             sysinfo_refresh_in_flight: Arc::new(AtomicBool::new(false)),
             torrent_file_meta_cache: RwLock::new(HashMap::new()),
+            stalled_since: Mutex::new(HashMap::new()),
+            reseed_auto_in_flight: Arc::new(AtomicBool::new(false)),
             pairing: Arc::new(PairingStore::new_loaded()),
         });
 
@@ -2700,6 +2705,364 @@ impl TorrentEngine {
         Ok(())
     }
 
+    pub fn get_reseed_info(&self, hash: &str, lang: &str) -> anyhow::Result<ReseedInfo> {
+        let norm_hash = hash.trim().to_ascii_lowercase();
+        let detail = self
+            .get_torrent_detail(&norm_hash)
+            .ok_or_else(|| anyhow::anyhow!("Torrent not found: {norm_hash}"))?;
+        let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let t = &detail.torrent;
+        let tracker_urls: Vec<String> = detail.trackers.iter().map(|tr| tr.url.clone()).collect();
+        let contacts = crate::reseed::extract_reseed_contacts(
+            detail.comment.as_deref(),
+            detail.created_by.as_deref(),
+            &tracker_urls,
+        );
+        let remaining_bytes = t.size_bytes.saturating_sub(t.downloaded_bytes);
+        let finished = t.state == "completed"
+            || t.state == "seeding"
+            || t.state == "stalledUP"
+            || t.state == "pausedUP"
+            || t.state == "forcedUP";
+        let progress_pct = crate::reseed::safe_progress_pct(t.downloaded_bytes, t.size_bytes, finished);
+        let use_lang = if lang.trim().is_empty() {
+            settings.language.as_str()
+        } else {
+            lang.trim()
+        };
+        let (subject, body) = crate::reseed::build_reseed_message(&ReseedMessageInput {
+            name: t.name.clone(),
+            hash: t.hash.clone(),
+            size_bytes: t.size_bytes,
+            downloaded_bytes: t.downloaded_bytes,
+            finished,
+            seeds_connected: t.seeds_connected,
+            seeds_total: t.seeds_total,
+            peers_connected: t.peers_connected,
+            peers_total: t.peers_total,
+            magnet_uri: t.magnet_uri.clone(),
+            lang: use_lang.to_string(),
+        });
+        let suggested_to = contacts
+            .emails
+            .first()
+            .cloned()
+            .unwrap_or_else(|| settings.reseed_default_email.trim().to_string());
+        let mailto_url =
+            crate::reseed::build_mailto_url(&suggested_to, &subject, &body).unwrap_or_default();
+        let smtp_configured = !settings.smtp_host.trim().is_empty()
+            && (!settings.smtp_from.trim().is_empty() || !settings.smtp_username.trim().is_empty());
+
+        Ok(ReseedInfo {
+            hash: t.hash.clone(),
+            name: t.name.clone(),
+            size_bytes: t.size_bytes,
+            downloaded_bytes: t.downloaded_bytes,
+            remaining_bytes,
+            progress_pct,
+            is_incomplete: !finished && remaining_bytes > 0,
+            seeds_connected: t.seeds_connected,
+            seeds_total: t.seeds_total,
+            peers_connected: t.peers_connected,
+            peers_total: t.peers_total,
+            magnet_uri: t.magnet_uri.clone(),
+            detected_emails: contacts.emails,
+            detected_urls: contacts.urls,
+            default_email: settings.reseed_default_email.clone(),
+            suggested_to,
+            subject,
+            body,
+            mailto_url,
+            smtp_configured,
+            last_reseed_signal_ts: t.last_reseed_signal_ts,
+            last_reseed_email_ts: t.last_reseed_email_ts,
+            cooldown_hours: settings.reseed_cooldown_hours.clamp(1, 168),
+            comment: detail.comment.unwrap_or_default(),
+            created_by: detail.created_by.unwrap_or_default(),
+        })
+    }
+
+    pub async fn request_reseed(&self, req: ReseedRequest) -> anyhow::Result<ReseedResult> {
+        let norm_hash = req.hash.trim().to_ascii_lowercase();
+        let info = self.get_reseed_info(&norm_hash, &req.lang)?;
+        let mode = match req.mode.trim().to_ascii_lowercase().as_str() {
+            "email" => "email",
+            "both" => "both",
+            _ => "signal",
+        };
+        let now_ts = Utc::now().timestamp();
+        let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let cooldown_secs = (settings.reseed_cooldown_hours.clamp(1, 168) as i64) * 3600;
+
+        let mut signal_sent = false;
+        let mut email_sent = false;
+        let mut cooldown_skipped = false;
+        let mut messages: Vec<String> = Vec::new();
+        let mut last_signal_ts = info.last_reseed_signal_ts;
+        let mut last_email_ts = info.last_reseed_email_ts;
+
+        if mode == "signal" || mode == "both" {
+            let _ = self.reannounce(&[norm_hash.clone()]).await;
+            self.boost_trackers(&[norm_hash.clone()]);
+            signal_sent = true;
+            last_signal_ts = now_ts;
+            {
+                let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+                let entry = meta.torrents.entry(norm_hash.clone()).or_insert_with(|| TorrentMeta {
+                    hash: norm_hash.clone(),
+                    added_on: now_ts,
+                    ..Default::default()
+                });
+                entry.last_reseed_signal_ts = now_ts;
+                self.meta_dirty.store(true, Ordering::Relaxed);
+            }
+            self.log(
+                "info",
+                format!("Reseed signal (tracker reannounce + boost) sent for {}", info.name),
+            );
+            messages.push("Сигнал трекерам/DHT отправлен".to_string());
+        }
+
+        let to_addr = if !req.to.trim().is_empty() {
+            req.to.trim().to_string()
+        } else {
+            info.suggested_to.clone()
+        };
+        let subject = if !req.subject.trim().is_empty() {
+            req.subject.trim().to_string()
+        } else {
+            info.subject.clone()
+        };
+        let body = if !req.body.trim().is_empty() {
+            req.body.clone()
+        } else {
+            info.body.clone()
+        };
+        let mailto_url =
+            crate::reseed::build_mailto_url(&to_addr, &subject, &body).unwrap_or_default();
+
+        if mode == "email" || mode == "both" {
+            if !req.force && last_email_ts > 0 && now_ts.saturating_sub(last_email_ts) < cooldown_secs
+            {
+                cooldown_skipped = true;
+                messages.push("Письмо пропущено из-за антиспам-интервала".to_string());
+            } else {
+                if to_addr.is_empty() || !crate::reseed::is_valid_email_addr(&to_addr) {
+                    return Err(anyhow::anyhow!("Укажите корректный email получателя"));
+                }
+                if !info.smtp_configured {
+                    return Err(anyhow::anyhow!(
+                        "SMTP не настроен. Укажите SMTP-сервер в Настройках -> Автоматизация или используйте mailto:"
+                    ));
+                }
+                let smtp_cfg = SmtpConfig {
+                    host: settings.smtp_host.clone(),
+                    port: settings.smtp_port,
+                    username: settings.smtp_username.clone(),
+                    password: resolve_plaintext_proxy_password(&settings.smtp_password_enc),
+                    from: settings.smtp_from.clone(),
+                    tls_mode: settings.smtp_tls_mode.clone(),
+                };
+                crate::reseed::send_smtp_email(&smtp_cfg, &to_addr, &subject, &body).await?;
+                email_sent = true;
+                last_email_ts = now_ts;
+                {
+                    let mut meta = self.meta.write().unwrap_or_else(|e| e.into_inner());
+                    let entry =
+                        meta.torrents
+                            .entry(norm_hash.clone())
+                            .or_insert_with(|| TorrentMeta {
+                                hash: norm_hash.clone(),
+                                added_on: now_ts,
+                                ..Default::default()
+                            });
+                    entry.last_reseed_email_ts = now_ts;
+                    self.meta_dirty.store(true, Ordering::Relaxed);
+                }
+                self.log(
+                    "info",
+                    format!("Reseed request email sent to {to_addr} for {}", info.name),
+                );
+                messages.push(format!("Письмо отправлено на {to_addr}"));
+            }
+        }
+
+        if signal_sent || email_sent {
+            let snapshot = self
+                .meta
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            Self::spawn_save_meta(snapshot);
+        }
+        let _ = self.notify_tx.send(());
+
+        Ok(ReseedResult {
+            ok: true,
+            hash: norm_hash,
+            signal_sent,
+            email_sent,
+            cooldown_skipped,
+            mailto_url,
+            last_reseed_signal_ts: last_signal_ts,
+            last_reseed_email_ts: last_email_ts,
+            message: messages.join(" | "),
+        })
+    }
+
+    pub async fn test_smtp(&self, req: SmtpTestRequest) -> anyhow::Result<String> {
+        let settings = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let host = if req.smtp_host.trim().is_empty() {
+            settings.smtp_host.clone()
+        } else {
+            req.smtp_host.trim().to_string()
+        };
+        let port = if req.smtp_port == 0 {
+            settings.smtp_port
+        } else {
+            req.smtp_port
+        };
+        let username = if req.smtp_username.trim().is_empty() && req.smtp_host.trim().is_empty() {
+            settings.smtp_username.clone()
+        } else {
+            req.smtp_username.trim().to_string()
+        };
+        let password = if !req.smtp_password.is_empty() {
+            req.smtp_password.clone()
+        } else if req.use_saved_password || !settings.smtp_password_enc.is_empty() {
+            resolve_plaintext_proxy_password(&settings.smtp_password_enc)
+        } else {
+            String::new()
+        };
+        let from = if req.smtp_from.trim().is_empty() {
+            if !settings.smtp_from.trim().is_empty() {
+                settings.smtp_from.clone()
+            } else {
+                username.clone()
+            }
+        } else {
+            req.smtp_from.trim().to_string()
+        };
+        let tls_mode = if req.smtp_tls_mode.trim().is_empty() {
+            settings.smtp_tls_mode.clone()
+        } else {
+            req.smtp_tls_mode.trim().to_string()
+        };
+        let to = if !req.to.trim().is_empty() {
+            req.to.trim().to_string()
+        } else if !settings.reseed_default_email.trim().is_empty() {
+            settings.reseed_default_email.trim().to_string()
+        } else {
+            from.clone()
+        };
+        if !crate::reseed::is_valid_email_addr(&to) {
+            return Err(anyhow::anyhow!("Укажите корректный email получателя для теста"));
+        }
+        let cfg = SmtpConfig {
+            host: host.clone(),
+            port,
+            username,
+            password,
+            from,
+            tls_mode,
+        };
+        let subject = "STORM TORRENT - SMTP test";
+        let body = "Тестовое письмо от STORM TORRENT: настройки SMTP работают корректно.";
+        crate::reseed::send_smtp_email(&cfg, &to, subject, body).await?;
+        Ok(format!("Тестовое письмо отправлено на {to} через {host}:{port}"))
+    }
+
+    async fn check_auto_reseed_stalled(&self, settings: &AppSettings, now_ts: i64) {
+        if !settings.reseed_auto_signal && !settings.reseed_auto_email {
+            return;
+        }
+        let stall_secs = (settings.reseed_stall_minutes.clamp(5, 1440) as i64) * 60;
+        let cooldown_secs = (settings.reseed_cooldown_hours.clamp(1, 168) as i64) * 3600;
+        let handles = collect_session_handles(&self.session);
+        let mut active_hashes = HashSet::with_capacity(handles.len());
+        let mut due_hashes: Vec<String> = Vec::new();
+
+        {
+            let mut stalled_map = self.stalled_since.lock().unwrap_or_else(|e| e.into_inner());
+            let meta = self.meta.read().unwrap_or_else(|e| e.into_inner());
+            for handle in &handles {
+                let hash = handle.info_hash().as_string().to_lowercase();
+                active_hashes.insert(hash.clone());
+                let stats = handle.stats();
+                let remaining = stats.total_bytes.saturating_sub(stats.progress_bytes);
+                let live_dl = stats
+                    .live
+                    .as_ref()
+                    .map(|l| l.download_speed.as_bytes())
+                    .unwrap_or(0);
+                let seeds_conn = stats
+                    .live
+                    .as_ref()
+                    .map(|l| l.snapshot.peer_stats.live)
+                    .unwrap_or(0);
+                let is_stalled = !handle.is_paused()
+                    && !stats.finished
+                    && remaining > 0
+                    && live_dl == 0
+                    && seeds_conn == 0;
+                if is_stalled {
+                    let first_ts = *stalled_map.entry(hash.clone()).or_insert(now_ts);
+                    let tmeta = meta.torrents.get(&hash);
+                    let last_sig = tmeta.map(|m| m.last_reseed_signal_ts).unwrap_or(0);
+                    let last_mail = tmeta.map(|m| m.last_reseed_email_ts).unwrap_or(0);
+                    let sig_due = settings.reseed_auto_signal
+                        && now_ts.saturating_sub(last_sig) >= cooldown_secs;
+                    let mail_due = settings.reseed_auto_email
+                        && now_ts.saturating_sub(last_mail) >= cooldown_secs;
+                    if now_ts.saturating_sub(first_ts) >= stall_secs && (sig_due || mail_due) {
+                        due_hashes.push(hash);
+                    }
+                } else {
+                    stalled_map.remove(&hash);
+                }
+            }
+            stalled_map.retain(|h, _| active_hashes.contains(h));
+        }
+
+        for hash in due_hashes.into_iter().take(3) {
+            let Ok(info) = self.get_reseed_info(&hash, &settings.language) else {
+                continue;
+            };
+            let sig_due = settings.reseed_auto_signal
+                && now_ts.saturating_sub(info.last_reseed_signal_ts) >= cooldown_secs;
+            let mail_due = settings.reseed_auto_email
+                && info.smtp_configured
+                && !info.suggested_to.is_empty()
+                && now_ts.saturating_sub(info.last_reseed_email_ts) >= cooldown_secs;
+            if !sig_due && !mail_due {
+                continue;
+            }
+            let mode = match (sig_due, mail_due) {
+                (true, true) => "both",
+                (true, false) => "signal",
+                (false, true) => "email",
+                _ => continue,
+            };
+            if let Err(err) = self
+                .request_reseed(ReseedRequest {
+                    hash: hash.clone(),
+                    mode: mode.to_string(),
+                    to: info.suggested_to,
+                    subject: info.subject,
+                    body: info.body,
+                    force: false,
+                    lang: settings.language.clone(),
+                })
+                .await
+            {
+                self.log(
+                    "warn",
+                    format!("Auto reseed ({mode}) failed for {}: {err:#}", info.name),
+                );
+            }
+        }
+    }
+
     pub async fn set_file_priorities(
         &self,
         hash: &str,
@@ -4173,6 +4536,15 @@ impl TorrentEngine {
         new_settings.auto_task_snapshot_interval_hours =
             new_settings.auto_task_snapshot_interval_hours.clamp(1, 720);
         new_settings.auto_task_snapshot_keep = new_settings.auto_task_snapshot_keep.clamp(1, 200);
+        new_settings.reseed_stall_minutes = new_settings.reseed_stall_minutes.clamp(5, 1440);
+        new_settings.reseed_cooldown_hours = new_settings.reseed_cooldown_hours.clamp(1, 168);
+        if new_settings.smtp_port == 0 {
+            new_settings.smtp_port = match new_settings.smtp_tls_mode.trim().to_ascii_lowercase().as_str() {
+                "smtps" => 465,
+                "plain" => 25,
+                _ => 587,
+            };
+        }
         let (prev_autostart, prev_minimized, appearance_changed) = {
             let cur = self.settings.read().unwrap_or_else(|e| e.into_inner());
             if new_settings.web_password.is_empty() && new_settings.web_password_set {
@@ -4184,9 +4556,13 @@ impl TorrentEngine {
             if new_settings.proxy_password_enc.is_empty() && new_settings.proxy_password_set {
                 new_settings.proxy_password_enc = cur.proxy_password_enc.clone();
             }
+            if new_settings.smtp_password_enc.is_empty() && new_settings.smtp_password_set {
+                new_settings.smtp_password_enc = cur.smtp_password_enc.clone();
+            }
             new_settings.web_password_set = !new_settings.web_password.is_empty();
             new_settings.web_pin_set = !new_settings.web_pin.is_empty();
             new_settings.proxy_password_set = !new_settings.proxy_password_enc.is_empty();
+            new_settings.smtp_password_set = !new_settings.smtp_password_enc.is_empty();
             let app_changed = new_settings.appearance_changed_vs(&cur);
             (cur.start_with_windows, cur.start_minimized, app_changed)
         };
@@ -5101,6 +5477,9 @@ impl TorrentEngine {
         }
         if let Ok(mut set) = self.explicit_recheck_hashes.write() {
             set.retain(|h| known.contains(h));
+        }
+        if let Ok(mut map) = self.stalled_since.lock() {
+            map.retain(|h, _| known.contains(h));
         }
         if let Ok(mut reg) = self.flat_registry.write() {
             reg.retain(|h, _| known.contains(h));
@@ -8008,10 +8387,26 @@ impl TorrentEngine {
             tmap.retain(|h, _| active_hashes.contains(h));
         }
 
-        // Prune stale peer speed samples every 30s
+        // Prune stale peer speed samples & auto-reseed stalled torrents every 30s
         if tick > 0 && tick % 30 == 0 {
             if let Ok(mut pbytes) = self.peer_prev_bytes.write() {
                 pbytes.retain(|_, s| s.prev_at.elapsed() <= Duration::from_secs(60));
+            }
+            if self
+                .reseed_auto_in_flight
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                if let Some(engine_arc) = self.self_weak.get().and_then(|w| w.upgrade()) {
+                    let flag = Arc::clone(&self.reseed_auto_in_flight);
+                    let settings_reseed = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+                    tokio::spawn(async move {
+                        let _guard = AtomicFlagGuard { flag };
+                        engine_arc.check_auto_reseed_stalled(&settings_reseed, now_ts).await;
+                    });
+                } else {
+                    self.reseed_auto_in_flight.store(false, Ordering::SeqCst);
+                }
             }
         }
 
@@ -10428,6 +10823,9 @@ fn build_torrent_view_cached(
         avg_dl_speed_bps,
         availability,
         web_seeds_count,
+        is_incomplete: !stats.finished && remaining_bytes > 0,
+        last_reseed_signal_ts: tmeta.map(|m| m.last_reseed_signal_ts).unwrap_or(0),
+        last_reseed_email_ts: tmeta.map(|m| m.last_reseed_email_ts).unwrap_or(0),
     }
 }
 
@@ -11439,6 +11837,9 @@ fn build_pending_torrent_view(
         avg_dl_speed_bps: 0,
         availability: 0.0,
         web_seeds_count: tmeta.map(|m| m.web_seeds.len()).unwrap_or(0),
+        is_incomplete: p.total_bytes > 0,
+        last_reseed_signal_ts: tmeta.map(|m| m.last_reseed_signal_ts).unwrap_or(0),
+        last_reseed_email_ts: tmeta.map(|m| m.last_reseed_email_ts).unwrap_or(0),
     }
 }
 

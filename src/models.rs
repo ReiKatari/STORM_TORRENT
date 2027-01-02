@@ -107,6 +107,22 @@ fn default_proxy_port() -> u16 {
     1080
 }
 
+fn default_reseed_stall_minutes() -> u32 {
+    30
+}
+
+fn default_reseed_cooldown_hours() -> u32 {
+    24
+}
+
+fn default_smtp_port() -> u16 {
+    587
+}
+
+fn default_smtp_tls_mode() -> String {
+    "starttls".to_string()
+}
+
 fn default_floating_widget_opacity() -> u8 {
     92
 }
@@ -474,6 +490,31 @@ pub struct AppSettings {
     pub glass_enabled: bool,
     #[serde(default = "default_true")]
     pub dot_grid_enabled: bool,
+    // 3.2.8 Reseed Author Signal & Optional SMTP Email
+    #[serde(default = "default_true")]
+    pub reseed_auto_signal: bool,
+    #[serde(default = "default_reseed_stall_minutes")]
+    pub reseed_stall_minutes: u32,
+    #[serde(default = "default_reseed_cooldown_hours")]
+    pub reseed_cooldown_hours: u32,
+    #[serde(default)]
+    pub reseed_auto_email: bool,
+    #[serde(default)]
+    pub reseed_default_email: String,
+    #[serde(default)]
+    pub smtp_host: String,
+    #[serde(default = "default_smtp_port")]
+    pub smtp_port: u16,
+    #[serde(default)]
+    pub smtp_username: String,
+    #[serde(default)]
+    pub smtp_password_enc: String,
+    #[serde(default)]
+    pub smtp_password_set: bool,
+    #[serde(default)]
+    pub smtp_from: String,
+    #[serde(default = "default_smtp_tls_mode")]
+    pub smtp_tls_mode: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -820,6 +861,18 @@ impl Default for AppSettings {
             glass_blur: default_glass_blur(),
             glass_enabled: true,
             dot_grid_enabled: true,
+            reseed_auto_signal: default_true(),
+            reseed_stall_minutes: default_reseed_stall_minutes(),
+            reseed_cooldown_hours: default_reseed_cooldown_hours(),
+            reseed_auto_email: false,
+            reseed_default_email: String::new(),
+            smtp_host: String::new(),
+            smtp_port: default_smtp_port(),
+            smtp_username: String::new(),
+            smtp_password_enc: String::new(),
+            smtp_password_set: false,
+            smtp_from: String::new(),
+            smtp_tls_mode: default_smtp_tls_mode(),
         }
     }
 }
@@ -842,15 +895,17 @@ impl AppSettings {
             || self.glass_enabled != other.glass_enabled
             || self.dot_grid_enabled != other.dot_grid_enabled
     }
-    /// Returns a clone with `web_password`, `web_pin`, and `proxy_password_enc` cleared for safe UI/API serialization.
+    /// Returns a clone with `web_password`, `web_pin`, `proxy_password_enc`, and `smtp_password_enc` cleared for safe UI/API serialization.
     pub fn redacted_for_ui(&self) -> Self {
         let mut copy = self.clone();
         copy.web_password_set = !self.web_password.is_empty();
         copy.web_pin_set = !self.web_pin.is_empty();
         copy.proxy_password_set = !self.proxy_password_enc.is_empty();
+        copy.smtp_password_set = !self.smtp_password_enc.is_empty();
         copy.web_password.clear();
         copy.web_pin.clear();
         copy.proxy_password_enc.clear();
+        copy.smtp_password_enc.clear();
         copy
     }
 }
@@ -918,6 +973,10 @@ pub struct TorrentMeta {
     pub paused_by_schedule: bool,
     #[serde(default)]
     pub active_download_secs: u64,
+    #[serde(default)]
+    pub last_reseed_signal_ts: i64,
+    #[serde(default)]
+    pub last_reseed_email_ts: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -977,6 +1036,107 @@ pub struct TorrentView {
     pub availability: f64,
     #[serde(default)]
     pub web_seeds_count: usize,
+    #[serde(default)]
+    pub is_incomplete: bool,
+    #[serde(default)]
+    pub last_reseed_signal_ts: i64,
+    #[serde(default)]
+    pub last_reseed_email_ts: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    pub from: String,
+    pub tls_mode: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ReseedMessageInput {
+    pub name: String,
+    pub hash: String,
+    pub size_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub finished: bool,
+    pub seeds_connected: u32,
+    pub seeds_total: u32,
+    pub peers_connected: u32,
+    pub peers_total: u32,
+    pub magnet_uri: String,
+    pub lang: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReseedInfo {
+    pub hash: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub remaining_bytes: u64,
+    pub progress_pct: f64,
+    pub is_incomplete: bool,
+    pub seeds_connected: u32,
+    pub seeds_total: u32,
+    pub peers_connected: u32,
+    pub peers_total: u32,
+    pub magnet_uri: String,
+    pub detected_emails: Vec<String>,
+    pub detected_urls: Vec<String>,
+    pub default_email: String,
+    pub suggested_to: String,
+    pub subject: String,
+    pub body: String,
+    pub mailto_url: String,
+    pub smtp_configured: bool,
+    pub last_reseed_signal_ts: i64,
+    pub last_reseed_email_ts: i64,
+    pub cooldown_hours: u32,
+    pub comment: String,
+    pub created_by: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReseedRequest {
+    pub hash: String,
+    pub mode: String,
+    pub to: String,
+    pub subject: String,
+    pub body: String,
+    pub force: bool,
+    pub lang: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReseedResult {
+    pub ok: bool,
+    pub hash: String,
+    pub signal_sent: bool,
+    pub email_sent: bool,
+    pub cooldown_skipped: bool,
+    pub mailto_url: String,
+    pub last_reseed_signal_ts: i64,
+    pub last_reseed_email_ts: i64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmtpTestRequest {
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub smtp_username: String,
+    pub smtp_password: String,
+    pub smtp_from: String,
+    pub smtp_tls_mode: String,
+    pub to: String,
+    pub use_saved_password: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1908,13 +2068,16 @@ mod tests {
         s.web_password = "secret".to_string();
         s.web_pin = "1234".to_string();
         s.proxy_password_enc = "enc_blob".to_string();
+        s.smtp_password_enc = "smtp_secret".to_string();
         let redacted = s.redacted_for_ui();
         assert!(redacted.web_password.is_empty());
         assert!(redacted.web_pin.is_empty());
         assert!(redacted.proxy_password_enc.is_empty());
+        assert!(redacted.smtp_password_enc.is_empty());
         assert!(redacted.web_password_set);
         assert!(redacted.web_pin_set);
         assert!(redacted.proxy_password_set);
+        assert!(redacted.smtp_password_set);
     }
 
     #[test]
